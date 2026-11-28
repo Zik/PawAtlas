@@ -9,7 +9,7 @@
 ## Category: Collections
 ## Category-ruRU: Коллекции отряда
 ## IconTexture: Interface\AddOns\PawAtlas\Media\Brand\MountAtlasHeader.tga
-## Version: 0.3.39
+## Version: 0.3.40
 ## SavedVariablesPerCharacter: MountAtlasDB
 ## SavedVariables: MountAtlasAccountDB
 Libs/LibStub/LibStub.lua

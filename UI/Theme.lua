@@ -1469,7 +1469,7 @@ function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCapt
     if label then
         tab.caption = ui.text(tab, 0, 0, w, h, 15, label)
         tab.caption:SetMaxLines(1)
-        if not icon then tab.caption:SetJustifyH("CENTER") end
+        if centerCaption or not icon then tab.caption:SetJustifyH("CENTER") end
     end
     if icon then tab.glyph = ui.icon(tab, 0, 0, 18, icon) end
     local sliding
@@ -1480,9 +1480,10 @@ function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCapt
         local captionWidth = width - captionLeft - 3
         if centerCaption and tab.caption then
             local glyphSpace = icon and 24 or 0
-            captionWidth = math.min(width - 2 * (glyphSpace + 3), math.ceil(tab.caption:GetUnboundedStringWidth()))
-            captionLeft = (width - captionWidth) / 2
-            glyphLeft = captionLeft - glyphSpace
+            captionLeft = glyphSpace + 3
+            captionWidth = width - 2 * captionLeft
+            local textWidth = math.min(captionWidth, tab.caption:GetUnboundedStringWidth())
+            glyphLeft = (width - textWidth) / 2 - glyphSpace
         end
         if not sliding then edge:SetWidth(width - 6) end
         glow:SetWidth(width * .75)
