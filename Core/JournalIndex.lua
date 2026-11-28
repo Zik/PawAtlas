@@ -331,6 +331,10 @@ function atlas.normalizeSource(source)
         if placeLabels[label] and value ~= "" then
             if not seenPlaces[value] then places[#places + 1], seenPlaces[value] = value, true end
             previousDrop = nil
+        elseif not label and #places > 0 and places[#places]:match(",$") and line:match("%S") then
+            local previous = places[#places]
+            local continued = previous .. " " .. line:match("^%s*(.-)%s*$")
+            places[#places], seenPlaces[previous], seenPlaces[continued] = continued, nil, true
         else
             flushPlaces()
             local normalized = label and (label .. ": " .. value) or line
@@ -367,6 +371,10 @@ local function directMountGrant(id, spell, kind, source, covenantOnly)
     for _, expected in ipairs(grant.source or {}) do
         if normalized == atlas.normalizeSource(expected) then return grant end
     end
+end
+
+local function matchesSourceName(key, russian, english)
+    return russian and key == atlas.searchKey(russian) or english and key == atlas.searchKey(english)
 end
 
 local function sourcePanels(mount, source, kind)
@@ -464,8 +472,27 @@ local function sourcePanels(mount, source, kind)
         local sourceKind = group.treasure and "Добыча" or (matchingInfo and matchingInfo.sourceKind)
             or (atlas.bossSources and atlas.bossSources[mount.id] and "Босс") or "Добыча"
         local normalized = atlas.searchKey(boss)
-        for _, word in ipairs(containerWords) do
-            if normalized:find(atlas.searchKey(word), 1, true) then sourceKind = "Добыча"; break end
+        local container = matchingInfo and matchingInfo.lootContainer
+        if container and mount.spell == matchingInfo.spell
+            and (not group.place or matchesSourceName(atlas.searchKey(place), matchingInfo.place, matchingInfo.englishPlace))
+            and (matchesSourceName(normalized, container.name, container.englishName)
+                or matchesSourceName(normalized, matchingInfo.boss, matchingInfo.englishBoss)
+                or matchesSourceName(normalized, matchingInfo.journalBoss, matchingInfo.englishJournalBoss)) then
+            group.lootContainer, group.npc = container, matchingInfo.npc
+            group.englishBoss = matchingInfo.englishBoss
+            boss = GetLocale and GetLocale() ~= "ruRU" and matchingInfo.englishBoss or matchingInfo.boss
+            sourceKind = "Босс"
+            for i, line in ipairs(group.lines) do
+                local label = sourceLine(line)
+                if dropLabels[label] then
+                    group.lines[i] = label .. ": " .. boss .. (bossMode and (" (" .. bossMode .. ")") or "")
+                    break
+                end
+            end
+        else
+            for _, word in ipairs(containerWords) do
+                if normalized:find(atlas.searchKey(word), 1, true) then sourceKind = "Добыча"; break end
+            end
         end
         local placeKind = matchingInfo and matchingInfo.placeKind
             or (raidZones[atlas.searchKey(place)] and "Рейд")
@@ -686,14 +713,16 @@ function atlas.invalidateCatalogAttemptOrder()
     if atlas.onCatalogAttemptsChanged then atlas.onCatalogAttemptsChanged() end
 end
 
-function atlas.sortedCatalogMounts(mode)
+function atlas.sortedCatalogMounts(mode, reversed)
     local index = chanceIndex[mode]
     if not index and mode ~= "name" and firstOwned[mode] == nil then mode = "missing" end
     local collection, locale = atlas.collection, atlas.getLocale()
     if catalogOrders.collection ~= collection or catalogOrders.locale ~= locale then
         catalogOrders = { collection = collection, locale = locale }
     end
-    if catalogOrders[mode] then return catalogOrders[mode] end
+    reversed = reversed == true
+    local orders = catalogOrders[mode] or {}
+    if orders[reversed] then return orders[reversed] end
 
     local byID, first = collection and collection.byID, firstOwned[mode]
     local entries = {}
@@ -701,8 +730,8 @@ function atlas.sortedCatalogMounts(mode)
         local group = 1
         if index then
             local chance = select(index, atlas.catalogDropChances(mount))
-            -- Zero is known and sorts above entries without a comparable roll.
-            group = chance and -chance or 1
+            -- Missing chances follow all known values in either direction.
+            group = chance and (reversed and chance or -chance) or math.huge
         elseif first ~= nil then
             local owned = byID and byID[mount.id]
             if owned == first then group = 1
@@ -713,13 +742,17 @@ function atlas.sortedCatalogMounts(mode)
     end
     table.sort(entries, function(a, b)
         if a.group ~= b.group then return a.group < b.group end
-        if a.key ~= b.key then return a.key < b.key end
+        if a.key ~= b.key then
+            if reversed and not index then return a.key > b.key end
+            return a.key < b.key
+        end
         return a.mount.id < b.mount.id
     end)
 
     local mounts = {}
     for i, entry in ipairs(entries) do mounts[i] = entry.mount end
-    catalogOrders[mode] = mounts
+    orders[reversed] = mounts
+    catalogOrders[mode] = orders
     return mounts
 end
 

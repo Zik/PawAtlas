@@ -202,10 +202,44 @@ local function vendorName(value)
     return faction and name:match("^%s*(.-)%s*$") or value, faction
 end
 
--- The mount journal omits faction headings for these dragon turtle and talbuk vendors.
--- https://www.wowhead.com/item=87797/reins-of-the-brown-dragon-turtle
--- https://news.blizzard.com/en-us/article/23523203/burning-crusade-mounts-pets-and-more
-local vendorFaction = { [20240] = "Alliance", [20241] = "Horde", [65068] = "Alliance", [66022] = "Horde" }
+local function vendorFaction(npc, map)
+    local factions = atlas.journalVendorFactions
+    local faction = factions and factions[npc]
+    if type(faction) == "table" then return faction[map] end
+    return faction
+end
+
+local function applyVendorFaction(offer)
+    if not offer.waypoints then
+        offer.faction = offer.faction or vendorFaction(offer.npc, offer.map)
+        return
+    end
+    local common
+    for index, point in ipairs(offer.waypoints) do
+        point.faction = point.faction or offer.faction or vendorFaction(point.npc, point.map)
+        if index == 1 then common = point.faction
+        elseif common ~= point.faction then common = nil end
+    end
+    offer.faction = common
+end
+
+-- ATT can list the same counter on both the outdoor and battleground maps of Wintergrasp.
+-- Keep the destination on the player's map, defaulting to the outdoor travel waypoint.
+local function alternateWintergraspPoint(coords, locations)
+    local map = coords[2]
+    if #locations < 2 or (map ~= 123 and map ~= 1334) then return false end
+    local playerMap = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    if issecretvalue and issecretvalue(playerMap) then playerMap = nil end
+    local preferred = playerMap == 1334 and 1334 or 123
+    if map == preferred then return false end
+    for _, other in ipairs(locations) do
+        if other[1] == coords[1] and other[2] == preferred
+            and math.abs(other[3] - coords[3]) <= .005 and math.abs(other[4] - coords[4]) <= .005 then
+            return true
+        end
+    end
+    return false
+end
 
 local function addVendorWaypoints(mount, group)
     if group.waypoints or group.x then return end
@@ -223,7 +257,7 @@ local function addVendorWaypoints(mount, group)
             or (name == atlas.searchKey(row[2]) and place == atlas.searchKey(row[4])) then
             local points = {}
             for _, coords in ipairs(row[5]) do
-                if not group.npc or group.npc == coords[1] then
+                if (not group.npc or group.npc == coords[1]) and not alternateWintergraspPoint(coords, row[5]) then
                     local mapName = #row[5] > 1 and atlas.mapName and atlas.mapName(coords[2])
                     points[#points + 1] = { npc = coords[1], map = coords[2], x = coords[3], y = coords[4],
                         boss = atlas.getLocale() == "enUS" and coords[6] or coords[5], place = mapName or group.place }
@@ -287,7 +321,7 @@ local function correctVendorRoute(mount, group)
         if current or obsolete then
             group.name, group.place = english and route.englishName or route.name, english and route.englishPlace or route.place
             group.npc, group.map, group.faction = route.npc, route.map, route.faction or group.faction
-            group.merchantIdentity = route.merchantIdentity
+            group.replacedBy = route.replacedBy
             if route.garrison then group.x, group.y = garrisonVendorPosition(route)
             else group.x, group.y = route.x, route.y end
             return route, english and review.englishEvent or review.event
@@ -391,29 +425,34 @@ for _, event in ipairs({ "MERCHANT_SHOW", "MERCHANT_UPDATE", "MERCHANT_CLOSED", 
 end
 merchantEvents:SetScript("OnEvent", refreshMerchantPrices)
 
-local function reviewedMissingPrices(mount)
-    local review = (atlas.reviewedMissingMerchantPrices or {})[mount.id]
-    if not review or review.spell ~= mount.spell or not merchantText(mount.journalSourceRaw) then return end
+local function matchesReviewedPriceSource(mount, review)
+    if not review or review.spell ~= mount.spell then return end
+    if not review.native then return true end
+    if not merchantText(mount.journalSourceRaw) then return end
     local function normalized(source)
         return atlas.normalizeSource(source):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^%s*(.-)%s*$")
     end
     local source = normalized(mount.journalSourceRaw)
     for _, native in ipairs(review.native) do
-        if source == normalized(native) then
-            local prices = {}
-            for _, seller in ipairs(review.prices) do
-                prices[atlas.searchKey(seller.name)] = seller.price
-                prices[atlas.searchKey(seller.englishName)] = seller.price
-            end
-            return prices
-        end
+        if source == normalized(native) then return true end
     end
+end
+
+local function reviewedMissingPrices(mount)
+    local review = (atlas.reviewedMissingMerchantPrices or {})[mount.id]
+    if not matchesReviewedPriceSource(mount, review) then return end
+    local prices = {}
+    for _, seller in ipairs(review.prices) do
+        prices[atlas.searchKey(seller.name)] = seller.price
+        prices[atlas.searchKey(seller.englishName)] = seller.price
+    end
+    return prices
 end
 
 function atlas.merchantPriceSource(mount, source, vendor, ignoreLive)
     local quote = not ignoreLive and merchantPrices[mount.id]
     local reviewed = (atlas.reviewedMerchantPrices or {})[mount.id]
-    if reviewed and reviewed.spell ~= mount.spell then reviewed = nil end
+    if not matchesReviewedPriceSource(mount, reviewed) then reviewed = nil end
     local missingPrices = reviewedMissingPrices(mount)
     if not quote and not reviewed and not missingPrices then return source end
     local quotedVendor = quote and atlas.searchKey(quote.vendor)
@@ -519,23 +558,51 @@ local function matchingMerchantQuote(mount, groups)
     local quote = merchantPrices[mount.id]
     if not quote then return end
     local seller = atlas.searchKey(quote.vendor)
-    local sole, exact, sellerCount, exactCount = nil, nil, 0, 0
+    local sole, exact, exactPoint, sellerCount, exactCount = nil, nil, nil, 0, 0
     for _, group in ipairs(groups) do
-        if atlas.searchKey(group.name) == seller then
-            sole, sellerCount = group, sellerCount + 1
+        if group.waypoints then
+            for _, point in ipairs(group.waypoints) do
+                if atlas.searchKey(point.name or point.boss or group.name) == seller then
+                    sellerCount = sellerCount + 1
+                    if quote.npc and quote.npc == point.npc and quote.map and quote.map == point.map then
+                        exact, exactPoint, exactCount = group, point, exactCount + 1
+                    end
+                end
+            end
+        elseif atlas.searchKey(group.name) == seller then
+            sellerCount = sellerCount + 1
+            if (not quote.npc or not group.npc or quote.npc == group.npc)
+                and (not quote.map or not group.map or quote.map == group.map) then sole = group end
             if quote.npc and quote.npc == group.npc and quote.map and quote.map == group.map then
-                exact, exactCount = group, exactCount + 1
+                exact, exactPoint, exactCount = group, nil, exactCount + 1
             end
         end
     end
+    if exactCount == 1 then return exact, exactPoint end
     if sellerCount == 1 then return sole end
-    if exactCount == 1 then return exact end
 end
 
 local function vendorWaypoint(group)
     return { name = group.name, place = group.place, npc = group.npc, map = group.map,
         x = group.x, y = group.y, faction = group.faction, conditions = group.conditions,
         formerQuest = group.formerQuest, redemption = group.redemption, priceResolved = group.priceResolved }
+end
+
+local function removeObsoleteVendorLocations(groups)
+    for index = #groups, 1, -1 do
+        local group = groups[index]
+        local replacement = group.replacedBy
+        if replacement then
+            for _, confirmed in ipairs(groups) do
+                if not confirmed.replacedBy and confirmed.npc == replacement.npc and confirmed.map == replacement.map
+                    and confirmed.x and confirmed.y and atlas.searchKey(confirmed.name) == atlas.searchKey(group.name)
+                    and confirmed.faction == group.faction and confirmed.conditions == group.conditions then
+                    table.remove(groups, index)
+                    break
+                end
+            end
+        end
+    end
 end
 
 local function groupVendorLocations(groups, terms)
@@ -691,16 +758,16 @@ function atlas.vendorSources(mount)
     end
     for _, group in ipairs(groups) do
         addVendorWaypoints(mount, group)
-        group.faction = group.faction or vendorFaction[group.npc]
     end
-    local quoteGroup = matchingMerchantQuote(mount, groups)
+    local quoteGroup, quotePoint = matchingMerchantQuote(mount, groups)
+    removeObsoleteVendorLocations(groups)
     local renown = (atlas.vendorRenownRequirements or {})[mount.id]
     local terms = {}
     for _, group in ipairs(groups) do
         -- A live quote belongs to one location and can vary with the character.
         terms[group] = group.conditions
         group.conditions = atlas.merchantPriceSource(mount, group.conditions, group.name,
-            group ~= quoteGroup or group.redemption == "barter")
+            group ~= quoteGroup or quotePoint ~= nil or group.redemption == "barter")
         group.priceResolved = true
         if renown and renown.spell == mount.spell then
             for _, seller in ipairs(renown.sellers) do
@@ -710,8 +777,15 @@ function atlas.vendorSources(mount)
                 end
             end
         end
+        if group == quoteGroup and quotePoint and group.redemption ~= "barter" then
+            quotePoint.name = quotePoint.name or quotePoint.boss or group.name
+            quotePoint.conditions = atlas.merchantPriceSource(mount, group.conditions, quotePoint.name)
+            quotePoint.priceResolved, quotePoint.formerQuest, quotePoint.redemption = true, group.formerQuest, group.redemption
+        end
     end
-    return groupVendorLocations(groups, terms)
+    local offers = groupVendorLocations(groups, terms)
+    for _, group in ipairs(offers) do applyVendorFaction(group) end
+    return offers
 end
 
 function atlas.vendorAchievementRequirements(mount)

@@ -86,13 +86,19 @@ local gorespine = { id = 1373, countKey = "1373", name = gorespineStage.name, np
 local bloodtusk = statisticCatalog.lootByNPC[162819][1]
 local atlas = {
     mounts = { boss, oldBoss, rare, { id = 4, journalOnly = true }, gorespine, bloodtusk },
-    attemptStages = { [4] = { reward = stage }, [6] = { reward = stageRare }, [7] = { reward = stageZone },
+    attemptStages = { [478] = statisticCatalog.attemptStages[478], [4] = { reward = stage }, [6] = { reward = stageRare }, [7] = { reward = stageZone },
         [1372] = statisticCatalog.attemptStages[1372], [1373] = { reward = gorespineStage } },
+    dropSourceInfo = { [478] = statisticCatalog.dropSourceInfo[478] },
     killStatistics = { [1040] = { 12763 } },
     killStatisticSources = statisticCatalog.killStatisticSources,
     lootByNPC = { [601] = { rare }, [162690] = { gorespine }, [162819] = statisticCatalog.lootByNPC[162819] },
     lootFrequencies = { [1373] = "daily", [1372] = statisticCatalog.lootFrequencies[1372] },
     npcLootQuests = { [1372] = statisticCatalog.npcLootQuests[1372] },
+    achievementSources = { [262] = statisticCatalog.achievementSources[262],
+        [271] = statisticCatalog.achievementSources[271] },
+    questMountRewards = { [186] = statisticCatalog.questMountRewards[186],
+        [780] = statisticCatalog.questMountRewards[780], [1653] = statisticCatalog.questMountRewards[1653] },
+    questAcquisitionChains = { [1391] = { spell = 333027, unlock = 61188, finalQuest = 62046, guaranteedReward = true } },
     lootItems = {},
     lootFrequency = function() return "weekly" end,
 }
@@ -206,10 +212,16 @@ massLoot = {}
 for slot = 1, 8 do
     massLoot[slot] = { lootGUID, 1, "Creature-0-1-2-3-601-000000003", 1 }
 end
+local stagedCredits = 0
+atlas.recordBrokerAttempt = function(credited)
+    if credited[6] then stagedCredits = stagedCredits + 1 end
+end
 fire("LOOT_READY")
 fire("LOOT_OPENED", false, false)
 fire("LOOT_CLOSED")
 massLoot = nil
+atlas.recordBrokerAttempt = nil
+equal(stagedCredits, 1, "a multi-corpse loot window sends one batch of stage credits")
 equal(character.kills.rare, 3, "mass loot immediately tracks each distinct corpse once")
 equal(atlas.rawStageAttempts(stageRare.key), 3, "mass loot immediately saves the matching stages")
 equal(#refreshTimers, 1, "native and stage updates share one pending refresh")
@@ -740,40 +752,62 @@ do
     end
     atlas.recordImportedStatistic = function(mid, _, delta) if mid == id then importDelta = importDelta + delta end end
     local units = { { creatureID = 60410 } }
-    local function checkScans()
-        now = now + 2
-        for _, callback in ipairs(scans) do callback() end
+    local function flush()
+        local pending = scans
         scans = {}
+        for _, callback in ipairs(pending) do callback() end
     end
-    equal(atlas.rawKills(mount), 0, "a fresh character has no recorded Elegon kills")
-    fire("ENCOUNTER_END", 1500, "Elegon", 3, 10, 0, units)
-    fire("ENCOUNTER_END", 1499, "Another encounter", 3, 10, 1, { { creatureID = 1 } })
-    fire("ENCOUNTER_END", 1500, "Elegon", 7, 25, 1, units)
-    totals[6797] = "1"
-    equal(atlas.rawKills(mount), 1, "the native total may arrive before the victory event")
-    equal(#chat, 0, "neither a wipe, an unrelated boss nor an ineligible difficulty credits Elegon")
-    now = now + 7
-    fire("ENCOUNTER_END", 1500, "Elegon", 3, 10, 1, units)
+    C_Timer.After = function(delay, callback)
+        if delay <= 2 then scans[#scans + 1] = callback end
+    end
+    character.statistics[id] = 5
+    fire("ENCOUNTER_END", 1500, "Elegon", mode, 10, 1, units)
     fire("BOSS_KILL", 1500, "Elegon")
-    fire("PARTY_KILL", player, "Creature-0-1-2-3-60410-00001")
-    checkScans()
-    equal(chat[1], "Astral Cloud Serpent #1", "first Elegon kill before opening the journal")
-    equal(brokerCredits, 1, "duplicate victory signals select one Broker target")
-    equal(importDelta, 1, "duplicate victory signals add one to imported history")
-    -- The 25-player kill has the opposite event order and a new per-mode statistic.
-    now, mode = now + 25, 4
-    fire("ENCOUNTER_END", 1500, "Elegon", 4, 25, 1, units)
-    checkScans()
-    equal(#chat, 1, "a victory alone does not add a mount attempt")
-    totals[6797], totals[7923], totals[7924] = "--", "1", "unavailable"
+    totals[6797] = "12"
     fire("PLAYER_REGEN_ENABLED")
-    checkScans()
-    equal(chat[2], "Astral Cloud Serpent #2", "the first kill on a second difficulty is credited")
-    equal(brokerCredits, 2, "one Broker credit per confirmed roll")
-    equal(importDelta, 2, "each native first kill contributes once after import")
-    totals[6798] = "9"
-    equal(atlas.rawKills(mount), 11, "late historical data repairs the raw total")
-    equal(#chat, 2, "loading an old statistic does not print new attempts")
+    flush()
+    equal(atlas.rawKills(mount), 5, "a victory and its native statistic preserve the old total without counting an opening")
+    equal(#chat, 0, "killing Elegon does not announce opening his cache")
+    local oldLoot = lootGUID
+    lootGUID = "GameObject-0-1-1008-1-214383-00001"
+    mode = 7
+    fire("LOOT_READY", true)
+    fire("LOOT_CLOSED")
+    equal(atlas.rawKills(mount), 5, "an ineligible mode does not credit the reward chest")
+    mode = 3
+    lootGUID = "GameObject-0-1-1008-1-999999-00001"
+    fire("LOOT_READY", true)
+    fire("LOOT_CLOSED")
+    equal(atlas.rawKills(mount), 5, "a different object in the raid is not the reward")
+    lootGUID = "GameObject-0-1-1008-1-214383-00001"
+    fire("LOOT_READY", true)
+    fire("LOOT_OPENED", true)
+    fire("LOOT_CLOSED")
+    flush()
+    fire("LOOT_READY", true)
+    fire("LOOT_CLOSED")
+    flush()
+    equal(atlas.rawKills(mount), 6, "the first confirmed opening adds exactly one to preserved history")
+    equal(chat[1], "Astral Cloud Serpent #6", "autoloot announces the opening with the catalog closed")
+    equal(#chat, 1, "a repeated loot event cannot repeat the message")
+    equal(brokerCredits, 1, "one opening selects one broker target")
+    equal(importDelta, 1, "one opening adds once to imported history")
+    now = now + 7200
+    local oldSpells = atlas.attemptSpells
+    atlas.attemptSpells = { [3365] = "Opening" }
+    lootGUID = nil
+    fire("UNIT_SPELLCAST_SENT", "player", "Cache of Pure Energy", "Cast-Elegon", 3365)
+    fire("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-Elegon", 3365)
+    equal(atlas.rawKills(mount), 6, "a named cast alone cannot count as a chest opening")
+    fire("LOOT_OPENED", false, false)
+    equal(atlas.rawKills(mount), 7, "named opening with personal world loot works without a visible object GUID")
+    lootGUID = "GameObject-0-1-1008-1-214383-00002"
+    fire("LOOT_READY", true)
+    fire("LOOT_CLOSED")
+    flush()
+    equal(atlas.rawKills(mount), 7, "a later GUID cannot recount the named opening")
+    atlas.attemptSpells = oldSpells
+    lootGUID = oldLoot
     now = started
     atlas.resolveJournalMount = nil
     atlas.killStatistics[id], atlas.lootItems[id], atlas.attemptStages[id] = nil, nil, nil
@@ -794,7 +828,13 @@ do
     local previousChatFrame, chat = DEFAULT_CHAT_FRAME, {}
     local settings = MountAtlasAccountDB.settings
     local previousChatSetting = settings.chatMessages
-    local map, instanceType, cardRefreshes = 1813, "scenario", 0
+    local map, instanceType, cardRefreshes, brokerCredits = 1813, "scenario", 0, 0
+    local previousBrokerRecord, previousIslandMounts = atlas.recordBrokerAttempt, atlas.islandSalvageMounts
+    atlas.islandSalvageMounts = statisticCatalog.islandSalvageMounts
+    atlas.recordBrokerAttempt = function(ids)
+        assert(ids == atlas.islandSalvageMounts, "island completions credit the associated mounts together")
+        brokerCredits = brokerCredits + 1
+    end
     function GetInstanceInfo() return "Instance", instanceType, 38, nil, nil, nil, nil, map end
     function atlas.refreshIslandExpeditionDetails() cardRefreshes = cardRefreshes + 1 end
     local previousStageAttempts = atlas.rawStageAttempts(stage.key)
@@ -814,6 +854,7 @@ do
     fire("ISLAND_COMPLETED", 1813, 0)
     equal(atlas.islandExpeditionCompletions(), 1, "completion counts once regardless of winner")
     equal(cardRefreshes, 1, "completion refreshes the island card immediately")
+    equal(brokerCredits, 1, "the Broker receives only the credited expedition")
     equal(atlas.rawStageAttempts(stage.key), previousStageAttempts, "completion leaves mount attempts intact")
     equal(#chat, 1, "duplicate completion prints once")
     equal(chat[1], "PawAtlas: Expeditions completed: 1", "expedition message uses the shared localized label")
@@ -860,6 +901,7 @@ do
     equal(atlas.islandExpeditionCompletions(), 3, "suppressed completion does not change the total")
     equal(#chat, 3, "suppressed completion does not announce")
     equal(cardRefreshes, 4, "suppressed completion does not redraw the card")
+    equal(brokerCredits, 4, "login, duplicate and suppressed events leave the latest Broker target alone")
 
     player, MountAtlasDB, map = "Player-test", mainIslandDB, 2124
     MountAtlasAccountDB.characters.offline.islandExpeditionCompletions = 7
@@ -876,7 +918,44 @@ do
     player, GetInstanceInfo, MountAtlasDB = "Player-test", getInstanceInfo, characterDB
     DEFAULT_CHAT_FRAME, settings.chatMessages = previousChatFrame, previousChatSetting
     atlas.refreshIslandExpeditionDetails = nil
+    atlas.recordBrokerAttempt, atlas.islandSalvageMounts = previousBrokerRecord, previousIslandMounts
     print("PawAtlas island expeditions passed: completion, saved deduplication, account total, chat, deletion and reset")
+end
+
+do
+    local credited, faction, replacement = {}, "Horde", true
+    local previousStageAttempts = atlas.rawStageAttempts(stage.key)
+    local previousFaction, previousJournal = UnitFactionGroup, C_MountJournal
+    UnitFactionGroup = function() return faction end
+    C_MountJournal = { GetMountInfoByID = function(id)
+        if id == 186 and replacement then return "Different mount", 1 end
+    end }
+    atlas.recordBrokerAttempt = function(ids)
+        credited[#credited + 1] = assert(next(ids))
+    end
+    fire("PLAYER_ENTERING_WORLD", true, true)
+    fire("QUEST_LOG_UPDATE")
+    fire("ACHIEVEMENT_EARNED", 2136, true)
+    fire("ACHIEVEMENT_EARNED", 614, false)
+    fire("QUEST_TURNED_IN", 72328) -- Choice of a mount.
+    fire("QUEST_TURNED_IN", 40378) -- Optional interaction during the quest.
+    fire("QUEST_TURNED_IN", 61188) -- Starter of a chain.
+    fire("QUEST_TURNED_IN", 11111) -- Data references a different native spell.
+    equal(#credited, 0, "baseline and uncertain reward events do not select a mount")
+    fire("ACHIEVEMENT_EARNED", 2136, false)
+    fire("ACHIEVEMENT_EARNED", 2136, false)
+    equal(credited[1], 262, "fresh mount achievement selects its exact catalog mount")
+    equal(#credited, 1, "duplicate achievement event does not replace the latest credit")
+    faction, replacement = "Alliance", false
+    fire("ACHIEVEMENT_EARNED", 614)
+    fire("QUEST_TURNED_IN", 11111)
+    fire("QUEST_TURNED_IN", 62046)
+    equal(credited[2], 271, "faction-appropriate achievement counts")
+    equal(credited[3], 186, "direct reward turn-in identifies a cold-journal mount")
+    equal(credited[4], 1391, "final chain turn-in credits the reward")
+    equal(atlas.rawStageAttempts(stage.key), previousStageAttempts, "completion credits do not invent numeric attempts")
+    UnitFactionGroup, C_MountJournal, atlas.recordBrokerAttempt = previousFaction, previousJournal, nil
+    print("PawAtlas Broker conditions passed: exact achievements and quest rewards, faction, deduplication and no history")
 end
 
 do
@@ -2066,20 +2145,23 @@ do
     local tooltip = {}
     local data, owner, collected, link = nil, nil, false, "|cffa335ee|Hitem:184062|h[Warhound reins]|h|r"
     local chance, attempts = .01, 24
-    function tooltip:AddLine(text, r, g, b) lines[#lines + 1] = { text, r, g, b } end
+    function tooltip:AddLine(text, r, g, b, wrap) lines[#lines + 1] = { text, r, g, b, wrap } end
     function tooltip:GetPrimaryTooltipData() return data end
     function tooltip:GetOwner() return owner end
     function tooltip:HookScript(event, callback) hooks[event] = callback end
     local mount = { id = 1437 }
+    local activePlan, owned = 1, { [1] = true, [2] = true, [3] = true }
+    local goals = { [1] = { [5] = true }, [2] = { [4] = true } }
     local tooltipAtlas = {
         L = function(text, ...) return text:format(...) end,
         mounts = { mount }, lootByNPC = { [162875] = { mount } },
         mountByID = function(id) return id == mount.id and mount end,
         lootItems = { [1437] = { item = 184062 } },
         displayName = function(name) return name end,
-        isExcludedJournalMount = function() return false end,
-        activePlanID = function() return 1 end,
-        isPlanned = function() return true end,
+        isExcludedJournalMount = function(id) return id == 6 end,
+        activePlanID = function() return activePlan end,
+        activePlanName = function() return activePlan == 1 and "Личный план" or "Рейды Запределья" end,
+        isPlanned = function(value, plan) return value.id == mount.id or goals[plan][value.id] end,
         dropProbability = function(value)
             equal(value, mount, "tooltip uses catalog entry for statistics")
             return chance, nil, attempts
@@ -2090,12 +2172,23 @@ do
         MountAtlasAccountDB = { settings = { gameTooltips = false } },
         Enum = { TooltipDataType = { Item = 0, Unit = 1 } },
         TooltipDataProcessor = { AddTooltipPostCall = function(kind, callback) callbacks[kind] = callback end },
-        C_Item = { GetItemInfo = function() return nil, link end },
-        C_MountJournal = { GetMountInfoByID = function()
-            return "Mount · name", 344228, nil, nil, nil, nil, nil, nil, nil, nil, collected
-        end },
+        C_Item = { GetItemInfo = function(id) if id == 184062 then return nil, link end end },
+        C_MountJournal = {
+            GetMountFromItem = function(item) if item == 900 then return 2 end end,
+            GetMountInfoByID = function(id)
+                if id >= 1 and id <= 6 then
+                    return "Mount " .. id, id, nil, nil, nil, nil, nil, nil, nil, nil, owned[id] == true
+                end
+                return "Mount · name", 344228, nil, nil, nil, nil, nil, nil, nil, nil, collected
+            end,
+        },
     }, { __index = _G })
     environment._G = environment
+    tooltipAtlas.lootByNPC[77] = {}
+    for id = 1, 6 do
+        tooltipAtlas.lootByNPC[77][id] = { id = id }
+        tooltipAtlas.lootItems[id] = { items = { 900 } }
+    end
     for _, path in ipairs({ "UI/Theme.lua", "UI/GameTooltips.lua" }) do
         setfenv(assert(loadfile(path)), environment)("PawAtlas", tooltipAtlas)
     end
@@ -2108,33 +2201,71 @@ do
     tooltipAtlas.initializeGameTooltips()
     assert(callbacks[0] == itemCallback and callbacks[1] == unitCallback and hooks.OnTooltipCleared == clearedHook,
         "reinitializing tooltips preserves the native callbacks")
-    local function hover(kind)
+    local function hover(kind, sourceID)
         hooks.OnTooltipCleared(tooltip)
         lines = {}
-        data = kind == 1 and { guid = "Creature-0-1-2-3-162875-000000001" } or { id = 184062 }
+        data = kind == 1 and { guid = ("Creature-0-1-2-3-%d-000000001"):format(sourceID or 162875) } or { id = sourceID or 184062 }
         callbacks[kind](tooltip, data)
     end
     hover(1)
     equal(lines[1][1], " ", "creature tooltip separates the addon section from native lines")
-    assert(lines[2][1]:find(link, 1, true), "native item hyperlink must remain intact")
-    assert(lines[2][1]:find("(24/100 попыток)", 1, true), "tooltip shows attempt count and inverse chance")
-    equal(lines[3][1], "В плане", "plan status is a separate line")
+    local function line(index)
+        return (lines[index][1]:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""))
+    end
+    equal(line(2), "PawAtlas:", "general tooltip has a single standalone heading")
+    assert(lines[3][1]:find(link, 1, true), "native item hyperlink remains intact")
+    assert(line(3):find("(24/100 попыток) (Не получен)", 1, true), "attempts and status follow the reward")
+    equal(lines[3][5], false, "native tooltip must not wrap a mount row")
     callbacks[1](tooltip, data)
     equal(#lines, 3, "repeated callback does not duplicate lines or spacing")
     collected = true
     hover(0)
-    equal(lines[2][1], "В коллекции", "collection status wins over plan")
-    equal(lines[2][2], 1, "collected status red component")
-    equal(lines[2][3], .2, "collected status green component")
-    assert(not lines[1][1]:find("попыток", 1, true), "collected mount hides attempts")
+    equal(#lines, 3, "item has one mount row after the spacer and heading")
+    assert(line(3):find("(В коллекции)", 1, true) and not line(3):find("попыток", 1, true), "collected item hides attempts")
     collected, link, attempts = false, nil, nil
     hover(1)
-    assert(lines[2][1]:find("Mount / name", 1, true), "uncached item falls back to font-safe mount name")
-    assert(not lines[2][1]:find("попыток", 1, true), "unknown count is not presented as zero")
+    equal(line(3), "Mount / name (Не получен)", "font-safe fallback and no speculative count")
     link, chance, attempts = "|Hitem:184062|h[Loaded]|h", 1 / 33, 0
     hover(1)
-    assert(lines[2][1]:find("[Loaded]", 1, true), "next hover picks up loaded item data")
-    assert(lines[2][1]:find("(0/33 попыток)", 1, true), "known zero attempts remains visible")
+    assert(line(3):find("[Loaded]", 1, true), "next hover picks up loaded item data")
+    assert(line(3):find("(0/33 попыток)", 1, true), "known zero attempts remains visible")
+    hover(1, 77)
+    equal(line(3), "Mount 5 (Не получен)", "active goal outranks lower IDs")
+    equal(line(4), "Mount 4 (Не получен)", "other plans share the general heading")
+    equal(line(5), "Mount 1 (В коллекции)", "unplanned reward with inline status")
+    equal(line(6), "Mount 2 (В коллекции)", "no repeated heading for consecutive rewards")
+    equal(line(7), "Mount 3 (В коллекции)", "all eligible rewards shown in stable order")
+    equal(#lines, 7, "one heading for all five eligible mounts")
+    activePlan = 2
+    hover(0, 900)
+    equal(line(2), "PawAtlas:", "changing active plan does not relabel the general heading")
+    equal(line(3), "Mount 2 (В коллекции)", "directly taught mount remains first")
+    equal(line(4), "Mount 4 (Не получен)", "item reads the newly active plan")
+    equal(line(5), "Mount 5 (Не получен)", "other plan remains visible")
+    equal(#lines, 7, "indexed direct mount counts once")
+    local options = environment.MountAtlasAccountDB.settings
+    goals[1][4] = true
+    options.tooltipActivePlanOnly = true
+    options.tooltipBlankLine = false
+    hover(0, 900)
+    equal(line(1), "PawAtlas-Рейды Запределья:", "filtered heading names the active plan")
+    equal(line(2), "Mount 4 (Не получен)", "separate heading does not repeat in reward row")
+    equal(#lines, 2, "active plan filter excludes other goals and an unrelated direct item")
+    owned[4] = true
+    options.tooltipHideCollected = true
+    hover(1, 77)
+    equal(#lines, 0, "no heading or spacer for an empty filtered result")
+    options.tooltipActivePlanOnly = false
+    hover(1, 77)
+    equal(line(1), "PawAtlas:", "disabling the plan filter restores the general heading")
+    equal(line(2), "Mount 5 (Не получен)", "independent collection filter allows the other plan")
+    equal(#lines, 2, "collection filter covers all owned rewards")
+    options.tooltipShowAttempts = false
+    hover(1)
+    assert(not line(2):find("попыток", 1, true), "attempt counts can be disabled")
+    collected = nil
+    hover(0)
+    equal(#lines, 2, "unknown collection state has no speculative status")
     hooks.OnTooltipCleared(tooltip)
     lines = {}
     data = { guid = "Creature-0-1-2-3-42-000000001" }
@@ -2151,6 +2282,128 @@ do
     hover(1)
     equal(#lines, 0, "disabled tooltip integration adds nothing")
     print("PawAtlas game tooltips passed: links, counts, statuses, fallback and reuse")
+end
+
+do
+    local callbacks, hooks, lines = {}, {}, {}
+    local data, faction, map, difficulty = nil, "Alliance", 303, 16
+    local unlocked, attackable, reagentCount = false, true, 4
+    local creatureType, controlled = 7, false
+    local function hyperlink(id) return ("|Hitem:%d|h[Item %d]|h"):format(id, id) end
+    local tooltip = {
+        AddLine = function(_, value) lines[#lines + 1] = value end,
+        GetPrimaryTooltipData = function() return data end,
+        GetUnit = function() return "NPC", "mouseover" end,
+        HookScript = function(_, kind, callback) hooks[kind] = callback end,
+    }
+    local environment = setmetatable({
+        GameTooltip = tooltip,
+        MountAtlasAccountDB = { settings = { gameTooltips = true } },
+        Enum = { TooltipDataType = { Item = 0, Unit = 1 } },
+        TooltipDataProcessor = { AddTooltipPostCall = function(kind, callback) callbacks[kind] = callback end },
+        C_Item = { GetItemInfo = function(id) return nil, hyperlink(id) end,
+            GetItemCount = function(id) if id == 700 then return reagentCount end end },
+        C_Map = { GetBestMapForUnit = function() return map end,
+            GetMapInfo = function(id) if id == 302 then return { parentMapID = 301 } end end },
+        C_QuestLog = { IsQuestFlaggedCompletedOnAccount = function(id) return id == 601 and unlocked end },
+        C_MountJournal = { GetMountInfoByID = function(id)
+            return "Mount " .. id, id + 1000, nil, nil, nil, nil, nil, false, nil, nil, false
+        end },
+        CreateFrame = function() return setmetatable({events = {}}, { __index = frame }) end,
+        UnitCanAttack = function(_, unit) return unit == "mouseover" and attackable end,
+        UnitCreatureType = function() return "", creatureType end,
+        UnitPlayerControlled = function() return controlled end,
+        UnitFactionGroup = function() return faction end,
+        GetInstanceInfo = function() return "Instance", "raid", difficulty end,
+    }, { __index = _G })
+    environment._G = environment
+
+    local alliance = { npcs = { 401 }, item = 701, requiresAlliance = true, difficulties = { [16] = true } }
+    local horde = { npcs = { 402 }, item = 702, requiresHorde = true, difficulties = { [16] = true } }
+    local sourceAtlas = {
+        L = function(value, ...) return value:format(...) end,
+        addTranslations = function() end,
+        killStatistics = {},
+        activePlanID = function() return 1 end,
+        planProfiles = function() return { { id = 1, name = "Plan" } } end,
+        isPlanned = function() return false end,
+        isExcludedJournalMount = function() return false end,
+        displayName = function(name) return name end,
+        characterFaction = environment.UnitFactionGroup,
+        mountByID = function(id) return { id = id } end,
+        dropProbability = function() return .05, nil, 7 end,
+        attemptStages = {
+            [1] = { item = { method = "ZONE", key = "item:700", item = 700, required = 10,
+                zones = { 301 }, includeChildMaps = true, requiresAccountQuest = 601 },
+                reward = { item = 703, method = "SPECIAL" } },
+            [2] = { reward = { variants = { alliance, horde } } },
+        },
+        lootByNPC = { [401] = { { id = 2 } } },
+        mountRewardItems = { [2] = { alliance, horde } },
+        mountRewardContainerRewards = { [4] = { item = 706, contentsRate = 3 } },
+        journalRespawnSources = { [2] = { spell = 1002, npc = 401 },
+            [3] = { spell = 1003, npc = 403 }, [5] = { spell = 4444, npc = 405 } },
+        guaranteedRewards = { [1] = { item = 703, reagent = { item = 700, useItem = 704 } },
+            [4] = { item = 707 } },
+    }
+    for _, path in ipairs({ "Core/AttemptStages.lua", "UI/Theme.lua", "UI/GameTooltips.lua" }) do
+        setfenv(assert(loadfile(path)), environment)("PawAtlas", sourceAtlas)
+    end
+    sourceAtlas.initializeGameTooltips()
+    local function hover(kind, id)
+        hooks.OnTooltipCleared(tooltip)
+        lines = {}
+        data = kind == 0 and { id = id } or { guid = ("Creature-0-1-2-3-%d-1"):format(id) }
+        callbacks[kind](tooltip, data)
+    end
+    local function has(value)
+        return table.concat(lines, "\n"):find(value, 1, true) ~= nil
+    end
+    hover(1, 499)
+    equal(#lines, 0, "unrelated maps do not add zone rewards")
+    map = 302
+    hover(1, 499)
+    equal(#lines, 0, "zone rewards require the account unlock")
+    unlocked, attackable = true, false
+    hover(1, 499)
+    equal(#lines, 0, "non-attackable creatures do not inherit zone rewards")
+    attackable, controlled = true, true
+    hover(1, 499)
+    equal(#lines, 0, "player-controlled creatures do not inherit zone rewards")
+    controlled, creatureType = false, 8
+    hover(1, 499)
+    equal(#lines, 0, "critters do not inherit zone rewards")
+    creatureType = 7
+    hover(1, 499)
+    assert(has(hyperlink(703)) and has("Собрано: 4 / 10"), "unlocked child map links rewards and collection progress")
+    assert(not has("7/20"), "collection does not use the mount roll")
+    map, reagentCount = 303, 0
+    hover(0, 700)
+    assert(has(hyperlink(703)) and has("Собрано: 0 / 10"), "owned reagent remains useful outside the source zone")
+    hover(0, 704)
+    assert(has(hyperlink(703)) and not has("Собрано"), "assembled reagent links its reward after the shards are consumed")
+    hover(0, 706)
+    assert(has(hyperlink(707)) and not has("7/20"), "opened container does not inherit a different stage's counter")
+
+    hover(1, 401)
+    assert(has(hyperlink(701)) and has("7/20"), "NPC links the matching faction reward and its valid attempts")
+    difficulty = 7
+    hover(1, 401)
+    equal(#lines, 0, "legacy loot link cannot bypass a known difficulty restriction")
+    hover(0, 701)
+    assert(has(hyperlink(701)), "item relationship remains available outside the encounter difficulty")
+    faction, difficulty = "Horde", 16
+    hover(1, 401)
+    equal(#lines, 0, "legacy loot link cannot bypass a faction restriction")
+    hover(0, 701)
+    equal(#lines, 0, "opposing faction reward item is filtered")
+    hover(1, 402)
+    assert(has(hyperlink(702)), "the other faction receives its own reward link")
+    hover(1, 403)
+    assert(has("Mount 3"), "verified rare is included by exact creature ID")
+    hover(1, 405)
+    equal(#lines, 0, "an outdated mount spell invalidates its verified rare source")
+    print("PawAtlas game tooltip sources passed: zone unlock, collection, containers, faction, difficulty and spell identity")
 end
 
 do
@@ -2227,8 +2480,9 @@ do
     end }
     env.C_MountJournal = {
         GetMountFromItem = function(item)
-            if item > 1000 and item < 1008 then return item - 1000 end
+            if item > 1000 and item <= 1008 then return item - 1000 end
             if item == 186657 then return 1501 end
+            if item == 223315 then return 2192 end
             return islandItems[item]
         end,
         GetMountInfoByID = function(id)
@@ -2264,7 +2518,7 @@ do
     for _, path in ipairs({ "Data/JournalData.lua", "Data/LootSources.lua" }) do
         assert(loadfile(path))("PawAtlas", catalog)
     end
-    for _, id in ipairs({ 1313, 537, 538, 539, 540, 1501 }) do notifications.attemptStages[id] = catalog.attemptStages[id] end
+    for _, id in ipairs({ 1313, 537, 538, 539, 540, 1501, 2192 }) do notifications.attemptStages[id] = catalog.attemptStages[id] end
     notifications.islandSalvageMounts = {}
     for _, id in pairs(islandItems) do
         notifications.attemptStages[id] = catalog.attemptStages[id]
@@ -2327,13 +2581,18 @@ do
     event("CHAT_MSG_LOOT", "You receive loot: |Hitem:1002|h[Mount item]|h.")
     event("ENCOUNTER_END", 100, "First encounter", 16, 20, 1)
     advance(.22)
-    equal(#chat, 0, "looted but unlearned mount stays out of chat")
+    equal(chat[1], "PawAtlas: Маунт 2 получен! Попытка №6.", "personal loot reports the settled attempt before learning")
+    assert(account.acquisitionAttempts["mount:2"].chatAnnounced, "the announcement follows the saved award across reloads")
     mounted[2] = true
     event("NEW_MOUNT_ADDED", 2)
     event("NEW_MOUNT_ADDED", 2)
     advance(.3)
-    equal(chat[1], "PawAtlas: Маунт 2 получен! Попытка №6.", "collection after item loot uses final attempt")
     equal(#chat, 1, "same mount and spell only announce once")
+    loaded[8], mounted[8] = true, true
+    notifications.rememberAcquisition("mount:8", 16, 1008, nil, true)
+    event("NEW_MOUNT_ADDED", 8)
+    advance(.3)
+    equal(#chat, 1, "a journal addition alone must not announce even if an older receipt exists")
 
     loaded[3], mounted[3] = true, true
     event("NEW_MOUNT_ADDED", 3)
@@ -2495,7 +2754,7 @@ do
     equal(notifications.rawStageAttempts("mount:1175"), 1, "the bag update and loot close count the same opening once")
     equal(notifications.acquisitionAttempts("mount:1175").attempts, 3, "salvage receipt freezes expeditions and the successful open")
     advance(.3)
-    equal(#chat, 9, "successful salvage leaves the winning mount's line to collection chat")
+    equal(#chat, 10, "successful salvage announces its frozen count before learning")
     mounted[1175] = true
     event("NEW_MOUNT_ADDED", 1175)
     advance(.3)
@@ -2565,6 +2824,20 @@ do
     equal(notifications.acquisitionAttempts("mount:1501").attempts, 2, "the successful opening is included")
     equal(#chat, 14, "manual looting produces only the mount announcement for the successful gift")
     assert(chat[14]:find("Маунт 1501 #2", 1, true))
+    loaded[2192], mounted[2192] = true, false
+    character.stageAttempts["mount:2192"] = 15
+    settings.chatMessages, settings.mountCollectionMessageFormat = false, nil
+    corpse = "Creature-0-1-2-3-207802-0000000001"
+    event("LOOT_READY", true)
+    event("LOOT_OPENED", true, false)
+    receipt("You receive loot: |Hitem:223315|h[Beledar's Spawn]|h.", 21921)
+    event("LOOT_CLOSED")
+    advance(.5)
+    equal(chat[15], "PawAtlas: Маунт 2192 получен! Попытка №16.", "Beledar's personal drop reports attempt 16 while unlearned")
+    mounted[2192] = true
+    event("NEW_MOUNT_ADDED", 2192)
+    advance(.5)
+    equal(#chat, 15, "learning Beledar's Spawn keeps the single loot announcement")
     print("PawAtlas staged boss chat passed: ownership and item retry, independent totals, event deduplication and opt-out")
 end
 
@@ -3584,4 +3857,95 @@ do
     equal(award.attempts, 8, "a late fishing receipt uses only the fishing counter")
     equal(award.routeKey, fishingKey, "the fishing success retains the pool source")
     print("PawAtlas Sea Turtle passed: distinct sources, both cavedwellers, corpse deduplication and confirmed route receipts")
+end
+
+do
+    local saved = { brokerAutoTargets = { personal = 1, shared = 2 } }
+    local planned = { personal = { { id = 1, name = "Personal target" } }, shared = { { id = 2, name = "Shared target" } } }
+    local catalog = {
+        [3] = { id = 3, name = "Collected mount" },
+        [5] = { id = 5, name = "Tracked reward" },
+        [6] = { id = 6, name = "Same event reward" },
+    }
+    local display, brokerFrame
+    local active, cold, journalAttempts = "personal", true, 0
+    local timers = {}
+    local env = setmetatable({
+        MountAtlasAccountDB = { settings = saved },
+        C_MountJournal = { GetMountInfoByID = function(id)
+            return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, id == 3
+        end },
+        LibStub = function()
+            return { NewDataObject = function(_, _, data) display = data; return data end }
+        end,
+        CreateFrame = function()
+            brokerFrame = setmetatable({ events = {} }, { __index = frame })
+            return brokerFrame
+        end,
+        UIParent = { CreateFontString = function() return { Hide = function() end } end },
+        C_Timer = { After = function(_, callback) timers[#timers + 1] = callback end },
+        CreateColor = function() return { WrapTextInColorCode = function(_, value) return value end } end,
+    }, { __index = _G })
+    local function refresh()
+        equal(#timers, 1, "a single Broker refresh is queued")
+        table.remove(timers, 1)()
+    end
+    local probe = {
+        ui = { safeText = function(value) return value end, paper = { 1, 1, 1 },
+            coloredMountName = function(mount) return mount.name end },
+        L = function(value, ...) return value:format(...) end,
+        activePlanID = function() return active end,
+        planTargets = function(_, id) return planned[id], false end,
+        updateExpeditionAutoHeight = function() end,
+        isPlanned = function(mount, id) return planned[id][1].id == mount.id end,
+        mountByID = function(id) return catalog[id] end,
+        resolveJournalMount = function(id)
+            equal(id, 4, "resolve only the credited journal-only mount")
+            journalAttempts = journalAttempts + 1
+            if not cold then
+                catalog[id] = { id = id, name = "Late journal mount" }
+                return catalog[id]
+            end
+        end,
+        islandExpeditionProgress = function() end,
+        planTargetSummary = function(mount) if mount.id == 3 then return { attempts = 9 } end end,
+    }
+    local function login()
+        setfenv(assert(loadfile("UI/Broker.lua")), env)("PawAtlas", probe)
+        brokerFrame.onEvent(brokerFrame, "PLAYER_ENTERING_WORLD")
+        refresh()
+    end
+
+    login()
+    equal(display.text, "PawAtlas", "plan and legacy profile targets do not imply the latest event")
+    probe.recordBrokerAttempt({ [6] = true, [5] = true })
+    refresh()
+    equal(display.text, "Tracked reward", "a shared credit selects by mount ID")
+    probe.recordBrokerAttempt(6)
+    probe.recordBrokerAttempt(3)
+    equal(saved.brokerLastMountID, 3, "same-frame credits are saved in event order before redraw")
+    refresh()
+    equal(display.text, "Collected mount  Попытки: 9", "the credited mount displays with its stats outside the plan")
+    active = "shared"
+    probe.queuePlanBrokerRefresh()
+    refresh()
+    equal(display.text, "Collected mount  Попытки: 9", "switching plans preserves the latest event")
+
+    saved.brokerTargetMode, saved.brokerMountID = "manual", 2
+    probe.recordBrokerAttempt(4)
+    refresh()
+    equal(display.text, "Shared target", "manual selection overrides auto display")
+    equal(journalAttempts, 0, "a manual override defers journal resolution")
+    saved.brokerTargetMode, saved.brokerMountID = "auto", nil
+    login()
+    equal(display.text, "PawAtlas", "a saved cold-journal target has a neutral display")
+    equal(saved.brokerLastMountID, 4, "an unresolved journal target survives reload")
+    assert(brokerFrame.events.MOUNT_JOURNAL_SEARCH_UPDATED, "wait for the credited mount's journal data")
+    cold = false
+    brokerFrame.onEvent(brokerFrame, "MOUNT_JOURNAL_SEARCH_UPDATED")
+    refresh()
+    equal(display.text, "Late journal mount", "loaded journal data resolves the same credited target")
+    equal(brokerFrame.events.MOUNT_JOURNAL_SEARCH_UPDATED, nil, "the resolved target does not poll the journal")
+    equal(journalAttempts, 2, "only the missing target is retried")
+    print("PawAtlas Broker passed: global credit, event order, reload, cold journal and manual override")
 end

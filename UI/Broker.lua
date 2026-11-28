@@ -67,6 +67,7 @@ if not display then return end
 
 local events = CreateFrame("Frame")
 local journalEvent, bagsEvent = "MOUNT_JOURNAL_SEARCH_UPDATED", "BAG_UPDATE_DELAYED"
+local conditionLabels = { ACHIEVEMENT_EARNED = "Достижение", QUEST_TURNED_IN = "Квест" }
 local function readable(value)
     return not (issecretvalue and issecretvalue(value))
 end
@@ -94,14 +95,14 @@ end
 local function currentTargets(planID)
     local mounts, pending = atlas.planTargets(true, planID)
     if planID == atlas.activePlanID() then atlas.updateExpeditionAutoHeight(#mounts) end
-    local ordered, byID, rank = {}, {}, {}
+    local ordered, byID = {}, {}
     for _, mount in ipairs(mounts) do
         if not mount.unavailable and not isCollected(mount.id) then
             ordered[#ordered + 1] = mount
-            byID[mount.id], rank[mount.id] = mount, #ordered
+            byID[mount.id] = mount
         end
     end
-    return ordered, byID, rank, pending
+    return ordered, byID, pending
 end
 
 local function isPlanTarget(id, planID)
@@ -121,13 +122,13 @@ end
 local function targetDisplay(mount, lines)
     if not mount then return title end
 
-    local stats = atlas.planTargetSummary(mount)
-    local attempts = stats and stats.attempts ~= nil and L("Попытки: %s", stats.attempts)
-    if attempts then lines[#lines + 1] = L("Попытки: %s", colored(stats.attempts, ui.paper)) end
-    if not stats then
-        lines[#lines + 1] = L("Нет данных")
-        return lines[#lines]
-    end
+    local name = ui.coloredMountName(mount)
+    local islandAttempts, islandCumulative, islandChance = atlas.islandExpeditionProgress(mount)
+    local stats = islandAttempts and { attempts = islandAttempts, cumulative = islandCumulative, perAttempt = islandChance }
+        or atlas.planTargetSummary(mount)
+    local attemptText = stats and stats.attempts ~= nil and L("Попытки: %s", stats.attempts)
+    if attemptText then lines[#lines + 1] = L("Попытки: %s", colored(stats.attempts, ui.paper)) end
+    if not stats then return name end
     local progress = stats.collected ~= nil and stats.required and stats.required > 0
         and ("%d / %d"):format(stats.collected, stats.required)
     if stats.item then lines[#lines + 1] = atlas.displayName(stats.item)
@@ -152,48 +153,17 @@ local function targetDisplay(mount, lines)
     end
     if stats.rewardCondition then lines[#lines + 1] = L(stats.rewardCondition) end
     local value = progress or chance
-    local text = attempts and value and attempts .. "  " .. value or attempts or value or L("Нет данных")
-    return text, stats.watchBags
+    local text = attemptText and value and attemptText .. "  " .. value or attemptText or value
+    return text and name .. "  " .. text or name, stats.watchBags
 end
 
 local queued, resolveQueued
-local planID, ordered, byID, rank, pending
-local pendingAttempts = {}
+local planID, ordered, byID, pending
 local watchTargetBags
 
 local function updateBagEvent()
     if watchTargetBags or (popup and popup:IsShown()) then events:RegisterEvent(bagsEvent)
     else events:UnregisterEvent(bagsEvent) end
-end
-
-local function pruneAutoTargets(saved)
-    if not saved or type(saved.brokerAutoTargets) ~= "table" then return end
-    local profiles = {}
-    for _, profile in ipairs(atlas.planProfiles()) do profiles[profile.id] = true end
-    for id in pairs(saved.brokerAutoTargets) do
-        if not profiles[id] then saved.brokerAutoTargets[id] = nil end
-    end
-end
-
-local function applyAttempt(profileID, candidates)
-    local orderedRanks, waiting = rank, pending
-    if profileID ~= planID then
-        local _, _, otherRanks, otherPending = currentTargets(profileID)
-        orderedRanks, waiting = otherRanks, otherPending
-    end
-    local winner, winnerRank
-    for id in pairs(candidates) do
-        if (orderedRanks[id] or waiting) and isPlanTarget(id, profileID) then
-            local candidateRank = orderedRanks[id] or math.huge
-            if not winner or candidateRank < winnerRank or (candidateRank == winnerRank and id < winner) then
-                winner, winnerRank = id, candidateRank
-            end
-        end
-    end
-    if not winner then return end
-    local saved = settings(true)
-    if type(saved.brokerAutoTargets) ~= "table" then saved.brokerAutoTargets = {} end
-    saved.brokerAutoTargets[profileID] = winner
 end
 
 local function chooseTarget(saved)
@@ -204,8 +174,12 @@ local function chooseTarget(saved)
             saved.brokerTargetMode, saved.brokerMountID = "auto", nil
         end
     end
-    local last = saved and type(saved.brokerAutoTargets) == "table" and saved.brokerAutoTargets[planID]
-    return validID(last) and byID[last] or ordered[1]
+    local last = saved and saved.brokerLastMountID
+    if validID(last) then
+        local mount = atlas.mountByID(last)
+        if not mount then mount = atlas.resolveJournalMount(last) end
+        return mount, not mount, conditionLabels[saved.brokerLastCondition]
+    end
 end
 
 function atlas.queuePlanBrokerStatsRefresh()
@@ -214,18 +188,17 @@ function atlas.queuePlanBrokerStatsRefresh()
     C_Timer.After(0, function()
         queued = nil
         local active = atlas.activePlanID()
-        if resolveQueued or active ~= planID then
+        if resolveQueued or active ~= planID or not ordered then
             resolveQueued = nil
             planID = active
-            ordered, byID, rank, pending = currentTargets(active)
-            pruneAutoTargets(settings())
-            if pending then events:RegisterEvent(journalEvent)
-            else events:UnregisterEvent(journalEvent) end
+            ordered, byID, pending = currentTargets(active)
         end
-        for profileID, candidates in pairs(pendingAttempts) do applyAttempt(profileID, candidates) end
-        pendingAttempts = {}
-        target = chooseTarget(settings())
+        local waiting, condition
+        target, waiting, condition = chooseTarget(settings())
+        if pending or waiting then events:RegisterEvent(journalEvent)
+        else events:UnregisterEvent(journalEvent) end
         tooltipLines = {}
+        if target and condition then tooltipLines[1] = L(condition) end
         local text
         text, watchTargetBags = targetDisplay(target, tooltipLines)
         updateBagEvent()
@@ -239,19 +212,19 @@ function atlas.queuePlanBrokerRefresh()
     atlas.queuePlanBrokerStatsRefresh()
 end
 
-function atlas.recordBrokerAttempt(mountIDs)
-    local profileID = atlas.activePlanID()
-    -- Tracking and stage handlers can credit the same loot window.
-    local candidates = pendingAttempts[profileID] or {}
+function atlas.recordBrokerAttempt(mountIDs, condition)
+    local winner
     if type(mountIDs) == "table" then
         for id in pairs(mountIDs) do
-            if isPlanTarget(id, profileID) then candidates[id] = true end
+            if validID(id) and (not winner or id < winner) then winner = id end
         end
-    elseif isPlanTarget(mountIDs, profileID) then
-        candidates[mountIDs] = true
+    elseif validID(mountIDs) then
+        winner = mountIDs
     end
-    if not next(candidates) then return end
-    pendingAttempts[profileID] = candidates
+    if not winner then return end
+    -- Keep event order when multiple credits precede the same display refresh.
+    local saved = settings(true)
+    saved.brokerLastMountID, saved.brokerLastCondition = winner, condition
     atlas.queuePlanBrokerStatsRefresh()
 end
 

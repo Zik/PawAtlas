@@ -128,8 +128,15 @@ local function incompatibleCounter(key)
 end
 
 local function reviewedEncounter(reward)
-    return reward and reward.unverifiedEligibility and reward.rarityEncounterEstimate
+    return reward and reward.rarityEncounterEstimate
         and not reward.historical and not reward.rarityIncompatible
+end
+
+function atlas.rarityEncounterEstimate(id, total)
+    local entries = importedEntries()
+    local entry = entries and entries[id]
+    if type(entry) == "table" and entry.encounterEstimate
+        and total > atlas.rawStageAttempts("mount:" .. id) then return number(entry.source or entry.total) end
 end
 
 function atlas.rarityFactionRewardVariants(id)
@@ -153,6 +160,10 @@ local function importedDelta(entry)
         delta = delta + (number(value) or 0)
     end
     return delta
+end
+
+local function unmergedDelta(entry)
+    return math.max(0, importedDelta(entry) - (number(entry.overlap) or 0))
 end
 
 local function factionLocalCounts(variants)
@@ -183,23 +194,25 @@ local function factionAttempts(entry, raw, counts)
     -- Older imports retained only one floor. Keep the previous known total and
     -- later local attempts without assigning the old count to either faction.
     local legacy = number(saved.total)
-    return math.max(raw or 0, total, legacy and legacy + importedDelta(saved) + localAttempts or 0)
+    return math.max(raw or 0, total, legacy and legacy + unmergedDelta(saved) + localAttempts or 0)
 end
 
 function atlas.withImportedAttempts(mount, raw)
     local entries = importedEntries()
-    local entry = entries and entries[mount.id]
+    if not entries then return raw end
+    local incompatible, id, reward = incompatibleCounter(mount.id)
+    local estimate = reviewedEncounter(reward)
+    local entry = entries[estimate and id or mount.id]
     if type(entry) ~= "table" then return raw end
-    local incompatible, _, reward = incompatibleCounter(mount.id)
     local imported = number(entry.total)
-    if entry.encounterEstimate then return reviewedEncounter(reward) and imported or raw end
+    if (entry.encounterEstimate == true) ~= (estimate == true) then return raw end
     if incompatible then return raw end
     local variants = atlas.rarityFactionRewardVariants(mount.id)
     if variants then return factionAttempts(entry, number(raw), factionLocalCounts(variants)) end
     if not imported then return raw end
     -- Keep old history as a floor, then add only newly observed attempts.
     -- First-login API history must never become an incremental attempt.
-    return math.max(number(raw) or 0, imported + importedDelta(entry))
+    return math.max(number(raw) or 0, imported + unmergedDelta(entry))
 end
 
 local function addImportedDelta(entry, guid, increase)
@@ -210,7 +223,14 @@ end
 function atlas.recordImportedStatistic(id, guid, increase)
     if type(guid) ~= "string" or not number(increase) or increase <= 0 or atlas.isCharacterSuppressed(guid) then return end
     local entries = importedEntries()
-    local entry = entries and entries[id]
+    if not entries then return end
+    local _, mountID, reward = incompatibleCounter(id)
+    if reviewedEncounter(reward) then
+        -- Only the stage is an actual cache opening. The boss kill is never an increment.
+        if id ~= reward.key then return end
+        id = mountID
+    end
+    local entry = entries[id]
     if type(entry) ~= "table" or not number(entry.total) or incompatibleCounter(id) then return end
     addImportedDelta(entry, guid, increase)
 end
@@ -240,7 +260,10 @@ end
 function atlas.removeImportedCharacterDelta(guid)
     for id, entry in pairs(importedEntries() or {}) do
         if type(entry) == "table" then
-            if type(entry.deltaByGUID) == "table" then entry.deltaByGUID[guid] = nil end
+            if type(entry.deltaByGUID) == "table" and entry.deltaByGUID[guid] then
+                entry.deltaByGUID[guid] = nil
+                if number(entry.overlap) then entry.overlap = math.min(entry.overlap, importedDelta(entry)) end
+            end
             local variants = type(entry.factionHistory) == "table" and atlas.rarityFactionRewardVariants(id)
             if variants then
                 local counts = factionLocalCounts(variants)
@@ -295,6 +318,12 @@ function atlas.rarityImportSummary()
         skipEntries = db.skipEntries, changes = db.changes }
 end
 
+local function isBossLootCounter(key)
+    local id = type(key) == "number" and key
+        or type(key) == "string" and tonumber(key:match("^mount:(%d+)$"))
+    return id and atlas.tracksBossLoot and atlas.tracksBossLoot(id)
+end
+
 local function collectStatistics(snapshots)
     local characters = {}
     for guid, source in pairs(type(snapshots) == "table" and snapshots or {}) do
@@ -302,13 +331,16 @@ local function collectStatistics(snapshots)
             and type(source.statistics) == "table" and not atlas.isCharacterSuppressed(guid) then
             local values, samples = {}, {}
             for id, statistics in pairs(atlas.killStatistics) do
-                local sum, complete = 0, true
-                for _, statID in ipairs(statistics) do
-                    local value = number(source.statistics[statID])
-                    if value == nil then complete = false
-                    else sum = sum + value; samples[statID] = value end
+                -- Defeating a boss does not establish that its reward was opened.
+                if not isBossLootCounter(id) then
+                    local sum, complete = 0, true
+                    for _, statID in ipairs(statistics) do
+                        local value = number(source.statistics[statID])
+                        if value == nil then complete = false
+                        else sum = sum + value; samples[statID] = value end
+                    end
+                    if complete then values[id] = sum end
                 end
-                if complete then values[id] = sum end
             end
             if next(values) then
                 characters[guid] = { values = values, statistics = samples,
@@ -328,38 +360,44 @@ local function savedStatistics(characters, key)
     return total
 end
 
-local function mergeStatistics(plan)
-    local characters = MountAtlasAccountDB.characters
+local function planStatistics(plan, characters)
     local merged = {}
     for guid, source in pairs(plan.snapshots) do
+        local record = characters[guid]
+        local statistics = type(record) == "table" and record.statistics
+        for id, value in pairs(source.values) do
+            local previous = type(statistics) == "table" and number(statistics[id]) or nil
+            local total = math.max(previous or 0, value)
+            local snapshot = merged[id]
+            if not snapshot then
+                local before = savedStatistics(characters, id)
+                snapshot = { before = before, after = before }
+                if plan.candidates[id] or plan.stages[id] then
+                    snapshot.beforeAttempts = atlas.withImportedAttempts({ id = id }, atlas.savedStatisticAttempts(id))
+                end
+                merged[id] = snapshot
+            end
+            snapshot.after = (snapshot.after or 0) + total - (previous or 0)
+            snapshot.changed = snapshot.changed or previous ~= total
+        end
+    end
+    return merged
+end
+
+local function applyStatistics(snapshots, characters)
+    for guid, source in pairs(snapshots) do
         local record = characters[guid]
         if type(record) ~= "table" then record = {}; characters[guid] = record end
         if type(record.statistics) ~= "table" then record.statistics = {} end
         if type(record.kills) ~= "table" then record.kills = {} end
         for id, value in pairs(source.values) do
-            local previous = number(record.statistics[id])
-            local total = math.max(previous or 0, value)
-            if plan.known[id] or plan.stageOwners[id] then
-                local snapshot = merged[id]
-                if not snapshot then
-                    local before = savedStatistics(characters, id)
-                    snapshot = { before = before, after = before }
-                    if plan.candidates[id] or plan.stages[id] then
-                        snapshot.beforeAttempts = atlas.withImportedAttempts({ id = id }, atlas.savedStatisticAttempts(id))
-                    end
-                    merged[id] = snapshot
-                end
-                snapshot.after = (snapshot.after or 0) + total - (previous or 0)
-                snapshot.changed = snapshot.changed or previous ~= total
-            end
-            record.statistics[id] = total
+            record.statistics[id] = math.max(number(record.statistics[id]) or 0, value)
         end
         if not record.name and type(source.name) == "string" then record.name = source.name end
         if not record.realm and type(source.realm) == "string" then record.realm = source.realm end
         if not record.level and source.level and source.level > 0 then record.level = source.level end
         if atlas.seedImportedStatistics then atlas.seedImportedStatistics(guid, source.statistics) end
     end
-    return merged
 end
 
 local methods = { NPC = true, BOSS = true, ENCOUNTER = true, ZONE = true }
@@ -389,6 +427,7 @@ local function buildIndex(step)
         local _, ready = atlas.ensureJournal()
         if not ready then return end
     end
+    local revision = atlas.journalSourceRevision
     -- Journal events can update the catalog while the import coroutine yields.
     local mounts = {}
     for i, mount in ipairs(atlas.mounts) do mounts[i] = mount end
@@ -399,12 +438,15 @@ local function buildIndex(step)
         if step then step(processed, total) end
     end
     if step then step(0, total, true) end
-    local bySpell, byItem, known = {}, {}, {}
+    local bySpell, byItem, known, names = {}, {}, {}, {}
     for _, mount in ipairs(mounts) do
         known[mount.id] = mount
         -- Only the journal index populates journalName alongside its live spell.
         local spell = type(mount.journalName) == "string" and mount.journalName ~= "" and identifier(mount.spell)
-        if not spell then spell = select(2, C_MountJournal.GetMountInfoByID(mount.id)) end
+        local journalName
+        if not spell then journalName, spell = C_MountJournal.GetMountInfoByID(mount.id) end
+        names[mount.id] = mount.journalName or mount.name
+            or (not (issecretvalue and issecretvalue(journalName)) and type(journalName) == "string" and journalName or nil)
         if number(spell) then bySpell[spell] = mount end
         local loot = atlas.lootItems[mount.id]
         if loot and loot.basis == "drop" and number(loot.item) then byItem[loot.item] = mount end
@@ -438,7 +480,7 @@ local function buildIndex(step)
         end
         nextEntry()
     end
-    return known, bySpell, byItem, stagesByItem, stageOwners, relatedItems
+    return known, bySpell, byItem, stagesByItem, stageOwners, relatedItems, names, revision
 end
 
 local function sortedIDs(owners)
@@ -482,6 +524,7 @@ local function collectCandidates(sources, known, bySpell, byItem, stagesByItem, 
             local reward = definitions and definitions.reward
             local factions = mount and atlas.rarityFactionRewardVariants(mount.id)
             local award = success and not needsMultiple(reward) and not (reward and reward.unverifiedEligibility)
+                and not reviewedEncounter(reward)
             local collection = source.type == "MOUNT" and source.method == "COLLECTION"
             local itemSet = collection and definitions and collectionID(definitions.item)
             local encounters = reviewedEncounter(reward) and idList(reward.encounters)
@@ -494,8 +537,9 @@ local function collectCandidates(sources, known, bySpell, byItem, stagesByItem, 
             local reason
             if not mount then reason = relatedItems[itemID] and "unit_mismatch" or "unmapped"
             elseif mixedIsland then islandHistory[mount.id] = math.max(islandHistory[mount.id] or 0, incoming)
-            elseif reward and reward.unverifiedEligibility then
+            elseif reviewedEncounter(reward) or reward and reward.unverifiedEligibility then
                 if not estimate then reason = "unverified" end
+            elseif methods[source.method] and isBossLootCounter(mount.id) then reason = "unit_mismatch"
             elseif incompatibleCounter(mount.id) then reason = "incompatible"
             elseif factions then
                 if not matchesFactionReward(source, factions, itemID, spellMount, mount) then reason = "unit_mismatch"
@@ -535,7 +579,8 @@ local function collectCandidates(sources, known, bySpell, byItem, stagesByItem, 
             end
             local compatibleStageSource = not factions and not (mount and isTimeRiftMount(mount.id))
             for key, entry in pairs(compatibleStageSource and stagesByItem[itemID] or {}) do
-                if not incompatibleCounter(key) and (source.type == "MOUNT" or (entry.role == "item" and source.type == "ITEM")) then
+                if not incompatibleCounter(key) and not (methods[source.method] and isBossLootCounter(key))
+                    and (source.type == "MOUNT" or (entry.role == "item" and source.type == "ITEM")) then
                     for _, variant in ipairs(entry.definition.variants or { entry.definition }) do
                         if (variant.method or entry.definition.method) == source.method then
                             if incoming then stageCandidates[key] = math.max(stageCandidates[key] or 0, incoming) end
@@ -575,9 +620,13 @@ local function collectSources(groups)
     return sources
 end
 
-local function prepareImport(checkpoint)
+local function collectImport(checkpoint)
     if not activeProfile() then return end
-    local known, bySpell, byItem, stagesByItem, stageOwners, relatedItems = buildIndex(checkpoint)
+    local known, bySpell, byItem, stagesByItem, stageOwners, relatedItems, names
+    local revision
+    repeat
+        known, bySpell, byItem, stagesByItem, stageOwners, relatedItems, names, revision = buildIndex(checkpoint)
+    until not known or revision == atlas.journalSourceRevision
     if not known then return end
     -- Capture the current profile after the last yield. Neither a profile
     -- switch nor an attempt during indexing can commit a stale snapshot.
@@ -587,8 +636,8 @@ local function prepareImport(checkpoint)
         or (type(rawget(groups, "mounts")) ~= "table" and type(rawget(groups, "items")) ~= "table") then return end
     local candidates, stages, awards, collections, islandHistory, skipped, reasons, details =
         collectCandidates(collectSources(groups), known, bySpell, byItem, stagesByItem, stageOwners, relatedItems)
-    return { profile = name, snapshots = collectStatistics(rawget(profile, "accountWideStatistics")),
-        known = known, candidates = candidates, stages = stages, stageOwners = stageOwners, awards = awards,
+    return { profile = name, profileData = profile, snapshots = collectStatistics(rawget(profile, "accountWideStatistics")),
+        known = known, names = names, candidates = candidates, stages = stages, stageOwners = stageOwners, awards = awards,
         collections = collections, islandHistory = islandHistory,
         skipped = skipped, skipReasons = reasons, skipEntries = details }
 end
@@ -629,58 +678,104 @@ local function beforeImport(statistic, previous)
     return previous
 end
 
-local changeOrder = { reward = 1, island = 2, stage = 3, collection = 4, acquisition = 5, statistics = 6 }
+local changeOrder = { reward = 1, island = 2, stage = 3, collection = 4, acquisition = 5, statistics = 6, coverage = 7 }
+
+local function copyFields(source)
+    local result = {}
+    for key, value in pairs(type(source) == "table" and source or {}) do result[key] = value end
+    return result
+end
 
 local function mergeFactionHistory(entry, incoming, localCounts)
-    if type(entry) ~= "table" then entry = {} end
-    if type(entry.factionHistory) ~= "table" then entry.factionHistory = {} end
+    local replacement = copyFields(entry)
+    local changed = false
+    local histories = {}
+    for item, history in pairs(type(replacement.factionHistory) == "table" and replacement.factionHistory or {}) do
+        histories[item] = copyFields(history)
+    end
+    replacement.factionHistory = histories
+    if type(replacement.deltaByGUID) == "table" then replacement.deltaByGUID = copyFields(replacement.deltaByGUID) end
     for item, count in pairs(incoming) do
-        local history = entry.factionHistory[item] or {}
+        local history = histories[item] or {}
         local source = number(history.source) or 0
         if count > source then
             -- A higher snapshot can include new local kills of this creature.
             -- Keep the coverage for repeats and leave the other faction untouched.
-            history.overlap = math.min(localCounts[item], (number(history.overlap) or 0) + count - source)
-            history.source = count
+            history = { overlap = math.min(localCounts[item], (number(history.overlap) or 0) + count - source),
+                source = count }
+            changed = true
         end
-        entry.factionHistory[item] = history
+        histories[item] = history
     end
-    return entry
+    return replacement, changed
 end
 
-local function commitImport(plan)
-    if not plan then return emptyResult("unavailable") end
-    if type(MountAtlasAccountDB) ~= "table" then MountAtlasAccountDB = {} end
-    if type(MountAtlasAccountDB.characters) ~= "table" then MountAtlasAccountDB.characters = {} end
-    local db = MountAtlasAccountDB.rarityImport
-    if type(db) ~= "table" then db = {} end
-    local entries = type(db.entries) == "table" and db.entries or {}
-    local collections = type(db.collections) == "table" and db.collections or {}
-    local islandHistory = type(db.islandHistory) == "table" and db.islandHistory or {}
-    local imported, replacements, unattributed = {}, {}, 0
-
-    -- Apply without yielding. The imported floor must include genuine attempts
-    -- recorded since the previous import, including during index preparation.
-    -- Record the saved statistic separately before a reward or stage counter
-    -- takes it into account as part of its existing history.
-    local statistics = mergeStatistics(plan)
-    for key, snapshot in pairs(statistics) do
-        if plan.known[key] then
-            recordChange(imported, key, snapshot.changed, "statistics", snapshot.before, snapshot.after, key)
-        end
-        for id in pairs(plan.stageOwners[key] or {}) do
-            recordChange(imported, id, snapshot.changed, "statistics", snapshot.before, snapshot.after, key)
-        end
+local function projectedStatistic(id, plan, raw)
+    local snapshot = plan.statistics[id]
+    local observation, samples
+    if atlas.planRarityStatistic then observation, samples = atlas.planRarityStatistic(id, plan.snapshots) end
+    if snapshot then
+        raw = (raw or 0) + snapshot.after - (snapshot.before or 0)
     end
+    if observation then
+        plan.observations[id], plan.samples[id] = observation, samples
+        raw = (raw or 0) + observation.total - (observation.baseline or 0)
+    end
+    return raw, observation
+end
+
+local function mergeCounterHistory(entry, incoming, raw, observation, estimate)
+    local compatible = type(entry) == "table" and (entry.encounterEstimate == true) == (estimate == true)
+    local floor = compatible and number(entry.total)
+    local increase = observation and observation.increase or 0
+    local delta = floor and importedDelta(entry) + increase or 0
+    local overlap = floor and number(entry.overlap) or 0
+    local history = floor and floor + math.max(0, delta - overlap)
+    local previous = history and math.max(number(raw) or 0, history) or raw
+    if incoming <= (floor or previous or 0) then return nil, previous, previous end
+
+    -- An unchanged source leaves all existing local attribution in place.
+    -- A raised Rarity floor can cover part of the local growth without
+    -- attributing that overlap to a specific character.
+    local replacement = { total = incoming, source = incoming, deltaByGUID = {}, encounterEstimate = estimate or nil }
+    if history and incoming < history then
+        replacement = copyFields(entry)
+        replacement.total, replacement.source = incoming, incoming
+        replacement.deltaByGUID = copyFields(entry.deltaByGUID)
+        if increase > 0 then addImportedDelta(replacement, observation.guid, increase) end
+        replacement.overlap = math.min(delta, overlap + incoming - floor)
+    end
+    return replacement, previous, math.max(previous or 0, incoming)
+end
+
+local function prepareImport(checkpoint)
+    local plan = collectImport(checkpoint)
+    if not plan then return end
+    local db = importData() or {}
+    local entries = type(db.entries) == "table" and db.entries or {}
+    local characters = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.characters
+    local imported, replacements, collections, islandHistory, acquisitions, unattributed = {}, {}, {}, {}, {}, 0
+    plan.replacements, plan.collectionPatch, plan.islandPatch, plan.acquisitionPatch = replacements, collections, islandHistory, acquisitions
+    plan.observations, plan.samples = {}, {}
+    local localInputs = { island = {}, reward = {}, collection = {}, stage = {} }
+    plan.localInputs = localInputs
+
+    -- Read the local counters in the same frame and keep proposed writes
+    -- separate from the account tables, even for shared and inherited counters.
+    local statistics = planStatistics(plan, type(characters) == "table" and characters or {})
+    plan.statistics = statistics
     for id, incoming in pairs(plan.islandHistory) do
         local entry, source = islandImport(db, id)
         local raw, delta, baseline = atlas.localIslandAttempts(plan.known[id], entry and entry.baseline, not entry)
-        if not entry then
+        if entry then
+            entry = copyFields(entry)
+            entry.baseline = copyFields(entry.baseline)
+        else
             entry = { source = source, baseline = baseline }
-            delta = 0
         end
         local overlap = number(entry.overlap) or 0
         local previous = islandTotal(raw, source, delta, overlap)
+        localInputs.island[id] = { raw = raw, delta = delta }
         if incoming > source then
             -- Rarity can observe the same new expeditions and salvage openings as PawAtlas.
             entry.overlap = math.min(delta, overlap + incoming - source)
@@ -688,26 +783,30 @@ local function commitImport(plan)
         end
         islandHistory[id] = entry
         local total = islandTotal(raw, entry.source, delta, number(entry.overlap) or 0)
-        recordChange(imported, id, total > previous, "island", previous, total)
+        local kind = total > previous and "island" or "coverage"
+        recordChange(imported, id, incoming > source, kind, previous, total)
     end
     for id, incoming in pairs(plan.candidates) do
         local mount = plan.known[id]
         local _, _, reward = incompatibleCounter(id)
         local estimate = reviewedEncounter(reward)
-        local raw = not estimate and atlas.rawKills(mount) or nil
-        local previous, total
+        local raw = estimate and atlas.rawStageAttempts(reward.key) or atlas.rawKills(mount, true)
+        local observation
+        if not estimate and atlas.usesKillAPI(mount) then raw, observation = projectedStatistic(id, plan, raw) end
+        local previous, total, localCounts, coverage
         if type(incoming) == "table" then
-            local localCounts = factionLocalCounts(atlas.rarityFactionRewardVariants(id))
+            localCounts = factionLocalCounts(atlas.rarityFactionRewardVariants(id))
             previous = factionAttempts(entries[id], number(raw), localCounts)
-            replacements[id] = mergeFactionHistory(entries[id], incoming, localCounts)
+            replacements[id], coverage = mergeFactionHistory(entries[id], incoming, localCounts)
             total = factionAttempts(replacements[id], number(raw), localCounts)
         else
-            previous = atlas.withImportedAttempts(mount, raw)
-            total = math.max(incoming, previous or 0)
-            replacements[id] = { total = total, deltaByGUID = {}, source = incoming, encounterEstimate = estimate or nil }
+            replacements[id], previous, total = mergeCounterHistory(entries[id], incoming, raw, observation, estimate)
+            coverage = replacements[id] ~= nil and total == previous
         end
+        localInputs.reward[id] = { raw = raw, previous = previous, localCounts = localCounts }
         if atlas.usesKillAPI(mount) and total > (raw or 0) then unattributed = unattributed + 1 end
-        local value = recordChange(imported, id, previous ~= total, "reward", beforeImport(statistics[id], previous), total)
+        local kind = coverage and previous == total and "coverage" or "reward"
+        local value = recordChange(imported, id, previous ~= total or coverage, kind, beforeImport(statistics[id], previous), total)
         if value and estimate then value.estimate = true end
     end
     for id, incoming in pairs(plan.collections) do
@@ -716,6 +815,7 @@ local function commitImport(plan)
         local raw, delta, current = atlas.rawItemCollection(mount, baseline, true)
         local previous = quantity and math.max(raw or 0, quantity + delta) or raw
         local total = previous
+        localInputs.collection[id] = { raw = raw, delta = delta }
         -- Rarity's latest bag snapshot may already contain our new receipts.
         -- Rebase only when it raises the existing imported floor plus receipts.
         local changed = not quantity or incoming.quantity > quantity + delta
@@ -727,31 +827,44 @@ local function commitImport(plan)
         recordChange(imported, id, changed, "collection", previous, total, definition.key, definition.item)
     end
     for key, incoming in pairs(plan.stages) do
-        local raw = atlas.rawStageAttempts(key)
-        local previous = atlas.withImportedAttempts({ id = key }, raw)
-        local total = math.max(incoming, previous or 0)
+        local stage = { id = key }
+        local raw, observation
+        if atlas.usesKillAPI(stage) then
+            raw, observation = projectedStatistic(key, plan, atlas.rawKills(stage, true))
+        else
+            raw = atlas.rawStageAttempts(key)
+        end
+        local replacement, previous, total = mergeCounterHistory(entries[key], incoming, raw, observation)
+        localInputs.stage[key] = { raw = raw, previous = previous }
         local ids = sortedIDs(plan.stageOwners[key])
-        replacements[key] = { total = total, deltaByGUID = {}, source = incoming, mountIDs = ids }
+        if replacement then replacement.mountIDs, replacements[key] = ids, replacement end
         for _, id in ipairs(ids) do
-            recordChange(imported, id, previous ~= total, "stage", beforeImport(statistics[key], previous), total, key)
+            local kind = previous ~= total and "stage" or "coverage"
+            recordChange(imported, id, replacement ~= nil, kind, beforeImport(statistics[key], previous), total, key)
         end
     end
     for key, found in pairs(plan.awards) do
-        local previous = atlas.acquisitionAttempts and atlas.acquisitionAttempts(key)
-        if not previous and atlas.rememberAcquisition then
-            local recorded = atlas.rememberAcquisition(key, found.attempts, found.item, nil, nil, nil, nil, nil, found.routeKey)
-            if found.routeKey and recorded and recorded.routeKey == found.routeKey then recorded.source = "rarity" end
-        end
-        local saved = atlas.acquisitionAttempts and atlas.acquisitionAttempts(key)
-        if saved and not previous then saved.source = "rarity" end
+        local replacement, attempts
+        if atlas.planRarityAcquisition then replacement, attempts = atlas.planRarityAcquisition(key, found) end
+        acquisitions[key] = replacement
         local ids = sortedIDs(found.owners)
         for _, id in ipairs(ids) do
-            recordChange(imported, id, saved and not previous, "acquisition", nil, saved and saved.attempts, key, found.item)
+            recordChange(imported, id, attempts ~= nil, "acquisition", nil, attempts, key, found.item)
         end
         -- A confirmed award can survive a reset of Rarity's lifetime counter.
         -- Retain it in the summary without inventing a lifetime attempt total.
-        if not entries[found.counterKey] and not replacements[found.counterKey] then
+        if attempts and not entries[found.counterKey] and not replacements[found.counterKey] then
             replacements[found.counterKey] = { acquisitionOnly = true, mountIDs = ids }
+        end
+    end
+    for key, snapshot in pairs(statistics) do
+        local observation = plan.observations[key]
+        local after = observation and snapshot.after + observation.total - (observation.baseline or 0) or snapshot.after
+        if plan.known[key] then
+            recordChange(imported, key, snapshot.changed, "statistics", snapshot.before, after, key)
+        end
+        for id in pairs(plan.stageOwners[key] or {}) do
+            recordChange(imported, id, snapshot.changed, "statistics", snapshot.before, after, key)
         end
     end
 
@@ -762,6 +875,7 @@ local function commitImport(plan)
                 if a.kind ~= b.kind then return changeOrder[a.kind] < changeOrder[b.kind] end
                 return tostring(a.key or "") < tostring(b.key or "")
             end)
+            row.name = plan.names[row.id]
             result.changes[#result.changes + 1] = row
         else
             result.unchanged = result.unchanged + 1
@@ -771,17 +885,47 @@ local function commitImport(plan)
     result.updated = #result.changes
     result.count = result.updated + result.unchanged
     if result.count > 0 then result.status = "imported" end
-    result.profile, result.time = plan.profile, GetServerTime()
+    result.profile = plan.profile
     result.skipped, result.unattributed = plan.skipped, unattributed
     result.skipReasons, result.skipEntries = plan.skipReasons, plan.skipEntries
-    for key, entry in pairs(replacements) do entries[key] = entry end
-    db.entries, db.collections, db.islandHistory = entries, collections, islandHistory
-    db.time, db.profile, db.skipped, db.unattributed = result.time, result.profile, result.skipped, unattributed
+    plan.result = result
+    return plan
+end
+
+local function commitImport(plan)
+    if not plan then return emptyResult("unavailable") end
+    local result = plan.result
+    result.time = GetServerTime()
+    if type(MountAtlasAccountDB) ~= "table" then MountAtlasAccountDB = {} end
+    local account = MountAtlasAccountDB
+    if type(account.characters) ~= "table" then account.characters = {} end
+    applyStatistics(plan.snapshots, account.characters)
+    if next(plan.observations) then atlas.applyRarityStatistics(account.characters, plan.observations, plan.samples) end
+    if next(plan.acquisitionPatch) then
+        if type(account.acquisitionAttempts) ~= "table" then account.acquisitionAttempts = {} end
+        for key, record in pairs(plan.acquisitionPatch) do
+            record.time = result.time
+            account.acquisitionAttempts[key] = record
+        end
+    end
+    local db = importData() or {}
+    if type(db.entries) ~= "table" then db.entries = {} end
+    if type(db.collections) ~= "table" then db.collections = {} end
+    if type(db.islandHistory) ~= "table" then db.islandHistory = {} end
+    for id, observation in pairs(plan.observations) do
+        if observation.increase > 0 and not plan.replacements[id] then
+            atlas.recordImportedStatistic(id, observation.guid, observation.increase)
+        end
+    end
+    for key, entry in pairs(plan.replacements) do db.entries[key] = entry end
+    for id, entry in pairs(plan.collectionPatch) do db.collections[id] = entry end
+    for id, entry in pairs(plan.islandPatch) do db.islandHistory[id] = entry end
+    db.time, db.profile, db.skipped, db.unattributed = result.time, result.profile, result.skipped, result.unattributed
     db.updated, db.unchanged = result.updated, result.unchanged
     db.status, db.count = result.status, result.count
     db.skipReasons, db.skipEntries = result.skipReasons, result.skipEntries
     db.changes = result.changes
-    MountAtlasAccountDB.rarityImport = db
+    account.rarityImport = db
     return result
 end
 
@@ -791,23 +935,12 @@ local function refreshImportViews()
     if atlas.refreshAccountSettings then atlas.refreshAccountSettings() end
 end
 
-local function importRarity(checkpoint)
-    return commitImport(prepareImport(checkpoint))
-end
-
--- Keep the synchronous entry point for callers that need the result directly.
-function atlas.importRarity()
-    local result = importRarity()
-    if result.status ~= "unavailable" then refreshImportViews() end
-    return result
-end
-
-local importState
+local importState, approval
 function atlas.rarityImportProgress() return importState end
 
 function atlas.cancelRarityImport()
     if importState then importState.running = false end
-    importState = nil
+    importState, approval = nil, nil
 end
 
 function atlas.clearRarityImport()
@@ -833,13 +966,32 @@ function atlas.clearRarityImport()
     return true
 end
 
-function atlas.startRarityImport(onProgress)
+local function sameValues(left, right)
+    if left == right then return true end
+    if type(left) ~= "table" or type(right) ~= "table" then return false end
+    for key, value in pairs(left) do
+        if not sameValues(value, right[key]) then return false end
+    end
+    for key in pairs(right) do
+        if left[key] == nil then return false end
+    end
+    return true
+end
+
+local function planValues(plan)
+    return { result = plan.result, candidates = plan.candidates, stages = plan.stages, awards = plan.awards,
+        collections = plan.collections, islands = plan.islandHistory, snapshots = plan.snapshots,
+        replacements = plan.replacements, collectionPatch = plan.collectionPatch, islandPatch = plan.islandPatch,
+        acquisitionPatch = plan.acquisitionPatch, localInputs = plan.localInputs, observations = plan.observations }
+end
+
+local function runImport(onProgress, confirmation)
     if importState and importState.running then return false end
-    local state = { running = true, processed = 0, total = 0 }
-    importState = state
+    local state = { running = true, processed = 0, total = 0, confirming = confirmation ~= nil }
+    importState, approval = state, nil
     local operations = 0
     local worker = coroutine.create(function()
-        return importRarity(function(processed, total, force)
+        local plan = prepareImport(function(processed, total, force)
             state.processed, state.total = processed, total
             operations = operations + 1
             if force or operations >= 64 then
@@ -847,6 +999,13 @@ function atlas.startRarityImport(onProgress)
                 coroutine.yield()
             end
         end)
+        if not plan then return emptyResult("unavailable") end
+        local values = planValues(plan)
+        if confirmation and confirmation.profile == plan.profileData and sameValues(confirmation.values, values) then
+            return commitImport(plan), plan.observations
+        end
+        if plan.result.updated > 0 then approval = { profile = plan.profileData, values = values } end
+        state.preview, state.changed = plan.result, confirmation ~= nil
     end)
     local function notify()
         if onProgress then
@@ -856,7 +1015,7 @@ function atlas.startRarityImport(onProgress)
     end
     local function resume()
         if importState ~= state or not state.running then return end
-        local ok, result = coroutine.resume(worker)
+        local ok, result, observations = coroutine.resume(worker)
         if not ok then
             state.running = false
             state.error = result
@@ -866,9 +1025,22 @@ function atlas.startRarityImport(onProgress)
         end
         notify()
         if importState ~= state then return end
-        if state.running then C_Timer.After(0, resume)
-        elseif ok and state.result.status ~= "unavailable" then refreshImportViews() end
+        if state.running then
+            C_Timer.After(0, resume)
+        elseif observations then
+            if next(observations) then atlas.notifyRarityStatistics(observations) end
+            refreshImportViews()
+        end
     end
     resume()
     return true
+end
+
+function atlas.startRarityImport(onProgress)
+    return runImport(onProgress)
+end
+
+function atlas.confirmRarityImport(onProgress)
+    if not approval then return false end
+    return runImport(onProgress, approval)
 end

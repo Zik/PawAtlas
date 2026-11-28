@@ -388,7 +388,6 @@ end
 
 -- Only actual loot and learning events can announce a reward.
 local pending, seen, toast = {}, {}, nil
-local collectionReady, collectionSeen = false, {}
 local nextReward
 local mascotPoses = { 1, 2, 3, 4, 6, 7, 8, 9 }
 local lastMascotPose
@@ -663,25 +662,32 @@ local function lootNotifications()
     end
 end
 
-local function received(id, retry, fromLoot, skipToast, announceCollection)
+-- The personal loot receipt can settle before the journal has loaded the mount name.
+function atlas.announceMountLootAward(id, item, retry)
+    local name = C_MountJournal.GetMountInfoByID(id)
+    if readable(name) and type(name) == "string" and name ~= "" then
+        atlas.notifyMountCollected(id, name, item)
+    elseif (retry or 0) < 60 then
+        C_Timer.After(.5, function() atlas.announceMountLootAward(id, item, (retry or 0) + 1) end)
+    end
+end
+
+local function received(id, retry, fromLoot)
     local ok, name, _, icon, _, _, _, _, _, _, _, collected = pcall(C_MountJournal.GetMountInfoByID, id)
     if not ok or not readable(name) or type(name) ~= "string" or name == ""
         or not readable(collected) or type(collected) ~= "boolean" or (not fromLoot and not collected) then
         if retry < 60 then
-            C_Timer.After(.5, function() received(id, retry + 1, fromLoot, skipToast, announceCollection) end)
+            C_Timer.After(.5, function() received(id, retry + 1, fromLoot) end)
         else
-            if not skipToast then seen[id] = nil end
-            if announceCollection then collectionSeen[id] = nil end
+            seen[id] = nil
         end
         return
     end
     if not fromLoot and atlas.completePlanTarget then atlas.completePlanTarget(id) end
     if atlas.mountLootAttemptsPending(id) then
-        C_Timer.After(.25, function() received(id, retry, fromLoot, skipToast, announceCollection) end)
+        C_Timer.After(.25, function() received(id, retry, fromLoot) end)
         return
     end
-    if announceCollection then atlas.notifyMountCollected(id, name) end
-    if skipToast then return end
     if not readable(icon) or (type(icon) ~= "number" and type(icon) ~= "string") then icon = 132261 end
     local acquired = atlas.acquisitionAttempts("mount:" .. id)
     if not acquired then
@@ -739,16 +745,12 @@ end
 
 local events = CreateFrame("Frame")
 events:RegisterEvent("PLAYER_LOGIN")
-events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("DISPLAY_SIZE_CHANGED")
 events:RegisterEvent("UI_SCALE_CHANGED")
 events:SetScript("OnEvent", function(self, event, id)
     if event == "PLAYER_LOGIN" then
         self:UnregisterEvent("PLAYER_LOGIN")
         self:RegisterEvent("NEW_MOUNT_ADDED")
-    elseif event == "PLAYER_ENTERING_WORLD" then
-        self:UnregisterEvent("PLAYER_ENTERING_WORLD")
-        collectionReady = true
     elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
         if toast then toast:StopMovingOrSizing(); toast.dragging = nil; applyToastPosition(toast) end
     elseif event == "NEW_MOUNT_ADDED" and readable(id) and type(id) == "number" then
@@ -758,15 +760,9 @@ events:SetScript("OnEvent", function(self, event, id)
             notifications[id] = nil
             if atlas.completePlanTarget then atlas.completePlanTarget(id) end
         end
-        local skipToast = shownAtLoot or seen[id]
-        local announceCollection = collectionReady and not collectionSeen[id]
-        collectionSeen[id], seen[id] = true, true
-        if skipToast and not announceCollection then return end
-        if announceCollection then
-            -- Award and statistic handlers settle before the collection message reads the frozen count.
-            C_Timer.After(.25, function() received(id, 0, false, skipToast, true) end)
-        else
-            received(id, 0)
-        end
+        if shownAtLoot or seen[id] then return end
+        seen[id] = true
+        -- Let the receipt and attempt handlers settle before the collection toast.
+        C_Timer.After(.25, function() received(id, 0) end)
     end
 end)

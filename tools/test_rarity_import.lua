@@ -149,6 +149,17 @@ local ascended = { id = ascendedID, name = "Ascended Skymane", npcs = { 170832, 
 atlas.mounts[#atlas.mounts + 1] = ascended
 atlas.attemptStages[ascendedID], atlas.lootItems[ascendedID] = catalog.attemptStages[ascendedID], catalog.lootItems[ascendedID]
 for id = 20, 100 do atlas.mounts[#atlas.mounts + 1] = { id = id } end
+local azure, northWind = { id = 246, journalOnly = true }, { id = 395, journalOnly = true }
+atlas.dropSourceInfo = catalog.dropSourceInfo
+atlas.challengeLootContainers = catalog.challengeLootContainers
+for _, mount in ipairs({ azure, northWind }) do
+    local id = mount.id
+    local source = catalog.dropSourceInfo[id]
+    mount.journalName, mount.spell = source.englishBoss, source.spell
+    atlas.mounts[#atlas.mounts + 1] = mount
+    atlas.attemptStages[id] = catalog.attemptStages[id]
+    atlas.killStatistics[id] = catalog.killStatistics[id]
+end
 for _, file in ipairs({ "Core/Tracking.lua", "Core/AttemptStages.lua", "Core/RarityImport.lua" }) do
     assert(loadfile(file))("PawAtlas", atlas)
 end
@@ -203,8 +214,78 @@ local function run()
     drain()
     local state = atlas.rarityImportProgress()
     assert(not state.error, state.error)
+    if state.preview then
+        local preview = state.preview
+        if preview.updated == 0 then
+            assert(not atlas.confirmRarityImport(), "a no-change preview cannot be committed")
+            return preview
+        end
+        assert(atlas.confirmRarityImport())
+        drain()
+        state = atlas.rarityImportProgress()
+        assert(not state.error, state.error)
+        assert(not state.changed, "unchanged inputs require only one confirmation")
+        assert(same(state.result.changes, preview.changes), "confirmed changes match the preview")
+    end
     return state.result
 end
+
+do
+    assert(atlas.startRarityImport())
+    drain()
+    local preview = assert(atlas.rarityImportProgress().preview)
+    equal(preview.updated, 5, "preview includes every updated mount")
+    equal(preview.unchanged, 0, "preview includes unchanged count")
+    equal(preview.skipped, 1, "preview includes skipped count")
+    local _, mount = change(preview, 1, "reward", 2, 8)
+    equal(mount.name, "Rare", "preview includes the mount name")
+    change(preview, 2, "stage", 1, 10, stage.key)
+    change(preview, 4, "statistics", 4, 16, 4)
+    change(preview, 5, "acquisition", nil, 3, "mount:5")
+    assert(same(accountBefore, MountAtlasAccountDB) and same(characterBefore, MountAtlasDB),
+        "completed preview changed PawAtlas saved data")
+    assert(same(rarityBefore, RarityDB), "completed preview changed Rarity saved data")
+    equal(atlas.kills(rare), 2, "completed preview changed the active attempt count")
+
+    alpha.groups.mounts[1].attempts = 9
+    assert(atlas.confirmRarityImport())
+    drain()
+    local revised = atlas.rarityImportProgress()
+    assert(revised.changed and not revised.result, "Rarity changes require a second approval")
+    change(revised.preview, 1, "reward", 2, 9)
+
+    local getStatistic = GetStatistic
+    GetStatistic = function(id) if id == 504 then return "5" end end
+    assert(atlas.confirmRarityImport())
+    drain()
+    revised = atlas.rarityImportProgress()
+    assert(revised.changed and not revised.result, "a new live statistic requires a second approval")
+    assert(same(accountBefore, MountAtlasAccountDB) and same(characterBefore, MountAtlasDB),
+        "revalidating changed input changed PawAtlas saved data")
+    change(revised.preview, 4, "statistics", 4, 17, 4)
+    GetStatistic = getStatistic
+
+    local kills = MountAtlasAccountDB.characters[player].kills
+    kills.rare = 3
+    assert(atlas.confirmRarityImport())
+    drain()
+    revised = atlas.rarityImportProgress()
+    assert(revised.changed and not revised.result, "a new local attempt requires a second approval")
+    change(revised.preview, 1, "reward", 3, 9)
+    kills.rare = 2
+
+    RarityDB.profileKeys["Tester - Realm"] = "Beta"
+    assert(atlas.confirmRarityImport())
+    drain()
+    revised = atlas.rarityImportProgress()
+    assert(revised.changed and not revised.result, "a profile switch requires a second approval")
+    equal(revised.preview.profile, "Beta", "the changed preview uses the active profile")
+    atlas.cancelRarityImport()
+    assert(not atlas.confirmRarityImport(), "a cancelled preview cannot be committed")
+    RarityDB.profileKeys["Tester - Realm"] = "Alpha"
+    alpha.groups.mounts[1].attempts = 8
+end
+
 local first = run()
 equal(first.status, "imported", "initial import status")
 equal(first.updated, 5, "unique updates including both stage owners, snapshot and award")
@@ -232,17 +313,17 @@ equal(atlas.rarityImportSummary().time, time, "stored import date")
 assert(same(atlas.rarityImportSummary().changes, first.changes), "the complete import details are saved")
 assert(same(rarityBefore, RarityDB), "import changed Rarity saved data")
 
-local again = atlas.importRarity()
+local again = run()
 equal(again.updated, 0, "same snapshot has no updates")
 equal(again.unchanged, 5, "same snapshot matches all previous mounts")
-equal(#atlas.rarityImportSummary().changes, 0, "a completed unchanged import replaces the previous changes")
+assert(same(atlas.rarityImportSummary().changes, first.changes), "a no-change preview preserves the last completed import")
 assert(atlas.startRarityImport())
 local character = MountAtlasAccountDB.characters[player]
 character.kills.rare = character.kills.rare + 1
 atlas.recordImportedAttempt(rare, player)
 RarityDB.profileKeys["Tester - Realm"] = "Beta"
 drain()
-local switched = atlas.rarityImportProgress().result
+local switched = atlas.rarityImportProgress().preview
 equal(switched.profile, "Beta", "profile switch during indexing uses the active profile")
 equal(switched.count, 1, "different profiles are not combined")
 equal(switched.updated, 0, "smaller Rarity counter leaves existing history intact")
@@ -309,6 +390,7 @@ equal(stageOnly.updated, 0, "reimporting the prerequisite snapshot does not upda
 equal(stageOnly.unchanged, 1, "reimporting the prerequisite snapshot still matches the mount")
 
 Rarity.db.profile = beta
+local lastSuccessfulImport = copy(atlas.rarityImportSummary())
 beta.groups.mounts = {}
 for id = 1, 51 do
     beta.groups.mounts[id] = { type = "MOUNT", method = "NPC", attempts = 1, name = "Unknown " .. id }
@@ -319,8 +401,7 @@ equal(empty.status, "empty", "unmatched sources produce empty status")
 equal(empty.skipped, 51, "every incompatible source is counted")
 equal(#empty.skipEntries, 50, "saved skip details are bounded")
 equal(atlas.kills(rare), 3, "fractional spell ID does not match the mount")
-equal(atlas.rarityImportSummary().status, "empty", "empty remains distinct after reload")
-equal(#atlas.rarityImportSummary().changes, 0, "a completed empty import has no changes")
+assert(same(atlas.rarityImportSummary(), lastSuccessfulImport), "an empty preview preserves the last completed import")
 
 do
     local mounts = {}
@@ -394,7 +475,7 @@ equal(atlas.itemCollectionCount(reportedMounts[2176]), 2, "stack quantity from a
 local reported = run()
 equal(reported.count, 3, "both collection histories and the reviewed Rarity estimate import")
 equal(reported.skipped, 0, "matching imported counters are not skipped")
-equal(change(reported, 304, "reward", nil, 51).estimate, true, "the reviewed Rarity tally is an estimate")
+equal(change(reported, 304, "reward", 0, 51).estimate, true, "the reviewed Rarity tally is an estimate")
 change(reported, 1507, "collection", nil, 10, catalog.attemptStages[1507].item.key)
 change(reported, 2176, "collection", 2, 10, catalog.attemptStages[2176].item.key)
 equal(atlas.rarityImportedCollection(reportedMounts[2176]), 10, "Alunira's imported item quantity")
@@ -408,6 +489,30 @@ equal(mimironProbability, nil, "the unverified tally never enters cumulative pro
 atlas.recordImportedStatistic(304, player, 1)
 stageEvent("ENCOUNTER_END", 1143, "Yogg-Saron", 4, 25, 1)
 equal(atlas.kills(reportedMounts[304]), 51, "a generic Yogg-Saron kill cannot increase the Rarity tally")
+do
+    local oldInfo = GetInstanceInfo
+    local mode = 14
+    GetInstanceInfo = function() return "Ulduar", "raid", mode, nil, nil, nil, nil, 603 end
+    local function openCache(object)
+        lootSource = "GameObject-0-1-603-1-" .. object .. "-00001"
+        stageEvent("LOOT_READY", true)
+        stageEvent("LOOT_OPENED", true, false)
+        stageEvent("LOOT_CLOSED")
+    end
+    openCache(297872)
+    mode = 33
+    openCache(297873)
+    mode = 14
+    atlas.recordBossRewardLoot(MountAtlasAccountDB.characters[player], {}, {}, time, "Titan's Cache")
+    equal(atlas.rawStageAttempts("mount:304"), 0, "unmatched cache, mode and ambiguous name give no credit")
+    openCache(297873)
+    openCache(297877)
+    equal(atlas.rawStageAttempts("mount:304"), 1, "the eligible cache types share a single weekly opportunity")
+    equal(atlas.rewardAttemptProgress(reportedMounts[304]).attempts, 52, "confirmed opening advances the imported estimate once")
+    equal(run().updated, 0, "reimport after a cache opening preserves the merged total")
+    equal(atlas.kills(reportedMounts[304]), 52, "the cache opening was not added twice")
+    lootSource, GetInstanceInfo = nil, oldInfo
+end
 equal(MountAtlasAccountDB.rarityImport.entries["item:224025"], nil, "collection does not provide a shard attempt history")
 
 local shard = { type = "ITEM", method = "NPC", itemId = 224025, spellId = 450842,
@@ -487,7 +592,9 @@ equal(atlas.itemCollectionCount({ id = 488 }), 27, "a different collection canno
 
 assert(atlas.clearRarityImport())
 equal(atlas.itemCollectionCount(reportedMounts[2176]), 5, "clearing Rarity preserves native receipts")
-equal(atlas.kills(reportedMounts[304]), nil, "clearing Rarity removes the encounter estimate")
+equal(atlas.kills(reportedMounts[304]), 1, "clearing Rarity retains the confirmed cache opening")
+equal(atlas.rewardAttemptProgress(reportedMounts[304]).encounterEstimate, nil, "native cache history has no estimate label")
+assert(atlas.rewardAttemptProgress(reportedMounts[304]).cumulative > 0, "native cache history supports a cumulative probability")
 assert(atlas.clearAttemptStatistics())
 equal(atlas.itemCollectionCount(reportedMounts[2176]), nil, "clearing all statistics clears native receipts")
 equal(atlas.itemAttemptProgress(reportedMounts[2176]).collected, 4, "clearing statistics keeps current inventory")
@@ -641,7 +748,7 @@ do
     equal(attempts(1212), 28, "a new eligible salvage opening adds to the same count")
     equal(attempts(1178), 21, "an unrelated salvage opening does not increase the hound's count")
     sources[1212].attempts = 27
-    equal(run().updated, 0, "Rarity's matching new events do not count twice")
+    change(run(), 1212, "coverage", 28, 28)
     equal(attempts(1212), 28, "a partially overlapping snapshot preserves the extra local attempt")
     sources[1212].attempts = 32
     local raisedIsland = run()
@@ -653,7 +760,8 @@ do
     MountAtlasAccountDB.characters[removed] = { islandExpeditionCompletions = 2 }
     equal(attempts(1178), 23, "a second character adds to the shared account total")
     sources[1178].attempts = 23
-    equal(run().updated, 0, "the imported history can overlap both characters' runs")
+    change(run(), 1178, "coverage", 23, 23)
+    equal(run().updated, 0, "the same coverage is unchanged on reimport")
     assert(atlas.removeAccountCharacter(removed))
     equal(attempts(1178), 23, "removing a character preserves Rarity's account history")
     finishIsland(1813)
@@ -696,7 +804,7 @@ checkEventAttempts(1735, 8)
 openContainer(205374)
 checkEventAttempts(1735, 9)
 shalewing.attempts = 9
-equal(run().updated, 0, "an overlapping Rarity opening is not counted again")
+change(run(), 1735, "coverage", 9, 9, atlas.attemptStages[1735].reward.key)
 checkEventAttempts(1735, 9)
 
 local previousMountInfo = C_MountJournal.GetMountInfoByID
@@ -744,12 +852,12 @@ equal(#cacheMessages, 1, "history import emits no attempt chat message")
 cache.attempts = 4 -- Rarity may observe this opening before PawAtlas.
 afterNativeCache("000000002")
 cacheAttempts(2, 4, "18.55%")
-equal(run().updated, 0, "reimport does not double-credit the shared opening")
+change(run(), ascendedID, "coverage", 4, 4, ascendedKey)
 
 afterNativeCache("000000003")
 cache.attempts = 5 -- Rarity may also observe this opening after PawAtlas.
 cacheAttempts(3, 5, "22.62%")
-equal(run().updated, 0, "a Rarity update after PawAtlas also overlaps on reimport")
+change(run(), ascendedID, "coverage", 5, 5, ascendedKey)
 equal(#cacheMessages, 3, "each opening writes its own PawAtlas message once")
 
 do
@@ -816,7 +924,7 @@ do
     equal(atlas.kills(mounts[1199]), 14, "partial snapshot total")
     kill.attempts = 9
     Rarity.db.profile.groups.mounts = { kill, sources[1199][2] }
-    equal(run().updated, 0, "the Rarity snapshot can already include the same kill")
+    change(run(), 1199, "coverage", 14, 14)
     equal(atlas.kills(mounts[1199]), 14, "same-faction overlap and reimport are idempotent")
     equal(run().updated, 0, "repeated coverage does not consume a future kill")
 
@@ -830,7 +938,7 @@ do
     equal(run().updated, 0, "the changed partial snapshot is stable when repeated")
     kill.attempts = 10
     Rarity.db.profile.groups.mounts = { kill }
-    equal(run().updated, 0, "the original faction absorbs the outstanding attempt")
+    change(run(), 1199, "coverage", 16, 16)
     equal(atlas.kills(mounts[1199]), 16, "reconciled faction total")
 
     local largeFloor = sources[1203][1]
@@ -840,7 +948,7 @@ do
     equal(atlas.kills(mounts[1203]), 19, "new loot advances even a historical max floor")
     largeFloor.attempts = 9
     Rarity.db.profile.groups.mounts = { largeFloor }
-    equal(run().updated, 0, "a reconciled local kill remains beyond the larger legacy floor")
+    change(run(), 1203, "coverage", 19, 19)
     equal(atlas.kills(mounts[1203]), 19, "no local kill is lost when Rarity catches up")
 
     local alt = "Player-faction-alt"
@@ -874,7 +982,7 @@ do
     MountAtlasAccountDB.characters[coveredAlt] = { kills = { [countKey] = 1 } }
     atlas.recordImportedAttempt(mounts[1205], coveredAlt, kaldoreiHorde.npcs[1])
     kaldoreiHorde.attempts = 6
-    equal(run().updated, 0, "a new snapshot can cover the alt's local kill")
+    change(run(), 1205, "coverage", 9, 9)
     assert(atlas.removeAccountCharacter(coveredAlt))
     equal(atlas.kills(mounts[1205]), 9, "removing the covered alt keeps import and the other faction's local history")
     faction = "Horde"
@@ -966,6 +1074,95 @@ do
     equal(award.attempts, 23, "the upstream fishing success keeps its original count")
     equal(award.routeKey, fishingKey, "the imported success belongs only to the matching fishing route")
     equal(run().updated, 0, "the turtle's fishing floor is idempotent")
+end
+
+do
+    local stageKey = "mount:395"
+    assert(atlas.tracksBossLoot(azure.id) and atlas.tracksBossLoot(northWind.id))
+    assert(atlas.stageAttemptDefinition(stageKey), "the keystone reward also has a fall-through stage")
+
+    local chest = { type = "MOUNT", method = "BOSS", spellId = azure.spell, itemId = 43952,
+        attempts = 60, found = true, realAttempts = 50 }
+    local kill = { type = "MOUNT", method = "ENCOUNTER", itemId = 63040,
+        attempts = 30, found = true, realAttempts = 25 }
+    Rarity.db.profile = { groups = { mounts = { chest, kill } },
+        accountWideStatistics = { [offline] = { statistics = { [1391] = 10, [1394] = 20 } } } }
+    local blocked = run()
+    equal(blocked.count, 0, "kill-only counters and awards do not import as reward openings")
+    equal(blocked.skipReasons.unit_mismatch, 2, "both boss rows report the mismatched unit")
+    local entries = MountAtlasAccountDB.rarityImport.entries
+    equal(entries[azure.id], nil, "no numeric floor from Rarity kills")
+    equal(entries[stageKey], nil, "no floor through the item-only stage fallback")
+    equal(atlas.acquisitionAttempts("mount:246"), nil, "no numeric-counter award")
+    equal(atlas.acquisitionAttempts(stageKey), nil, "no fallback stage award")
+    equal(atlas.savedStatisticAttempts(azure.id), 0, "no character statistics from kill snapshots")
+
+    local character = assert(atlas.currentAttemptCharacter())
+    character.statistics[azure.id] = 3
+    local priorHistory = { total = 15, source = 14, deltaByGUID = { [player] = 2 } }
+    local priorStage = { total = 8, source = 8, mountIDs = { northWind.id }, deltaByGUID = {} }
+    entries[azure.id], entries[stageKey] = priorHistory, priorStage
+    local award = assert(atlas.rememberAcquisition(stageKey, 7, 63040))
+    award.source = "rarity"
+    equal(run().updated, 0, "reimport leaves older boss history in place")
+    equal(atlas.kills(azure), 17, "keep the historical numeric floor and prior delta")
+    equal(atlas.rewardAttemptProgress(northWind).attempts, 8, "keep the historical stage floor")
+    equal(atlas.acquisitionAttempts(stageKey), award, "keep the earlier saved award")
+
+    local previousInstance = GetInstanceInfo
+    GetInstanceInfo = function() return "Eye of Eternity", "raid", 3, nil, nil, nil, nil, 616 end
+    atlas.recordBossRewardLoot(character, { ["GameObject-0-1-2-3-193905-201"] = 193905 }, {}, time)
+    GetInstanceInfo = function() return "Vortex Pinnacle", "party", 8, nil, nil, nil, nil, 657 end
+    atlas.recordBossRewardLoot(character, { ["GameObject-0-1-2-3-389539-202"] = 389539 }, {}, time)
+    GetInstanceInfo = previousInstance
+    equal(run().updated, 0, "the same Rarity kills do not absorb the new local opening")
+    equal(entries[azure.id], priorHistory, "the numeric floor has not been rebased")
+    equal(entries[stageKey], priorStage, "the stage floor has not been rebased")
+    equal(atlas.kills(azure), 18, "one local opening advances the legacy numeric total")
+    equal(atlas.rewardAttemptProgress(northWind).attempts, 9, "one local opening advances the legacy stage total")
+end
+
+do
+    assert(atlas.clearAttemptStatistics())
+    local native = { type = "MOUNT", method = "NPC", spellId = 101, attempts = 8 }
+    local boss = { type = "MOUNT", method = "BOSS", spellId = 104, attempts = 10 }
+    local prerequisite = { type = "ITEM", method = "ENCOUNTER", itemId = stage.item, attempts = 8 }
+    local profile = { groups = { mounts = { native, boss }, items = { prerequisite } } }
+    Rarity.db.profile = profile
+    run()
+
+    local guid = "Player-import-alt"
+    MountAtlasAccountDB.characters[guid] = { kills = { rare = 1 }, stageAttempts = { [stage.key] = 1 } }
+    atlas.recordImportedAttempt(rare, guid)
+    atlas.recordImportedStatistic(stage.key, guid, 1)
+    boss.attempts = 11
+    equal(run().updated, 1, "a different changed source does not rebase unchanged import history")
+    equal(atlas.kills(rare), 9, "the unchanged imported mount keeps the new attempt")
+    equal(atlas.withImportedAttempts({ id = stage.key }, atlas.rawStageAttempts(stage.key)), 9,
+        "the unchanged imported prerequisite keeps the new attempt")
+    assert(atlas.removeAccountCharacter(guid))
+    equal(atlas.kills(rare), 8, "removing an alt still removes its local mount attempt")
+    equal(atlas.withImportedAttempts({ id = stage.key }, atlas.rawStageAttempts(stage.key)), 8,
+        "removing an alt still removes its local prerequisite attempt")
+
+    local secondAlt = "Player-covered-import-alt"
+    MountAtlasAccountDB.characters[secondAlt] = { kills = { rare = 2 } }
+    atlas.recordImportedAttempt(rare, secondAlt)
+    atlas.recordImportedAttempt(rare, secondAlt)
+    native.attempts = 9
+    change(run(), 1, "coverage", 10, 10)
+    equal(run().updated, 0, "matched ordinary history is unchanged after confirming coverage")
+    assert(atlas.removeAccountCharacter(secondAlt))
+    equal(atlas.kills(rare), 9, "only the Rarity-backed share survives removing the covered alt")
+
+    trackingEvents.PLAYER_REGEN_DISABLED("PLAYER_REGEN_DISABLED")
+    local getStatistic = GetStatistic
+    GetStatistic = function(id) if id == 504 then return "5" end end
+    profile.accountWideStatistics = { [player] = { statistics = { [504] = 5 } } }
+    equal(run().updated, 1, "a simultaneous Rarity snapshot does not hide a native kill")
+    equal(atlas.rawKills({ id = 4 }), 5, "the native statistic is saved")
+    equal(atlas.kills({ id = 4 }), 12, "the native kill is credited once above the Rarity floor")
+    GetStatistic = getStatistic
 end
 
 print("PawAtlas Rarity import passed: account history, faction history, time rifts, idempotence, profile changes, skips, reset, cages, eggs, collections, events and chest attempts")

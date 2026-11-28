@@ -308,7 +308,9 @@ local function showRowTooltip(row)
     if not row.item then return end
     if not GameTooltip:IsOwned(row) then GameTooltip:SetOwner(row, "ANCHOR_RIGHT") end
     ui.tooltipTitle(ui.coloredMountName(row.item), unpack(ui.paper))
-    if row.lootStatus then ui.tooltipLine(row.lootStatus, unpack(row.complete and ui.mint or ui.muted)) end
+    if row.lootStatus then
+        ui.tooltipLine(row.lootStatus, unpack(row.lootStatusColor or row.complete and ui.mint or ui.muted))
+    end
     local stats = row.stats
     if stats then
         if stats.item then ui.tooltipLine(atlas.displayName(stats.item), unpack(ui.muted)) end
@@ -537,6 +539,7 @@ function atlas.createExpeditionWindow(name, onTargetClick)
         local attempts, value, color = formatStats(stats)
         local status, complete, expires = atlas.planLootCompletion(mount, frame.characterGUID)
         row.stats, row.lootStatus, row.complete = stats, status, complete
+        row.lootStatusColor = ui.completedPlanStatusColor(status)
         row.displayName = atlas.displayMountName(mount)
         row.name:SetTextColor(unpack(frame.pinnedID == mount.id and ui.gold or ui.paper))
         local textAlpha = complete and .7 or 1
@@ -547,7 +550,8 @@ function atlas.createExpeditionWindow(name, onTargetClick)
         row.value:SetTextColor(unpack(complete and ui.muted or color))
         row.value:SetAlpha(textAlpha)
         row.status:SetText(status or "")
-        row.status:SetAlpha(textAlpha)
+        row.status:SetTextColor(unpack(row.lootStatusColor or ui.muted))
+        row.status:SetAlpha(row.lootStatusColor and 1 or textAlpha)
         row.icon:SetTexture(icon or 132261)
         row.icon:SetDesaturated(complete == true)
         row.check:SetShown(complete == true)

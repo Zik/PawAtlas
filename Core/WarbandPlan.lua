@@ -159,6 +159,11 @@ function atlas.activePlanID()
     return type(id) == "string" and planRecord(db, id) and id or personalPlanID
 end
 
+function atlas.activePlanName()
+    local id = atlas.activePlanID()
+    return id == personalPlanID and atlas.L("Личный план") or planRecord(savedAccount(), id).name
+end
+
 local function setActivePlan(db, id)
     if type(db.settings) ~= "table" then db.settings = {} end
     db.settings.plannerPlanID = id
@@ -266,6 +271,27 @@ local function notifyCompletion(changed)
         if atlas.refreshDetails then atlas.refreshDetails() end
     end
     return changed
+end
+
+function atlas.transferPlanTarget(mountID, sourceID, targetID)
+    if not number(mountID) or mountID <= 0 or mountID % 1 ~= 0 or sourceID == targetID
+        or type(sourceID) ~= "string" or type(targetID) ~= "string" then return false end
+    local db = database()
+    local source, target = planRecord(db, sourceID), planRecord(db, targetID)
+    local key = tostring(mountID)
+    if not source or not target or not (source.plan[key] or source.plan[mountID]) then return false end
+
+    if not (target.plan[key] or target.plan[mountID]) and type(target.planOrder) == "table" then
+        target.planOrder[#target.planOrder + 1] = key
+    end
+    target.plan[key], target.plan[mountID] = true, nil
+    if targetID == personalPlanID then db.planRemoved[key] = nil end
+    local removed = sourceID == personalPlanID and db.planRemoved or nil
+    removePlanTarget(source, key, removed)
+    removePlanTarget(source, mountID, removed)
+    planChanged()
+    if atlas.refreshDetails then atlas.refreshDetails() end
+    return true
 end
 
 local function removeCompletedTargets(db, ids)
@@ -808,6 +834,7 @@ end
 
 function atlas.planCharacterStatus(mount, guid)
     if accountLootSources[mount.id] then return atlas.accountLootLockout(mount) end
+    if atlas.isBossLockoutEligibilityUnverified and atlas.isBossLockoutEligibilityUnverified(mount) then return "unknown" end
     local db = database()
     local record = type(db.characters) == "table" and db.characters[guid]
     if type(record) == "table" and atlas.lootFrequency(mount) == "repeatable" then return "available" end

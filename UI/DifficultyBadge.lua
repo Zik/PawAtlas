@@ -51,6 +51,8 @@ local function sortRaidLockouts(rows)
     end)
 end
 
+atlas.sortRaidLockouts = sortRaidLockouts
+
 function atlas.sourceDifficulty(mount, includeSizes)
     local entries, seen = {}, {}
     local raid = mount.sourcePlaceKind == "Рейд" or mount.isRaid or mount.kind == "Рейд"
@@ -159,25 +161,6 @@ function atlas.summaryLocationName(mount, value)
     return atlas.displayName(name)
 end
 
-function atlas.appendBossDifficultyTooltip(mount, guid)
-    local ui, L = atlas.ui, atlas.L
-    local rows = atlas.bossDifficultyLockouts and atlas.bossDifficultyLockouts(mount, nil, guid) or {}
-    sortRaidLockouts(rows)
-    for index = 1, math.min(4, #rows) do
-        local row, names = rows[index], {}
-        for _, id in ipairs(row.difficultyIDs or { row.difficultyID }) do
-            local name = GetDifficultyInfo(id)
-            if name then names[#names + 1] = name end
-        end
-        local state = L(row.stale and "Нужно обновить" or row.state == "boss" and "Босс убит"
-            or row.state == "available" and "Можно идти" or "Нет данных")
-        local color = row.state == "boss" and ui.mint or row.state == "available" and ui.paper or ui.muted
-        GameTooltip:AddDoubleLine(ui.safeText("  " .. table.concat(names, "/")), ui.safeText(state),
-            ui.muted[1], ui.muted[2], ui.muted[3], color[1], color[2], color[3])
-        if row.shared then ui.tooltipLine(L("Общее сохранение для этих сложностей"), ui.muted[1], ui.muted[2], ui.muted[3], true) end
-    end
-end
-
 local function instanceSource(view)
     local kind = view.sourceKind or view.kind
     if view.availability or view.unavailable or kind == "Рарка" or kind == "Квест" or kind == "Торговец"
@@ -221,8 +204,7 @@ function atlas.difficultyBadge(parent)
                 local used = row.state == "boss" and not row.stale
                 local color = used and ui.muted or row.state == "available" and ui.paper or ui.muted
                 local mark = used and "|A:ui-questtracker-tracker-check:12:12:0:0|a " or ""
-                local state = L(row.stale and "Нужно обновить" or used and "Босс убит"
-                    or row.state == "available" and "Можно идти" or "Нет данных")
+                local state = L(used and "Босс убит" or row.state == "available" and not row.stale and "Можно идти" or "Нет данных")
                 GameTooltip:AddDoubleLine(mark .. ui.safeText(table.concat(names, "/")), ui.safeText(state),
                     color[1], color[2], color[3], color[1], color[2], color[3])
                 if row.shared then ui.tooltipLine(L("Общее сохранение для этих сложностей"), ui.muted[1], ui.muted[2], ui.muted[3], true) end

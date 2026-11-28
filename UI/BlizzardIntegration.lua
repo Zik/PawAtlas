@@ -60,7 +60,11 @@ local function makeBlizzardSettings()
         checks[#checks + 1] = { button = button, get = get }
     end
     checkbox(54, "Значок миникарты", atlas.minimapButtonShown, atlas.setMinimapButtonShown)
-    checkbox(94, "Подсказки в игре", atlas.gameTooltipsEnabled, function(value) settings().gameTooltips = value end)
+    checkbox(94, "Подсказки в игре", atlas.gameTooltipsEnabled, function(value)
+        settings().gameTooltips = value
+        if value and atlas.initializeGameTooltips then atlas.initializeGameTooltips() end
+        if atlas.refreshGameTooltipSettings then atlas.refreshGameTooltipSettings() end
+    end)
     checkbox(134, "Трекер", function() return atlas.expeditionSettings() end, atlas.setExpeditionEnabled)
     checkbox(174, "Напоминания о событиях", function() return atlas.eventRemindersEnabled and atlas.eventRemindersEnabled() or false end,
         function(value) if atlas.setEventRemindersEnabled then atlas.setEventRemindersEnabled(value) end end)

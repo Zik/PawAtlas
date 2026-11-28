@@ -30,7 +30,7 @@ atlas.rares = {
         { boss = "Гирукон", englishBoss = "Hirukon", place = "Зерет Мортис", englishPlace = "Zereth Mortis", map = 1970, npc = 180978, x = 0.52, y = 0.75 },
     } },
     { id = 1506, name = "Багровый кристаллошкур", english = "Crimson Shardhide", expansion = "Shadowlands", odds = 100, npcs = { 179684 }, locations = {
-        { boss = "Малбог", englishBoss = "Malbog", place = "Кортия", englishPlace = "Korthia", map = 1961, npc = 179684, x = 0.4535, y = 0.3034 },
+        { boss = "Малбог", englishBoss = "Malbog", place = "Кортия", englishPlace = "Korthia", map = 1961, npc = 179684, x = 0.442, y = 0.295 },
     } },
     { id = 979, name = "Багровый рабоглот", english = "Crimson Slavermaw", expansion = "Legion", odds = 30, npcs = { 122958 }, locations = {
         { boss = "Язвоглот", englishBoss = "Blistermaw", place = "Пустоши Анторуса", englishPlace = "Antoran Wastes", map = 885, npc = 122958, x = 0.6178, y = 0.3697 },
@@ -69,7 +69,7 @@ atlas.rares = {
         { boss = "Мусор из Галаджио", englishBoss = "Gallagio Garbage", place = "Нижняя Шахта", englishPlace = "Undermine", map = 2346, npc = 234621, x = 0.696, y = 0.766 },
     } },
     { id = 657, name = "Воющий в ночи гарн", english = "Garn Nighthowl", expansion = "WarlordsOfDraenor", odds = 1, npcs = { 81001 }, locations = {
-        { boss = "Нок-Карош", englishBoss = "Nok-Karosh", place = "Хребет Ледяного Огня", englishPlace = "Frostfire Ridge", map = 525, npc = 81001, x = 0.16, y = 0.532 },
+        { boss = "Нок-Карош", englishBoss = "Nok-Karosh", place = "Хребет Ледяного Огня", englishPlace = "Frostfire Ridge", map = 525, npc = 81001, x = 0.131, y = 0.504 },
     } },
     { id = 2038, name = "Глиношкурый длиннорог", english = "Clayscale Hornstrider", expansion = "Dragonflight", odds = 200, npcs = { 208029 }, locations = {
         { boss = "Гибломрак", englishBoss = "Doomshadow", place = "Лазурный Простор", englishPlace = "The Azure Span", map = 2024, npc = 208029 },
@@ -104,7 +104,7 @@ atlas.rares = {
         { boss = "Ангварди Убийца Змеев", englishBoss = "Wyrmslayer Angvardi", place = "Запретный край", englishPlace = "The Forbidden Reach", map = 2151, npc = 201013, x = 0.617, y = 0.338 },
         { boss = "Дюзалгор", englishBoss = "Duzalgor", place = "Запретный край", englishPlace = "The Forbidden Reach", map = 2151, npc = 200610, x = 0.366, y = 0.324 },
         { boss = "Грагот Крушитель Кораблей", englishBoss = "Grugoth the Hullcrusher", place = "Запретный край", englishPlace = "The Forbidden Reach", map = 2151, npc = 200721, x = 0.44, y = 0.903 },
-        { boss = "Вулканакк", englishBoss = "Volcanakk", place = "Запретный край", englishPlace = "The Forbidden Reach", map = 2151, npc = 200911, x = 0.745, y = 0.546 },
+        { boss = "Вулканакк", englishBoss = "Volcanakk", place = "Запретный край", englishPlace = "The Forbidden Reach", map = 2151, npc = 200911, x = 0.745, y = 0.546, kind = "caveEntrance" },
         { boss = "Рейза Утопленница", englishBoss = "Reisa the Drowned", place = "Запретный край", englishPlace = "The Forbidden Reach", map = 2151, npc = 200600, x = 0.476, y = 0.206 },
         { boss = "Галахад", englishBoss = "Galakhad", place = "Запретный край", englishPlace = "The Forbidden Reach", map = 2151, npc = 200717, x = 0.448, y = 0.792 },
         { boss = "Пирахнисс", englishBoss = "Pyrachniss", place = "Запретный край", englishPlace = "The Forbidden Reach", map = 2151, npc = 200978, x = 0.519, y = 0.728 },
@@ -129,7 +129,7 @@ atlas.rares = {
         { boss = "Затерянный во времени протодракон", englishBoss = "Time-Lost Proto-Drake", place = "Грозовая гряда", englishPlace = "The Storm Peaks", map = 120, npc = 32491 },
     } },
     { id = 955, name = "Злобное отродье", english = "Vile Fiend", expansion = "Legion", odds = 30, npcs = { 127288 }, locations = {
-        { boss = "Псарь Керракс", englishBoss = "Houndmaster Kerrax", place = "Пустоши Анторуса", englishPlace = "Antoran Wastes", map = 885, npc = 127288, x = 0.6296, y = 0.2486 },
+        { boss = "Псарь Керракс", englishBoss = "Houndmaster Kerrax", place = "Пустоши Анторуса", englishPlace = "Antoran Wastes", map = 885, npc = 127288, x = 0.638, y = 0.22 },
     } },
     { id = 1319, name = "Злобный трутень", english = "Malevolent Drone", expansion = "BattleForAzeroth", odds = 100, npcs = { 162147 }, locations = {
         { boss = "Пожиратель трупов", englishBoss = "Corpse Eater", place = "Ульдум", englishPlace = "Uldum", map = 1527, npc = 162147, x = 0.3085, y = 0.4971 },
@@ -255,12 +255,12 @@ atlas.rares = {
     } },
     { id = 975, name = "Манаскат сияющей Скверны", english = "Felglow Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = "Шанс из яйца", note = "С рарки падает яйцо. Шанс указан за открытие созревшего яйца.", locations = {
         { boss = "Варга", englishBoss = "Varga", place = "Пустоши Анторуса", englishPlace = "Antoran Wastes", map = 885, npc = 126208, x = 0.6432, y = 0.4862 },
-        { boss = "Нароу", englishBoss = "Naroua", place = "Крокуун", englishPlace = "Krokuun", map = 830, npc = 126419, x = 0.7021, y = 0.3438 },
+        { boss = "Нароу", englishBoss = "Naroua", place = "Крокуун", englishPlace = "Krokuun", map = 830, npc = 126419, x = 0.705, y = 0.337 },
         { boss = "Сабуул", englishBoss = "Sabuul", place = "Эредат", englishPlace = "Eredath", map = 882, npc = 126898, x = 0.4355, y = 0.4919 },
     } },
     { id = 976, name = "Мерцающий манаскат", english = "Scintillating Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = "Шанс из яйца", note = "С рарки падает яйцо. Шанс указан за открытие созревшего яйца.", locations = {
         { boss = "Варга", englishBoss = "Varga", place = "Пустоши Анторуса", englishPlace = "Antoran Wastes", map = 885, npc = 126208, x = 0.6432, y = 0.4862 },
-        { boss = "Нароу", englishBoss = "Naroua", place = "Крокуун", englishPlace = "Krokuun", map = 830, npc = 126419, x = 0.7021, y = 0.3438 },
+        { boss = "Нароу", englishBoss = "Naroua", place = "Крокуун", englishPlace = "Krokuun", map = 830, npc = 126419, x = 0.705, y = 0.337 },
         { boss = "Сабуул", englishBoss = "Sabuul", place = "Эредат", englishPlace = "Eredath", map = 882, npc = 126898, x = 0.4355, y = 0.4919 },
     } },
     { id = 1174, name = "Нагорный мустанг", english = "Highland Mustang", expansion = "BattleForAzeroth", odds = 33, npcs = { 142741 }, locations = {
@@ -288,7 +288,7 @@ atlas.rares = {
     { id = 1182, name = "Ослик", english = "Lil' Donkey", expansion = "BattleForAzeroth", odds = 33, npcs = { 142423 }, locations = {
         { boss = "Надзиратель Крикс", englishBoss = "Overseer Krix", place = "Нагорье Арати", englishPlace = "Arathi Highlands", map = 14, npc = 142423, x = 0.2746, y = 0.5589, condition = "Орда контролирует Стромгард", englishCondition = "Horde controls Stromgarde" },
         { boss = "Надзиратель Крикс", englishBoss = "Overseer Krix", place = "Нагорье Арати", englishPlace = "Arathi Highlands", map = 14, npc = 142423, x = 0.3304, y = 0.3749, condition = "Альянс контролирует Стромгард", englishCondition = "Alliance controls Stromgarde" },
-        { boss = "Надзиратель Крикс", englishBoss = "Overseer Krix", place = "Нагорье Арати", englishPlace = "Arathi Highlands", map = 14, npc = 142423, x = 0.3344, y = 0.3694, kind = "caveEntrance" },
+        { boss = "Надзиратель Крикс", englishBoss = "Overseer Krix", place = "Нагорье Арати", englishPlace = "Arathi Highlands", map = 14, npc = 142423, x = 0.3344, y = 0.3694, kind = "caveEntrance", condition = "Альянс контролирует Стромгард", englishCondition = "Alliance controls Stromgarde" },
     } },
     { id = 1502, name = "Павший боевой конь", english = "Fallen Charger", expansion = "Shadowlands", odds = 7, npcs = { 179460 }, locations = {
         { boss = "Павший боевой конь", englishBoss = "Fallen Charger", place = "Утроба", englishPlace = "The Maw", map = 1543, npc = 179460 },
@@ -328,7 +328,7 @@ atlas.rares = {
     } },
     { id = 974, name = "Пурпурный манаскат", english = "Vibrant Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = "Шанс из яйца", note = "С рарки падает яйцо. Шанс указан за открытие созревшего яйца.", locations = {
         { boss = "Варга", englishBoss = "Varga", place = "Пустоши Анторуса", englishPlace = "Antoran Wastes", map = 885, npc = 126208, x = 0.6432, y = 0.4862 },
-        { boss = "Нароу", englishBoss = "Naroua", place = "Крокуун", englishPlace = "Krokuun", map = 830, npc = 126419, x = 0.7021, y = 0.3438 },
+        { boss = "Нароу", englishBoss = "Naroua", place = "Крокуун", englishPlace = "Krokuun", map = 830, npc = 126419, x = 0.705, y = 0.337 },
         { boss = "Сабуул", englishBoss = "Sabuul", place = "Эредат", englishPlace = "Eredath", map = 882, npc = 126898, x = 0.4355, y = 0.4919 },
     } },
     { id = 1317, name = "Пустынный мародер", english = "Waste Marauder", expansion = "BattleForAzeroth", odds = 33, npcs = { 157146 }, locations = {
@@ -338,8 +338,8 @@ atlas.rares = {
         { boss = "Рал'кала", englishBoss = "Ral'kala", place = "Спиральный остров", englishPlace = "The Coiled Isle", map = 2512, npc = 258928 },
     } },
     { id = 1229, name = "Ржавый механопаук", english = "Rusty Mechanocrawler", expansion = "BattleForAzeroth", odds = 333, npcs = { 151934, 154342 }, locations = {
-        { boss = "Арахноид-пожинатель", englishBoss = "Arachnoid Harvester", place = "Остров Мехагон", englishPlace = "Mechagon Island", map = 1462, npc = 154342, x = 0.52, y = 0.414 },
-        { boss = "Арахноид-пожинатель", englishBoss = "Arachnoid Harvester", place = "Остров Мехагон", englishPlace = "Mechagon Island", map = 1462, npc = 151934, x = 0.52, y = 0.414 },
+        { boss = "Арахноид-пожинатель", englishBoss = "Arachnoid Harvester", place = "Остров Мехагон", englishPlace = "Mechagon Island", map = 1462, npc = 154342, x = 0.526, y = 0.41, condition = "Альтернативная временная линия", englishCondition = "Alternate Timeline" },
+        { boss = "Арахноид-пожинатель", englishBoss = "Arachnoid Harvester", place = "Остров Мехагон", englishPlace = "Mechagon Island", map = 1462, npc = 151934, x = 0.526, y = 0.41, condition = "Текущая временная линия", englishCondition = "Current Timeline" },
     } },
     { id = 3061, name = "Рубиновый скользмей", english = "Ruby Writhe", expansion = "Midnight", odds = 500, npcs = { 255087, 255088, 255927, 256631, 257863, 257906, 258254, 258916, 258920, 261109, 261142, 263456, 264854, 265237, 265262, 268049, 268090 }, locations = {
         { boss = "Сзарит Клыкастый", englishBoss = "Szarith the Fanged", place = "Спиральный остров", englishPlace = "The Coiled Isle", map = 2512, npc = 263456 },
@@ -410,11 +410,11 @@ atlas.rares = {
     } },
     { id = 906, name = "Темный манаскат", english = "Darkspore Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = "Шанс из яйца", note = "С рарки падает яйцо. Шанс указан за открытие созревшего яйца.", locations = {
         { boss = "Варга", englishBoss = "Varga", place = "Пустоши Анторуса", englishPlace = "Antoran Wastes", map = 885, npc = 126208, x = 0.6432, y = 0.4862 },
-        { boss = "Нароу", englishBoss = "Naroua", place = "Крокуун", englishPlace = "Krokuun", map = 830, npc = 126419, x = 0.7021, y = 0.3438 },
+        { boss = "Нароу", englishBoss = "Naroua", place = "Крокуун", englishPlace = "Krokuun", map = 830, npc = 126419, x = 0.705, y = 0.337 },
         { boss = "Сабуул", englishBoss = "Sabuul", place = "Эредат", englishPlace = "Eredath", map = 882, npc = 126898, x = 0.4355, y = 0.4919 },
     } },
     { id = 1203, name = "Темный ночной саблезуб", english = "Umber Nightsaber", expansion = "BattleForAzeroth", odds = 20, npcs = { 147701, 148037 }, locations = {
-        { boss = "Атилия Огненная Роса", englishBoss = "Athil Dewfire", place = "Темные берега", englishPlace = "Darkshore", map = 62, npc = 148037, x = 0.42, y = 0.776, condition = "Орда" },
+        { boss = "Атилия Огненная Роса", englishBoss = "Athil Dewfire", place = "Темные берега", englishPlace = "Darkshore", map = 62, npc = 148037, x = 0.4069, y = 0.7323, condition = "Орда" },
         { boss = "Палач Мохо", englishBoss = "Moxo the Beheader", place = "Темные берега", englishPlace = "Darkshore", map = 62, npc = 147701, x = 0.637, y = 0.209, condition = "Альянс" },
     } },
     { id = 3051, name = "Топазовый небесный клык", english = "Topaz Skyfang", expansion = "Midnight", odds = 500, npcs = { 255087, 255088, 255927, 256631, 257863, 257906, 258254, 258916, 258920, 261109, 261142, 263456, 264854, 265237, 265262, 268049, 268090 }, locations = {
@@ -479,7 +479,7 @@ atlas.rares = {
         { boss = "Чернолап", englishBoss = "Blackpaw", place = "Темные берега", englishPlace = "Darkshore", map = 62, npc = 149660, x = 0.492, y = 0.248, condition = "Орда" },
     } },
     { id = 2293, name = "Шпионолет Мрачных Минеров", english = "Darkfuse Spy-Eye", expansion = "TheWarWithin", odds = 25, npcs = { 231310 }, locations = {
-        { boss = "Стимулирующий реагент Мрачных Минеров", englishBoss = "Darkfuse Precipitant", place = "Нижняя Шахта", englishPlace = "Undermine", map = 2346, npc = 231310, x = 0.412, y = 0.412 },
+        { boss = "Стимулирующий реагент Мрачных Минеров", englishBoss = "Darkfuse Precipitant", place = "Нижняя Шахта", englishPlace = "Undermine", map = 2346, npc = 231310, x = 0.412, y = 0.914 },
     } },
     { id = 534, name = "Янтарный доисторический дикорог", english = "Amber Primordial Direhorn", expansion = "MistsOfPandaria", odds = 20, npcs = { 69841 }, locations = {
         { boss = "Зандаларский завоеватель", englishBoss = "Zandalari Warbringer", place = "Красарангские джунгли", englishPlace = "Krasarang Wilds", map = 418, npc = 69841, x = 0.3908, y = 0.6713 },

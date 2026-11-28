@@ -20,6 +20,30 @@ assert(loadfile("Data/QuestSources.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/LootSources.lua"))("PawAtlas", atlas)
 assert(loadfile("Core/SourceDetails.lua"))("PawAtlas", atlas)
 
+do
+    local function checkPortrait(npc)
+        assert((atlas.sourceNpcDisplayIDs[npc] or 0) > 0, "missing vendor portrait for NPC " .. npc)
+    end
+    for _, row in ipairs(atlas.journalVendorWaypoints) do
+        for _, point in ipairs(row[5]) do checkPortrait(point[1]) end
+    end
+    local function checkMerchants(entry)
+        if entry.npc then checkPortrait(entry.npc) end
+        for _, child in pairs(entry) do
+            if type(child) == "table" then checkMerchants(child) end
+        end
+    end
+    checkMerchants(atlas.islandSalvage.merchants)
+    checkMerchants(atlas.reviewedVendorOffers)
+    checkMerchants(atlas.journalVendorCorrections)
+    checkMerchants(atlas.saddlePurchases)
+    checkMerchants(atlas.questRewardVendors)
+    checkMerchants(atlas.covenantVariantVendors)
+    checkMerchants(atlas.covenantPurchaseAlternatives)
+    checkMerchants(atlas.vendorAlternatives)
+    checkMerchants(atlas.vendorTokenRules)
+end
+
 local reward, purchaseInfo, directInfo = 168055, false, true
 local offensiveID, offensiveDone
 local vendorAchievements = { [15035]=true, [62563]=true, [62873]=true, [62874]=true, [63264]=true }
@@ -473,7 +497,26 @@ do
     local anotherRounded = point(1, 1, .3002, .4002)
     atlas.navigationPoints[mount.id] = { rounded, anotherRounded }
     points = atlas.mountLocations(mount, "player", true)
-    assert(#points == 3 and points[2] == rounded and points[3] == anotherRounded, "ambiguous cross-feed matches retain both points")
+    assert(#points == 1 and points[1] == base, "nearby sightings of the same NPC keep the first destination")
+    local nearby = point(1, 1, .301, .4)
+    local separate = point(1, 1, .302, .4)
+    local otherFaction = point(1, 1, .301, .4)
+    otherFaction.faction = "Horde"
+    local compact = atlas.compactSourceWaypoints({ base, nearby, separate, otherFaction, differentMap, differentNPC, condition })
+    assert(#compact == 6 and compact[1] == base and compact[2] == separate and compact[3] == otherFaction,
+        "nearby locations keep map, identity, faction and purchase conditions; chains do not erase destinations")
+    local function sighting(x, npc)
+        local result = point(1961, npc or 179472, x, .294)
+        result.kind = "sighting"
+        return result
+    end
+    local first, nearbyReport, nextArea = sighting(.444), sighting(.450), sighting(.459)
+    local otherNPC, cave = sighting(.445, 179684), sighting(.444)
+    cave.kind = "caveEntrance"
+    atlas.navigationPoints[mount.id] = { first, nearbyReport, nextArea, otherNPC, cave }
+    points = atlas.mountLocations({ id = mount.id }, "player", true)
+    assert(#points == 4 and points[1] == cave and points[2] == first and points[3] == nextArea and points[4] == otherNPC,
+        "adjacent sightings retain a real coordinate per area, distinct NPCs and the cave entrance")
     assert(#atlas.mountLocations({ id = 802 }, "player", true) == 120, "all reviewed crystal positions remain accessible")
 
     local faction = atlas.sourcePointFaction
@@ -588,6 +631,46 @@ do
     atlas.instanceEntranceWaypoints, atlas.delveEntranceWaypoints = configured, delves
     C_EncounterJournal, UnitFactionGroup = journal, faction
     EJ_GetInstanceForMap, EJ_GetInstanceInfo = instanceForMap, instanceInfo
+end
+do
+    local journal, bestMap = C_EncounterJournal, C_Map.GetBestMapForUnit
+    local secretValue = issecretvalue
+    local current = 84
+    C_Map.GetBestMapForUnit = function() return current end
+    C_EncounterJournal = nil
+    local view = { journalInstance = 369 }
+    local points = assert(atlas.instanceEntrancePoints(view))
+    assert(#points == 1 and points[1].map == 390 and points[1].x == .723 and points[1].y == .443,
+        "Siege of Orgrimmar shows one canonical Vale entrance from outside both phases")
+    current = "invalid map"
+    points = assert(atlas.instanceEntrancePoints(view))
+    assert(#points == 1 and points[1].map == 390, "an invalid active map uses the canonical phase")
+    current = 1530
+    issecretvalue = function(value) return value == current end
+    points = assert(atlas.instanceEntrancePoints(view))
+    assert(#points == 1 and points[1].map == 390, "a secret active map uses the canonical phase")
+    issecretvalue = secretValue
+    points = assert(atlas.instanceEntrancePoints(view))
+    assert(#points == 1 and points[1].map == 1530, "the active Vale phase selects the corresponding waypoint map")
+    current = 390
+    points = assert(atlas.instanceEntrancePoints(view))
+    assert(#points == 1 and points[1].map == 390, "the original Vale phase still gets its local waypoint")
+
+    current = 1530
+    local requested = {}
+    C_EncounterJournal = { GetDungeonEntrancesForMap = function(map)
+        requested[#requested + 1] = map
+        return { { journalInstanceID = 369, position = { GetXY = function() return .724, .443 end } } }
+    end }
+    points = assert(atlas.instanceEntrancePoints(view))
+    assert(#requested == 1 and requested[1] == 1530 and #points == 1 and points[1].map == 1530 and points[1].x == .724,
+        "the native entrance replaces only the waypoint on the active phase map")
+
+    C_EncounterJournal = nil
+    points = assert(atlas.instanceEntrancePoints({ journalInstance = 1180 }))
+    assert(#points == 2 and points[1].map == 1527 and points[2].map == 1530,
+        "Ny'alotha retains the distinct Uldum and Vale entrances")
+    C_EncounterJournal, C_Map.GetBestMapForUnit = journal, bestMap
 end
 do
     local locale = "ruRU"
@@ -810,6 +893,9 @@ do
         return select(6, atlas.sourcePortrait(mount, route))
     end
     assert(reviewed(883, "Nightbane", "Return to Karazhan", 814) == 114895)
+    local fabious = { id = 1258, sourceKind = "Добыча", boss = "Fabious", place = "Nazjatar", sourceMap = 1355 }
+    assert(select(6, atlas.sourcePortrait(fabious, fabious)) == 65090)
+    assert(not atlas.sourceCreatureID(fabious, fabious), "the photo subject does not become a kill target")
     assert(reviewed(883, "Nightbane", "Return to Karazhan · Mythic", 814) == 114895)
     assert(reviewed(883, "Nightbane", "Karazhan", 814) == nil and reviewed(883, "Attumen", "Return to Karazhan", 814) == nil)
     local journalQueries = 0

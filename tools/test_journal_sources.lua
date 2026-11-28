@@ -36,7 +36,27 @@ assert(loadfile("Data/JournalData.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/QuestSources.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/LootSources.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/Respawns.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/Expansions.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/Mounts.lua"))("PawAtlas", atlas)
+do
+    local rare = { kind = "Рарка", expansion = "Midnight", key = "rare" }
+    local unrelated = { expansion = "Legion", key = "midnight" }
+    for _, text in ipairs({ "midnight", " МИДНАЙТ " }) do
+        local query = atlas.searchQuery(text)
+        assert(atlas.matchesMountSearch(rare, query) and not atlas.matchesMountSearch(unrelated, query))
+    end
+    local remix = { expansion = "Legion", availability = { event = "WoW Remix: Legion" }, key = "" }
+    assert(atlas.matchesMountSearch(remix, atlas.searchQuery("легион ремикс")))
+    assert(not atlas.matchesMountSearch(remix, atlas.searchQuery("легион")))
+    assert(atlas.matchesMountSearch(unrelated, atlas.searchQuery("midn")))
+    local talbuk = { expansion = "BurningCrusade", key = "белый боевой талбук" }
+    for _, text in ipairs({ "burning", "burning c", "crus", "берн", "талбук tbc", "белый   талбук", "талбук белый" }) do
+        assert(atlas.matchesMountSearch(talbuk, atlas.searchQuery(text)), text)
+    end
+    assert(not atlas.matchesMountSearch(talbuk, atlas.searchQuery("burning дракон")))
+    assert(atlas.matchesMountSearch({ expansion = "Classic", key = "burning steppes" }, atlas.searchQuery("burning")))
+    assert(atlas.matchesMountSearch(rare, atlas.searchQuery("vbl")))
+end
 for _, mountID in ipairs({ 538, 539, 540 }) do
     local container = assert(atlas.mountRewardContainerRewards[mountID], "Primal Raptor source must identify its opening container")
     equal(container.item, 94296, "Primal Raptor uses the Cracked Primal Egg container")
@@ -396,7 +416,6 @@ do
     flush(0)
     flush(0)
     equal(catalog.collection, nil, "one unreadable membership ID prevents publication")
-    equal(catalog.importRarity().status, "unavailable", "import cannot use a partial journal")
     assert(catalog.startRarityImport(), "the async import can report unavailable")
     equal(catalog.rarityImportProgress().result.status, "unavailable", "async import cannot use a partial journal")
     assert(MountAtlasAccountDB == savedAccount and MountAtlasDB == savedCharacter
@@ -413,16 +432,31 @@ do
     flush(0)
     equal(catalog.collection.total, 3, "the backoff can finish membership without a native event")
     equal(notifications, 1, "asynchronous completion publishes one full catalog")
-    equal(catalog.importRarity().status, "unavailable", "an unresolved listed identity can still match Rarity history later")
+    assert(catalog.startRarityImport())
+    equal(catalog.rarityImportProgress().result.status, "unavailable",
+        "an unresolved listed identity can still match Rarity history later")
     assert(not next(savedAccount) and not next(savedCharacter), "unresolved identity leaves saved data intact")
     entries[lateID].name, entries[lateID].spell = lateName, lateSpell
     local beforeImport = journalCalls.info
-    local result = catalog.importRarity()
+    local function finishImportPhase()
+        while catalog.rarityImportProgress().running do
+            local job = assert(table.remove(timers, 1), "expected an import timer")
+            equal(job[1], 0, "import continues on the next frame")
+            job[2]()
+        end
+        return catalog.rarityImportProgress()
+    end
+    assert(catalog.startRarityImport())
+    local preview = assert(finishImportPhase().preview)
+    equal(preview.updated, 2, "the late and curated mounts both appear in the preview")
+    assert(not next(savedAccount) and not next(savedCharacter), "completed preview leaves saved data intact")
+    assert(catalog.confirmRarityImport())
+    local result = assert(finishImportPhase().result)
     equal(result.status, "imported", "import can retry after the missing mount identity arrives")
     equal(result.updated, 2, "the late and curated mounts are both imported")
     equal(savedAccount.rarityImport.entries[lateID].total, 7, "cached live spell matches the late mount's history")
     equal(savedAccount.rarityImport.entries[staticID].total, 4, "native lookup overrides the unconfirmed static spell")
-    equal(journalCalls.info - beforeImport, 2, "import only samples the pending identity and the unconfirmed static spell")
+    equal(journalCalls.info - beforeImport, 3, "analysis samples the pending identity and both passes check the static spell")
     equal(catalog.collection.total, 4, "the confirmed identity increases the catalog size")
     equal(catalog.prepareJournal(), true, "the loaded catalog is ready for reopening")
     equal(#timers, 0, "readiness stops background retries")
@@ -533,10 +567,67 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
         for _, vendor in ipairs(vendors) do
             assert(vendor.conditions:find("5000 |Hcurrency:1166", 1, true), "each vendor takes Timewarped Badges")
             assert(not vendor.conditions:find("61463", 1, true), "former achievement is not a purchase requirement")
-            if vendor.npc == 101759 then equal(#vendor.waypoints, 2, "Kiatke serves both capitals") end
+            if vendor.npc == 101759 then
+                equal(#vendor.waypoints, 2, "Kiatke serves both capitals")
+                equal(vendor.faction, nil, "Kiatke is shared across capitals")
+                equal(vendor.waypoints[1].faction, "Alliance", "Kiatke's Stormwind location")
+                equal(vendor.waypoints[2].faction, "Horde", "Kiatke's Orgrimmar location")
+            elseif vendor.npc == 98690 then
+                equal(vendor.faction, nil, "Auzin is accessible to both factions in Dalaran")
+            end
         end
         assert(atlas.ui.sourceHistory(mount):find(atlas.dataName(mount.reviewedVendorOffer.formerAchievement), 1, true))
         equal(atlas.rewardItem(mount, nil, true).item, 258884, "the purchasable item teaches the correct mount")
+    end
+    do
+        local english = locale == "enUS"
+        local raw = english and "Vendor: Faction Quartermasters\nLocation: Argent Tournament, Icecrown"
+            or "Торговец: интенданты фракций\nЗона: Серебряный турнир, Ледяная Корона"
+        local vendor = atlas.vendorSources({ id = 305, spell = 63844, journalSourceRaw = raw })[1]
+        equal(vendor.faction, nil, "the shared mount has no single seller faction")
+        equal(#vendor.waypoints, 10, "all tournament vendors remain available")
+        for index, point in ipairs(vendor.waypoints) do
+            equal(point.faction, index <= 5 and "Alliance" or "Horde", "the selected tournament vendor determines the faction")
+        end
+        local continuation = english and "Dun Morogh, Elwynn Forest, Teldrassil" or "Дун Морог, Элвиннский лес, Тельдрассил"
+        raw = (english and "Vendor: Noblegarden Merchant\nZone: Durotar, Eversong Woods (Burning Crusade), Mulgore, Tirisfal Glades, Azuremyst Isle,\n"
+            or "Торговец: торговец Сада чудес\nЗона: Дуротар, леса Вечной Песни (Burning Crusade), Мулгор, Тирисфальские леса, остров Лазурной Дымки,\n")
+            .. continuation .. (english and "\nCost: 500" or "\nЦена: 500")
+        vendor = atlas.vendorSources({ id = 430, spell = 102349, journalSourceRaw = raw })[1]
+        equal(vendor.faction, nil, "the merchant and vendor use their own faction")
+        equal(#vendor.waypoints, 8, "the wrapped journal list includes both vendors")
+        equal(vendor.waypoints[4].map, 94, "the Horde merchant in Eversong Woods")
+        equal(vendor.waypoints[4].faction, "Horde", "the Horde merchant has a Horde waypoint")
+        equal(vendor.waypoints[8].map, 97, "the Alliance vendor on Azuremyst Isle")
+        equal(vendor.waypoints[8].faction, "Alliance", "the Alliance vendor has an Alliance waypoint")
+        assert(not vendor.conditions:find(continuation, 1, true), "the continuation is location text rather than a requirement")
+    end
+    do
+        local savedMap = C_Map
+        C_Map = { GetMapInfo = function(id) return { mapID = id } end }
+        for _, route in ipairs({ { 2988, 266234, 2599, 265559, 2600 }, { 2990, 265559, 2600, 266234, 2599 },
+            { 3033, 265559, 2600, 266234, 2599 } }) do
+            local id, journalNPC, journalMap, otherNPC, otherMap = unpack(route)
+            local detail = atlas.journalSourceDetails[id]
+            local raw = detail.replacesSource[locale == "enUS" and 2 or 1]
+            local vendors = atlas.vendorSources({ id = id, spell = detail.spell, journalSourceRaw = raw })
+            equal(#vendors, 1, "one shared Kifaan offer per mount")
+            local vendor = vendors[1]
+            equal(vendor.faction, nil, "Kifaan serves both factions")
+            equal(#vendor.waypoints, 2, "the offer has a waypoint in each zone")
+            for index, target in ipairs({ { journalNPC, journalMap }, { otherNPC, otherMap } }) do
+                local point = vendor.waypoints[index]
+                equal(point.npc, target[1], "the waypoint identifies the correct Kifaan")
+                equal(point.map, target[2], "the waypoint uses the correct zone map")
+                equal(point.place, atlas.mapName(target[2]), "the waypoint has its own localized zone")
+                assert(point.x and point.y, "the waypoint has exact coordinates")
+            end
+            assert(vendor.conditions:find("15|Hcurrency:3316", 1, true),
+                "both locations use the exact same price")
+            local achievement = atlas.achievementSources[id].candidates[1]
+            assert(vendor.conditions:find(atlas.dataName(achievement), 1, true), "the offer retains its exact achievement")
+        end
+        C_Map = savedMap
     end
     for _, id in ipairs({ 2807, 2808 }) do
         local expected = atlas.reviewedVendorOffers[id]
@@ -892,7 +983,7 @@ local tauralus = atlas.mountByID(1369)
 equal(classify(tauralus).key, "purchase", "native Renown vendor retains the purchase")
 equal(classify(tauralus, assert(atlas.extraDirectGrantSource(tauralus))).key, "progress", "free Renown grant is a separate route")
 do
-    local originalDifficulty, originalLocks, originalTooltip = GetDifficultyInfo, atlas.bossDifficultyLockouts, GameTooltip
+    local originalDifficulty, originalLocks = GetDifficultyInfo, atlas.bossDifficultyLockouts
     local modes = { [3] = { "10 Player", 10 }, [4] = { "25 Player", 25 },
         [5] = { "10 Player (Heroic)", 10, true }, [6] = { "25 Player (Heroic)", 25, true },
         [7] = { "Looking For Raid", 25 }, [14] = { "Normal", 30 }, [15] = { "Heroic", 30, true },
@@ -920,15 +1011,12 @@ do
     for index, id in ipairs({ 7, 3, 4, 5, 6 }) do
         equal(legacy[index].name, modes[id][1], "legacy display order and group size")
     end
-    local lines = {}
-    GameTooltip = { AddDoubleLine = function(_, value) lines[#lines + 1] = value end }
-    atlas.bossDifficultyLockouts = function()
-        return { { difficultyID = 6, difficultyIDs = { 6, 5 } }, { difficultyID = 4 }, { difficultyID = 7 }, { difficultyID = 3 } }
-    end
-    atlas.appendBossDifficultyTooltip({})
-    equal(table.concat(lines, ","), "  Looking For Raid,  10 Player,  25 Player,  10 Player (Heroic)/25 Player (Heroic)",
-        "lockout tooltip matches the mode order and sorts legacy aliases by size")
-    GetDifficultyInfo, atlas.bossDifficultyLockouts, GameTooltip = originalDifficulty, originalLocks, originalTooltip
+    local locks = { { difficultyID = 6, difficultyIDs = { 6, 5 } }, { difficultyID = 4 },
+        { difficultyID = 7 }, { difficultyID = 3 } }
+    atlas.sortRaidLockouts(locks)
+    for index, id in ipairs({ 7, 3, 4, 6 }) do equal(locks[index].difficultyID, id, "raid table order") end
+    equal(table.concat(locks[4].difficultyIDs, ","), "5,6", "shared heroic sizes are ordered together")
+    GetDifficultyInfo, atlas.bossDifficultyLockouts = originalDifficulty, originalLocks
 end
 for _, locale in ipairs({ "ruRU", "enUS" }) do
     language = locale
@@ -1328,9 +1416,9 @@ TomTom = previousTomTom
 local rares = { rare = {} }
 assert(loadfile("Data/Rares.lua"))("PawAtlas", rares)
 local warfrontFactions = {
-    [1173] = { [142739] = 2, horde = 2 },
-    [1174] = { [142741] = 2, alliance = 2 },
-    [1199] = { [149652] = 2, [149660] = 1, alliance = 2, horde = 1 },
+    [1173] = { [142739] = 1, horde = 1 },
+    [1174] = { [142741] = 1, alliance = 1 },
+    [1199] = { [149652] = 1, [149660] = 1, alliance = 1, horde = 1 },
     [1203] = { [147701] = 2, [148037] = 2, alliance = 2, horde = 2 },
 }
 local warfrontSide = {
@@ -1338,7 +1426,7 @@ local warfrontSide = {
     [149660] = "Horde", [147701] = "Alliance", [148037] = "Horde",
 }
 local locatedRares = {
-    [1514] = { count = 21, npc = 179472, map = 1961, x = .444, y = .294 },
+    [1514] = { count = 7, npc = 179472, map = 1961, x = .444, y = .294 },
     [2038] = { count = 1, npc = 208029, map = 2024, x = .278, y = .46 },
 }
 for _, rare in ipairs(rares.rares) do
@@ -1357,16 +1445,19 @@ for _, rare in ipairs(rares.rares) do
         warfrontFactions[rare.id] = nil
     elseif rare.id == 1182 then
         local points = atlas.mountLocations(rare, nil, true)
-        equal(#points, 4, "Krix retains both phase positions, the entrance and the unlabelled observation")
-        equal(points[1].kind, "caveEntrance", "Krix cave entrance is the first waypoint")
+        equal(#points, 4, "Krix retains the entrance and boss in each control phase")
+        equal(points[1].kind, "caveEntrance", "Krix has an entrance on each side")
+        equal(points[2].kind, "caveEntrance", "both entrances precede the two boss positions")
         equal(points[1].x, .3344, "Krix entrance X")
         equal(points[1].y, .3694, "Krix entrance Y")
-        equal(points[2].englishCondition, "Horde controls Stromgarde", "Krix Horde-controlled phase")
-        equal(points[3].englishCondition, "Alliance controls Stromgarde", "Krix Alliance-controlled phase")
-        equal(points[4].condition, nil, "an observation with no known phase must stay unlabelled")
-        equal(atlas.sourcePointCondition(points[1]), nil, "the cave entrance is not a Russian loot condition")
+        equal(points[2].x, .2731, "Krix southern entrance X")
+        equal(points[2].y, .5611, "Krix southern entrance Y")
+        equal(points[3].englishCondition, "Horde controls Stromgarde", "Krix Horde-controlled phase")
+        equal(points[4].englishCondition, "Alliance controls Stromgarde", "Krix Alliance-controlled phase")
+        equal(atlas.sourcePointCondition(points[1]), "Альянс контролирует Стромгард", "northern entrance control phase")
         language = "enUS"
-        equal(atlas.sourcePointCondition(points[1]), nil, "the cave entrance is not an English loot condition")
+        equal(atlas.sourcePointCondition(points[1]), "Alliance controls Stromgarde", "northern entrance localized control phase")
+        equal(atlas.sourcePointCondition(points[2]), "Horde controls Stromgarde", "southern entrance localized control phase")
         equal(atlas.sourcePointCondition({ condition = "Альянс", englishCondition = "" }), "Альянс",
             "missing localized detail falls back to the stored condition")
         language = "ruRU"
@@ -1395,8 +1486,9 @@ for _, rare in ipairs(rares.rares) do
         end
     elseif rare.id == 1229 then
         local points = atlas.mountLocations(rare, nil, true)
-        equal(#points, 3, "distinct Arachnoid NPCs and their alternate point are retained")
-        assert(points[1].npc ~= points[2].npc, "separate phases sharing coordinates remain distinct")
+        equal(#points, 2, "one Arachnoid location for each timeline")
+        assert(points[1].npc ~= points[2].npc and points[1].condition ~= points[2].condition,
+            "separate timelines sharing coordinates are visibly distinguishable")
     elseif locatedRares[rare.id] then
         local expected = locatedRares[rare.id]
         local points = atlas.mountLocations(rare, nil, true)
@@ -1420,8 +1512,11 @@ for _, rare in ipairs(rares.rares) do
         assert(factionPoints.Alliance and factionPoints.Horde, "both distinct faction targets retain their waypoints")
     elseif rare.id == 3051 or rare.id == 3061 then
         local points = atlas.mountLocations(rare, nil, true)
-        equal(#points, 61, "precise rare points and the one unknown location are kept for " .. rare.id)
+        equal(#points, 26, "separate sighting areas and the unknown location are kept for " .. rare.id)
         equal(points[1].npc, 263456, "the rare with no reviewed coordinates retains its own page")
+        local targets = {}
+        for _, point in ipairs(points) do targets[point.npc] = true end
+        for _, npc in ipairs(rare.npcs) do assert(targets[npc], "missing rare " .. npc) end
         for i = 2, #points do assert(atlas.hasSourceCoordinates(points[i])) end
     end
     if rare.id == 611 or rare.id == 622 or rare.id == 643 then
@@ -2036,6 +2131,14 @@ do
     entries[12].spell = 999012
     atlas.syncJournal()
     equal(assert(atlas.mountByID(12)).spell, 999012, "a reused ID with a different spell stays visible")
+    local timelessVendor = "Vendor: Collector Ta'steld\nZone: Oribos"
+    for id, spell in pairs({ [1374] = 332482, [2803] = 1263369 }) do
+        assert(atlas.isExcludedJournalMount(id, "Unreleased Timewalking mount", spell, false, timelessVendor))
+        assert(not atlas.isExcludedJournalMount(id, "Collected Timewalking mount", spell, true, timelessVendor))
+    end
+    assert(not atlas.isExcludedJournalMount(2815, "Snowpaw Glimmerfur Prowler", 1264988, false, timelessVendor))
+    assert(not atlas.isExcludedJournalMount(947, "Riddler's Mind-Worm", 243025, false, "Treasure: Gift of the Mind-Seekers"),
+        "the unused list does not exclude an obtainable mount hidden by the native journal")
 
     C_Timer, atlas.onJournalChanged = nil, nil
 end
@@ -2163,6 +2266,25 @@ do
     changed = assert(atlas.mountByID(627))
     equal(atlas.sourceRespawnText(changed, changed.sourceGroups[1]), "2–8 ч", "the Russian native source has the same timer")
 end
+do
+    language = "enUS"
+    add(246, 1, "Drop: Alexstrasza's Gift\nZone: Eye of Eternity\nDrop: Other Cache\nZone: Other Zone", 59567)
+    atlas.syncJournal()
+    local mount = assert(atlas.mountByID(246))
+    local boss, other = unpack(mount.sourceGroups)
+    equal(boss.boss, "Malygos", "the verified raid chest resolves to its boss")
+    equal(boss.sourceKind, "Босс", "the raid reward uses the boss card")
+    equal(boss.npc, 28859, "the card links to the boss rather than the chest")
+    equal(boss.lootContainer.englishName, "Alexstrasza's Gift", "the chest instruction belongs to this route")
+    equal(boss.journalSourceRaw:match("^[^\n]+"), "Drop: Malygos", "the source body does not repeat the chest instruction")
+    equal(other.lootContainer, nil, "an alternative chest keeps its own route")
+    equal(other.sourceKind, "Добыча", "an independent cache remains loot")
+
+    entries[246].source, entries[246].name = "Drop: Alexstrasza's Gift\nZone: Other Zone", "Different zone"
+    atlas.syncJournal()
+    equal(atlas.mountByID(246).sourceGroups[1].lootContainer, nil, "the same chest name in a different zone cannot inherit the boss")
+    language = "ruRU"
+end
 print("passed: journal caching, acquisition and availability updates, source filters, class alternatives, conditional rewards and respawn routes")
 
 do
@@ -2190,6 +2312,8 @@ do
     equal(atlas.sortedCatalogMounts("unsupported"), missing, "invalid mode uses the cached default")
     order(atlas.sortedCatalogMounts("collected"), "9904,9905,9902,9906,9901,9903", "collected mounts can appear first")
     order(atlas.sortedCatalogMounts("name"), "9901,9904,9905,9903,9902,9906", "name sorting ignores ownership")
+    order(atlas.sortedCatalogMounts("name", true), "9902,9906,9903,9905,9904,9901", "reverse localized names")
+    order(atlas.sortedCatalogMounts("missing", true), "9902,9906,9905,9904,9903,9901", "reverse names preserve ownership groups")
     equal(atlas.sortedCatalogMounts("missing"), missing, "switching modes preserves cached orders")
 
     local originalChances = atlas.catalogDropChances
@@ -2208,9 +2332,12 @@ do
     equal(reads, 12, "each sort reads a mount once outside the comparator")
     atlas.sortedCatalogMounts("attemptChance")
     equal(reads, 12, "filtering and searching reuse the cached order")
+    order(atlas.sortedCatalogMounts("dropChance", true), "9904,9903,9906,9901,9905,9902", "ascending drop rates keep unknowns last")
+    order(atlas.sortedCatalogMounts("attemptChance", true), "9901,9902,9906,9904,9905,9903", "known zero precedes positive chances")
     odds[9901][2] = .90
     atlas.invalidateCatalogAttemptOrder()
     order(atlas.sortedCatalogMounts("attemptChance"), "9901,9904,9902,9906,9905,9903", "new attempts change the order")
+    order(atlas.sortedCatalogMounts("attemptChance", true), "9902,9906,9904,9901,9905,9903", "new attempts refresh both directions")
     equal(atlas.sortedCatalogMounts("dropChance"), perRoll, "new attempts preserve per-roll odds")
     atlas.catalogDropChances = originalChances
 

@@ -339,7 +339,7 @@ atlas.guaranteedRewards = {
     -- loot instructions do not apply to this route.
     -- https://www.wowhead.com/npc=64403/alani#comments
     [517] = {
-        rate = 1, item = 90655, personal = true, method = "use",
+        rate = 1, item = 90655, personal = true, method = "use", npc = 64403,
         reagent = { item = 86547, required = 10, useItem = 86546 },
         condition = "Собери 10 осколков небес, создай небесный хрусталь и лично используй его на Алани. Маунта получает использовавший хрусталь игрок.",
     },

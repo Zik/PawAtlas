@@ -298,6 +298,21 @@ atlas.reviewedVendorOffers = {
             "Торговец: сэр Финли Мрргглтон\nЗона: Дорногал\nЦена: 15 000|Hcurrency:2803|h|TInterface\\ICONS\\INV_Misc_ElvenCoins.blp:0|t|h",
             "Vendor: Sir Finley Mrrgglton\nZone: Dornogal\nCost: 15000|Hcurrency:2803|h|TInterface\\ICONS\\INV_Misc_ElvenCoins.blp:0|t|h",
         } },
+    -- https://www.wowhead.com/item=262502/elven-arcane-guardian#sold-by
+    -- ATT Delves lists Naleidea's Undercoin offer separately from the journal's Astrandis price.
+    [2841] = { spell = 1268926, item = 262502, individualPrices = true,
+        merchants = {
+            { npc = 242398, map = 2393, x = .526, y = .780,
+                name = "Налейдея Речной Блеск", englishName = "Naleidea Rivergleam", place = "Луносвет", englishPlace = "Silvermoon City",
+                currency = 2803, amount = 10000, currencyName = "Подземная монета", englishCurrencyName = "Undercoin" },
+            { npc = 242399, map = 2393, x = .525, y = .789,
+                name = "Телемант Астрандис", englishName = "Telemancer Astrandis", place = "Луносвет", englishPlace = "Silvermoon City",
+                currency = 3316, amount = 10000, currencyName = "Мракозарный мергель", englishCurrencyName = "Voidlight Marl" },
+        },
+        native = {
+            "Торговец: телемант Астрандис\nЗона: Луносвет\nЦена: 10 000|Hcurrency:3316|h|TInterface\\ICONS\\INV_112_RaidTrinkets_VoidPrism.BLP:0|t|h",
+            "Vendor: Telemancer Astrandis\nZone: Silvermoon City\nCost: 10000|Hcurrency:3316|h|TInterface\\ICONS\\INV_112_RaidTrinkets_VoidPrism.BLP:0|t|h",
+        } },
     -- https://www.wowhead.com/ru/item=275660
     -- https://www.wowhead.com/npc=252956/construct-vanore
     [3032] = { spell = 1297408, item = 275660, npc = 252956, map = 2393, x = .557, y = .659,
@@ -331,33 +346,87 @@ atlas.reviewedVendorOffers = {
         } },
 }
 
--- Retail item 258884: https://www.wowhead.com/ru/item=258884#sold-by
--- The journal can still describe its reward from the fifth Turbulent Timeways event.
+-- ATT Holidays: shared vendor stock. Use the same verified locations as the
+-- sellers' expansion-specific rewards.
 do
     local weeks = {
-        [98690] = "Wrath of the Lich King", [101759] = "Cataclysm", [118828] = "Mists of Pandaria",
-        [151955] = "Warlords of Draenor", [151987] = "Warlords of Draenor", [255019] = "Dragonflight",
+        [234555] = "Classic", [98685] = "The Burning Crusade", [98690] = "Wrath of the Lich King",
+        [101759] = "Cataclysm", [118828] = "Mists of Pandaria", [151955] = "Warlords of Draenor",
+        [151987] = "Warlords of Draenor", [180899] = "Legion", [239840] = "Battle for Azeroth",
+        [252687] = "Shadowlands", [255019] = "Dragonflight",
     }
-    local merchants, waypointRoute = {}, { 1264184 }
+    local vendors, seen = {}, {}
     for index, row in ipairs(atlas.journalVendorWaypoints) do
         local npc = row[5][1][1]
-        if weeks[npc] then
-            merchants[#merchants + 1] = { npc = npc, name = row[1], englishName = row[2], place = row[3],
-                englishPlace = row[4], timewalking = weeks[npc],
+        local key = npc .. ":" .. row[4]
+        if weeks[npc] and not seen[key] then
+            local point = row[5][1]
+            seen[key] = true
+            local merchant = { npc = npc, name = point[5], englishName = point[6],
+                place = row[3], englishPlace = row[4], timewalking = weeks[npc],
                 faction = npc == 151955 and "Alliance" or npc == 151987 and "Horde" or nil }
-            waypointRoute[#waypointRoute + 1] = index
+            -- Multi-location lookups must use the same seller spelling as the
+            -- waypoint row. The localized display title comes from the point.
+            if #row[5] > 1 then merchant.name, merchant.englishName = row[1], row[2]
+            else merchant.map, merchant.x, merchant.y = point[2], point[3], point[4] end
+            vendors[#vendors + 1] = { merchant = merchant, waypoint = index }
         end
     end
+    for _, route in ipairs(atlas.journalVendorCorrections[2224].variants) do
+        local merchant = { npc = route.npc, name = route.name, englishName = route.englishName,
+            place = route.place, englishPlace = route.englishPlace, faction = route.faction,
+            map = route.map, x = route.x, y = route.y, timewalking = weeks[route.npc] }
+        vendors[#vendors + 1] = { merchant = merchant }
+    end
     local badge = "|Hcurrency:1166|h|TInterface\\ICONS\\PVECurrency-Justice.blp:0|t|h"
-    atlas.reviewedVendorOffers[2806] = { spell = 1264184, item = 258884, merchants = merchants, waypointRoute = waypointRoute,
-        currency = 1166, amount = 5000, currencyName = "Искаженный временем знак", englishCurrencyName = "Timewarped Badge",
-        formerAchievement = { id = 61463, name = "Укротитель бурных потоков времени V", englishName = "Master of the Turbulent Timeways V" },
-        native = {
-            'Достижение: "Укротитель бурных потоков времени V"\nКатегория: путешествия во времени',
-            "Achievement: Master of the Turbulent Timeways V\nCategory: Timewalking",
-            "Торговец: любой продавец товаров для путешественников во времени\nЦена: 5000" .. badge,
-            "Vendor: Any Timewalking Vendor\nCost: 5000" .. badge,
+    local function timewalkingOffer(spell, item, sellers)
+        local merchants, waypointRoute = {}, { spell }
+        for _, vendor in ipairs(vendors) do
+            if not sellers or sellers[vendor.merchant.npc] then
+                merchants[#merchants + 1] = vendor.merchant
+                if vendor.waypoint then waypointRoute[#waypointRoute + 1] = vendor.waypoint end
+            end
+        end
+        return { spell = spell, item = item, merchants = merchants, waypointRoute = waypointRoute,
+            currency = 1166, amount = 5000, currencyName = "Искаженный временем знак", englishCurrencyName = "Timewarped Badge",
+            native = {
+                "Торговец: любой продавец товаров для путешественников во времени\nЦена: 5000" .. badge,
+                "Vendor: Any Timewalking Vendor\nCost: 5000" .. badge,
+            } }
+    end
+    for id, stock in pairs(atlas.sharedTimewalkingMounts) do
+        atlas.reviewedVendorOffers[id] = timewalkingOffer(stock.spell, stock.item)
+    end
+    -- Retail item 258884: https://www.wowhead.com/ru/item=258884#sold-by
+    local vyranoth = timewalkingOffer(1264184, 258884,
+        { [98690] = true, [101759] = true, [118828] = true, [151955] = true, [151987] = true, [255019] = true })
+    vyranoth.formerAchievement = { id = 61463, name = "Укротитель бурных потоков времени V", englishName = "Master of the Turbulent Timeways V" }
+    vyranoth.native[#vyranoth.native + 1] = 'Достижение: "Укротитель бурных потоков времени V"\nКатегория: путешествия во времени'
+    vyranoth.native[#vyranoth.native + 1] = "Achievement: Master of the Turbulent Timeways V\nCategory: Timewalking"
+    atlas.reviewedVendorOffers[2806] = vyranoth
+end
+
+-- ATT Standard Zones: 92489 shares 32216's stock. The Retail items list both sellers.
+-- https://github.com/ATTWoWAddon/AllTheThings/blob/bab4c3ddab11ddec2143d3c589b29c51c9e0c4a2/db/Standard/Categories/Zones.lua#L88669-L88671
+-- https://worldofwarcraft.blizzard.com/en-us/news/23507736
+do
+    local meiFrancis = {
+        { name = "Мей Франкис", englishName = "Mei Francis", npc = 32216,
+            map = 125, x = .578, y = .425, place = "лес Хрустальной Песни", englishPlace = "Crystalsong Forest" },
+        { name = "Мей Франкис", englishName = "Mei Francis", npc = 92489,
+            map = 627, x = .573, y = .424, place = "Даларан", englishPlace = "Dalaran" },
+    }
+    local function meiOffer(spell, item, gold)
+        local price = gold .. "|TINTERFACE\\MONEYFRAME\\UI-GOLDICON.BLP:0|t"
+        return { spell = spell, item = item, gold = gold, merchants = meiFrancis, native = {
+            "Торговец: Мей Франкис\nЗона: лес Хрустальной Песни\nЦена: " .. price,
+            "Vendor: Mei Francis\nZone: Crystalsong Forest\nCost: " .. price,
         } }
+    end
+    atlas.reviewedVendorOffers[269] = meiOffer(60114, 44225, 750)
+    atlas.reviewedVendorOffers[270] = meiOffer(60116, 44226, 750)
+    atlas.reviewedVendorOffers[280] = meiOffer(61425, 44235, 20000)
+    atlas.reviewedVendorOffers[284] = meiOffer(61447, 44234, 20000)
 end
 
 -- https://www.wowhead.com/npc=46602/shay-pressler
@@ -649,14 +718,66 @@ atlas.questAcquisitionChains = {
 -- https://www.wowhead.com/ru/npc=157466
 atlas.journalNPCSourceNames = { [95054] = "Воздаяние", [157466] = "Ан-дэ Верный" }
 
--- The two feeds mark the same four Tanaan champions at slightly different coordinates.
--- https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/zone-maps/05-warlords-of-draenor/tanaan_jungle.yml
-atlas.sourceWaypointAliases = { [534] = {
-    [95044] = { x = .146, y = .630, alternateX = .150, alternateY = .630 },
-    [95053] = { x = .232, y = .404, alternateX = .230, alternateY = .402 },
-    [95054] = { x = .326, y = .738, alternateX = .324, alternateY = .738 },
-    [95056] = { x = .470, y = .526, alternateX = .468, alternateY = .526 },
-} }
+-- Rarity and WoWthing pins for the same encounter site. Keep distinct phases and approaches.
+-- https://github.com/ThingEngineering/wowthing-data/tree/befe8b4a548a8ba94b9100609b1c155154b1d2db/zone-maps
+atlas.sourceWaypointAliases = {
+    [14] = {
+        [142739] = { x = .4927, y = .4005, alternateX = .489, alternateY = .400 },
+        [142741] = { x = .5397, y = .5696, alternateX = .536, alternateY = .576 },
+    },
+    [62] = {
+        [149652] = { x = .492, y = .248, alternateX = .487, alternateY = .251 },
+    },
+    [525] = {
+        [81001] = { x = .131, y = .504, alternateX = .138, alternateY = .514 },
+    },
+    [534] = {
+        [95044] = { x = .146, y = .630, alternateX = .150, alternateY = .630 },
+        [95053] = { x = .232, y = .404, alternateX = .230, alternateY = .402 },
+        [95054] = { x = .326, y = .738, alternateX = .324, alternateY = .738 },
+        [95056] = { x = .470, y = .526, alternateX = .468, alternateY = .526 },
+    },
+    -- Argus rare sites and their associated world quests.
+    -- https://www.wowhead.com/guide/argus-rares-mounts-pets-toys
+    [830] = {
+        [126419] = { x = .705, y = .337, alternateX = .710, alternateY = .324 },
+    },
+    [882] = {
+        [126852] = { x = .5565, y = .5995, alternateX = .556, alternateY = .606 },
+        [126867] = { x = .3401, y = .4783, alternateX = .338, alternateY = .474 },
+        [126898] = { x = .4355, y = .4919, alternateX = .440, alternateY = .486 },
+        [126912] = { x = .4979, y = .094, alternateX = .500, alternateY = .094 },
+    },
+    [885] = {
+        [122958] = { x = .6178, y = .3697, alternateX = .618, alternateY = .376 },
+        [126199] = { x = .5306, y = .3612, alternateX = .532, alternateY = .358 },
+    },
+    [1462] = {
+        [151934] = { x = .526, y = .410, alternateX = .529, alternateY = .409, inheritCondition = true },
+        [152182] = { x = .658, y = .796, alternateX = .656, alternateY = .785 },
+    },
+    -- The covenant routes use the same summon events or reward conditions.
+    -- https://www.wowhead.com/guide/lord-of-the-reins-shadowlands-zone-mount-guide-10975
+    [1525] = {
+        [165290] = { x = .460, y = .785, alternateX = .458, alternateY = .791, inheritCondition = true },
+        [166521] = { x = .620, y = .470, alternateX = .625, alternateY = .472 },
+    },
+    [1527] = {
+        [157146] = { x = .6823, y = .3197, alternateX = .686, alternateY = .320 },
+    },
+    [1536] = {
+        [162586] = { x = .442, y = .512, alternateX = .442, alternateY = .513, inheritCondition = true },
+        [162690] = { x = .658, y = .353, alternateX = .660, alternateY = .353 },
+        [162741] = { x = .314, y = .356, alternateX = .316, alternateY = .354, inheritCondition = true },
+        [162819] = { x = .336, y = .806, alternateX = .337, alternateY = .802 },
+    },
+    [1565] = {
+        [168647] = { x = .304, y = .552, alternateX = .301, alternateY = .554, inheritCondition = true },
+    },
+    [1970] = {
+        [180978] = { x = .520, y = .750, alternateX = .523, alternateY = .754 },
+    },
+}
 
 -- A single map pin does not represent these acquisition routes.
 atlas.mountSourcesWithoutWaypoints = {
@@ -790,9 +911,46 @@ do
         return offer(spell, name, englishName, tostring(amount),
             iconPrice(amount, "currency:3316", "INV_112_RaidTrinkets_VoidPrism.BLP"))
     end
+    local coin = "|TINTERFACE\\MONEYFRAME\\UI-GOLDICON.BLP:0|t"
+    local function goldCorrection(spell, item, name, englishName, place, englishPlace, oldGold, newGold, extra)
+        local old = oldGold .. coin
+        local review = offer(spell, name, englishName, old:lower(), newGold .. coin .. (extra or ""))
+        review.item = item
+        review.native = {
+            "Торговец: " .. name .. "\nЗона: " .. place .. "\nЦена: " .. old,
+            "Vendor: " .. englishName .. "\nZone: " .. englishPlace .. "\nCost: " .. old,
+        }
+        return review
+    end
+    local function swiftGryphon(spell, item)
+        return goldCorrection(spell, item, "Таннек Каменный Клюв", "Tannec Stonebeak", "Штормград",
+            "Stormwind City", 50, 100)
+    end
+    local function tournamentOffer(spell, item, name, englishName)
+        return goldCorrection(spell, item, name, englishName, "Ледяная Корона", "Icecrown",
+            500, 500, " + " .. iconPrice(5, "currency:241", "Ability_Paladin_ArtofWar.BLP"))
+    end
     atlas.reviewedMerchantPrices = {
+        -- Blizzard ItemSparse base prices and Retail merchant stock for the exact teaching items.
+        [93] = goldCorrection(23229, 18777, "Кейти Стокс", "Katie Stokx", "Штормград", "Stormwind City", 1, 10),
+        [104] = goldCorrection(23250, 18796, "Огунаро Волкопас", "Ogunaro Wolfrunner", "Оргриммар", "Orgrimmar", 1, 10),
         [108] = honorOffer(23509, "horde", "Джорек Железнобок", "Jorek Ironside"),
         [109] = honorOffer(23510, "alliance", "Тантальдис Снегоблеск", "Thanthaldis Snowgleam"),
+        [132] = swiftGryphon(32242, 25473),
+        [137] = swiftGryphon(32289, 25527),
+        [138] = swiftGryphon(32290, 25528),
+        [139] = swiftGryphon(32292, 25529),
+        -- ATT Argent Tournament and Retail merchant stock include five Champion's Seals.
+        -- https://www.wowhead.com/currency=241/champions-seal
+        [318] = tournamentOffer(65637, 46745, "Иризи", "Irisee"),
+        [319] = tournamentOffer(65638, 46744, "Руок Хищная Хватка", "Rook Hawkfist"),
+        [320] = tournamentOffer(65639, 46751, "Треллис Утреннее Солнце", "Trellis Morningsun"),
+        [321] = tournamentOffer(65640, 46752, "капрал Артур Флю", "Corporal Arthur Flew"),
+        [322] = tournamentOffer(65641, 46750, "Дору Громовой Рог", "Doru Thunderhorn"),
+        [323] = tournamentOffer(65642, 46747, "Рилли Веретень", "Rillie Spindlenut"),
+        [324] = tournamentOffer(65643, 46748, "Деррик Пегобород", "Derrick Brindlebeard"),
+        [325] = tournamentOffer(65644, 46743, "Самамба", "Samamba"),
+        [326] = tournamentOffer(65645, 46746, "Элиза Киллиан", "Eliza Killian"),
         -- https://worldofwarcraft.blizzard.com/en-us/news/9135375
         -- https://www.wowhead.com/item=44791/noblegarden-chocolate
         [430] = offer(102349, "торговец Сада чудес", "Noblegarden Merchant",
@@ -817,6 +975,9 @@ do
         [2990] = marlOffer(1294663, "Кифаан", "Kifaan", 15),
         [3033] = marlOffer(1297427, "Кифаан", "Kifaan", 15),
     }
+    for id, review in pairs(atlas.journalVendorPriceCorrections or {}) do
+        atlas.reviewedMerchantPrices[id] = review
+    end
 
     local function sellerPrice(name, englishName, price)
         return { name = name, englishName = englishName, price = price }
@@ -836,9 +997,9 @@ do
     end
     local orderResources = iconPrice(1000, "currency:1220", "INV_OrderHall_OrderResources")
     local anima = iconPrice(5000, "currency:1813", "Spell_AnimaBastion_Orb.BLP")
-    -- 2,000 gold with the required Exalted standing at each quartermaster.
-    -- https://www.wowhead.com/guide/vanity-collections/warlords-of-draenor-mount-collectors-guide
-    local felboarGold = goldPrice(2000)
+    -- ATT Standard Zones lists the 2,500 gold base cost for both 128526 and 128527.
+    -- https://github.com/ATTWoWAddon/AllTheThings/blob/bab4c3ddab11ddec2143d3c589b29c51c9e0c4a2/db/Standard/Categories/Zones.lua#L86761-L86790
+    local felboarGold = goldPrice(2500)
     local denjai = sellerPrice("темный охотник Дэнжай", "Shadow Hunter Denjai", felboarGold)
     local krethos = sellerPrice("воздаятель Кретос", "Vindicator Krethos", felboarGold)
     -- Exact Blizzard Mount.db2 12.1.5 source blocks with no Cost field.

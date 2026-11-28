@@ -16,6 +16,9 @@ local pendingAttemptRefresh
 local bonusRollPrompts, activeBonusRoll = {}, nil
 local worldCreatureEvidence, nextWorldCreaturePrune = {}, 0
 local npcLootQuestIndex = {}
+local rewardObjects, rewardCorpses, raidChestNames = {}, {}, {}
+local completionMounts = { ACHIEVEMENT_EARNED = {}, QUEST_TURNED_IN = {} }
+local enteredWorld
 -- BfA expedition Map.db2 IDs tracked by Rarity: Collector's Edition.
 local islandMaps = {
     [1813] = true, [1814] = true, [1879] = true, [1882] = true, [1883] = true, [1892] = true,
@@ -124,6 +127,12 @@ modeEvents:SetScript("OnEvent", function(_, event, unit)
         if previousModes and current[key] ~= previousModes[key] then changed = true end
     end
     previousModes = current
+    local guid = UnitGUID and UnitGUID("player")
+    local characters = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.characters
+    local record = readable(guid) and type(characters) == "table" and characters[guid]
+    if type(record) == "table" and current.warModeDesired ~= nil then
+        record.warModeDesired = current.warModeDesired
+    end
     if changed and atlas.refreshCharacterModes then atlas.refreshCharacterModes() end
 end)
 
@@ -164,6 +173,13 @@ function atlas.usesKillAPI(mount)
     return atlas.killStatistics[mount.id] ~= nil
 end
 
+function atlas.tracksBossLoot(id)
+    local source = atlas.dropSourceInfo and atlas.dropSourceInfo[id]
+    if not (source and source.lootContainer or atlas.challengeLootContainers and atlas.challengeLootContainers[id]) then return false end
+    local stages = atlas.attemptStages and atlas.attemptStages[id]
+    return stages and stages.reward and not stages.reward.unverifiedEligibility
+end
+
 local function readStatistic(id)
     -- Some historical statistic IDs are unavailable in the current client.
     local ok, value = pcall(GetStatistic, id)
@@ -190,10 +206,16 @@ end
 
 -- Account totals retain one contribution per character GUID. Local attempts and
 -- API snapshots are separate: API history already includes observed encounters.
-local function characterCounts()
+local function activeCharacterGUID()
     local guid = UnitGUID and UnitGUID("player")
     if not readable(guid) or type(guid) ~= "string" or guid == "" then return nil end
     if suppressedCharacters[guid] then return nil end
+    return guid
+end
+
+local function characterCounts()
+    local guid = activeCharacterGUID()
+    if not guid then return end
     if type(MountAtlasAccountDB) ~= "table" then MountAtlasAccountDB = {} end
     if type(MountAtlasAccountDB.characters) ~= "table" then MountAtlasAccountDB.characters = {} end
     local record = MountAtlasAccountDB.characters[guid]
@@ -220,6 +242,7 @@ local function characterCounts()
     if readable(realm) and type(realm) == "string" and realm ~= "" then record.realm = realm end
     local level = UnitLevel and UnitLevel("player")
     if validNumber(level) and level > 0 then record.level = math.floor(level) end
+    if previousModes and previousModes.warModeDesired ~= nil then record.warModeDesired = previousModes.warModeDesired end
     local class
     if UnitClass then class = select(2, UnitClass("player")) end
     if readable(class) and type(class) == "string" and class ~= "" then record.class = class end
@@ -264,6 +287,9 @@ local function recordIslandCompletion(map)
     MountAtlasDB.completedIslandMap = map
     local count = character.islandExpeditionCompletions
     character.islandExpeditionCompletions = (validNumber(count) and math.floor(count) or 0) + 1
+    if atlas.recordBrokerAttempt and atlas.islandSalvageMounts then
+        atlas.recordBrokerAttempt(atlas.islandSalvageMounts)
+    end
     if atlas.invalidateCatalogAttemptOrder then atlas.invalidateCatalogAttemptOrder() end
     if atlas.settleIslandExpeditionAcquisitions then atlas.settleIslandExpeditionAcquisitions(map) end
     local settings = MountAtlasAccountDB.settings
@@ -342,11 +368,7 @@ local function confirmStatisticRise(observed, stat, value, candidate, victory, t
     return false
 end
 
-local function saveStatistic(record, id, count, samples)
-    if count == nil then return end
-    local previous = record.statistics[id]
-    local observed = statisticSamples[id] or {}
-    statisticSamples[id] = observed
+local function observeStatistic(id, previous, count, samples, observed)
     local increase, confirmed = 0, false
     local time = GetTime()
     local singleStatistic = #atlas.killStatistics[id] == 1
@@ -375,20 +397,41 @@ local function saveStatistic(record, id, count, samples)
             observed[statisticID] = math.max(baseline or 0, value)
         end
     end
+    return increase, confirmed
+end
+
+local function statisticTotal(previous, count)
+    -- The API can briefly return zero before loading the cumulative value.
+    return validNumber(previous) and math.max(math.floor(previous), count) or count
+end
+
+local function notifyStatistic(id, grew, confirmed, changed)
+    if confirmed and atlas.recordBrokerAttempt then atlas.recordBrokerAttempt(id) end
+    if grew and atlas.notifyKillStatistic then atlas.notifyKillStatistic(id) end
+    if changed and atlas.invalidateCatalogAttemptOrder then atlas.invalidateCatalogAttemptOrder() end
+end
+
+local function saveStatistic(record, id, count, samples)
+    if count == nil then return end
+    local previous = record.statistics[id]
+    local observed = statisticSamples[id] or {}
+    statisticSamples[id] = observed
+    local increase, confirmed = observeStatistic(id, previous, count, samples, observed)
     local grew = increase > 0
     if grew and atlas.recordImportedStatistic then
         atlas.recordImportedStatistic(id, UnitGUID("player"), increase)
     end
-    -- Lifetime kill statistics are cumulative. During login the API can briefly
-    -- return "--"/zero before loading its real value; retain the known baseline.
-    record.statistics[id] = validNumber(previous) and math.max(math.floor(previous), count) or count
-    if confirmed and atlas.recordBrokerAttempt then atlas.recordBrokerAttempt(id) end
-    if grew and atlas.notifyKillStatistic then
-        atlas.notifyKillStatistic(id)
-    end
+    record.statistics[id] = statisticTotal(previous, count)
     local changed = grew or record.statistics[id] ~= previous
-    if changed and atlas.invalidateCatalogAttemptOrder then atlas.invalidateCatalogAttemptOrder() end
+    notifyStatistic(id, grew, confirmed, changed)
     return changed
+end
+
+local function seedStatisticSamples(samples, ids, statistics)
+    for _, statisticID in ipairs(ids) do
+        local value = statistics[statisticID]
+        if validNumber(value) then samples[statisticID] = math.max(samples[statisticID] or 0, math.floor(value)) end
+    end
 end
 
 function atlas.seedImportedStatistics(guid, statistics)
@@ -397,10 +440,60 @@ function atlas.seedImportedStatistics(guid, statistics)
     for id, ids in pairs(atlas.killStatistics) do
         local samples = statisticSamples[id] or {}
         statisticSamples[id] = samples
-        for _, statisticID in ipairs(ids) do
-            local value = statistics[statisticID]
-            if validNumber(value) then samples[statisticID] = math.max(samples[statisticID] or 0, math.floor(value)) end
+        seedStatisticSamples(samples, ids, statistics)
+    end
+end
+
+function atlas.planRarityStatistic(id, snapshot)
+    local guid = activeCharacterGUID()
+    if not guid or atlas.tracksBossLoot(id) then return end
+    local characters = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.characters
+    local record = type(characters) == "table" and characters[guid]
+    local previous = type(record) == "table" and type(record.statistics) == "table" and record.statistics[id]
+    previous = validNumber(previous) and math.floor(previous) or nil
+    local source = snapshot[guid]
+    local supplied = source and source.values[id]
+    local baseline = supplied and statisticTotal(previous, supplied) or previous
+    local ids = atlas.killStatistics[id]
+    local observed = {}
+    for key, value in pairs(statisticSamples[id] or {}) do observed[key] = value end
+    if observed.pending then
+        local pending = {}
+        for key, value in pairs(observed.pending) do pending[key] = value end
+        observed.pending = pending
+    end
+    local count, samples = readStatistics(ids, observed)
+    if count == nil then return end
+    -- Read native growth against its own baseline. Rarity may already have
+    -- sampled the same victory in accountWideStatistics.
+    local increase, confirmed = observeStatistic(id, previous, count, samples, observed)
+    if source then
+        seedStatisticSamples(observed, ids, source.statistics)
+        count = 0
+        for _, statisticID in ipairs(ids) do count = count + (observed[statisticID] or 0) end
+    end
+    return { guid = guid, previous = previous, baseline = baseline, total = statisticTotal(baseline, count),
+        increase = increase, confirmed = confirmed }, observed
+end
+
+function atlas.applyRarityStatistics(characters, observations, samples)
+    for id, observation in pairs(observations) do
+        local guid = observation.guid
+        local record = characters[guid]
+        if type(record) ~= "table" then
+            record = {}
+            characters[guid] = record
         end
+        if type(record.statistics) ~= "table" then record.statistics = {} end
+        statisticSamples[id] = samples[id]
+        record.statistics[id] = observation.total
+    end
+end
+
+function atlas.notifyRarityStatistics(observations)
+    for id, observation in pairs(observations) do
+        local grew = observation.increase > 0
+        notifyStatistic(id, grew, observation.confirmed, grew or observation.total ~= observation.baseline)
     end
 end
 
@@ -412,7 +505,8 @@ local function syncStatistics(creditAttempts)
     local pendingGameplay = observeStatisticGrowth
         and (inCombat() or (brokerStatisticCreditUntil and GetTime() <= brokerStatisticCreditUntil))
     for id, statistics in pairs(atlas.killStatistics) do
-        local count, samples = readStatistics(statistics, statisticSamples[id])
+        local count, samples
+        if not atlas.tracksBossLoot(id) then count, samples = readStatistics(statistics, statisticSamples[id]) end
         -- An unavailable API must not erase the last valid character snapshot.
         if saveStatistic(record, id, count, samples) then changed = true end
         -- A card can read the same statistic before the delayed gameplay scan.
@@ -473,7 +567,7 @@ function atlas.accountCharacters(includeHidden)
     for guid, record in pairs(type(characters) == "table" and characters or {}) do
         if type(record) == "table" and (includeHidden or record.hiddenFromWarband ~= true) then
             result[#result + 1] = { guid = guid, name = record.name or "—", realm = record.realm or "—",
-                level = record.level, class = record.class }
+                level = record.level, class = record.class, warModeDesired = record.warModeDesired }
         end
     end
     table.sort(result, function(a, b)
@@ -649,13 +743,18 @@ local function savedCount(field, key, additionalField)
 end
 
 function atlas.savedStatisticAttempts(id)
-    return savedCount("statistics", id, "bonusRolls")
+    local historical = savedCount("statistics", id, "bonusRolls")
+    if atlas.tracksBossLoot(id) then
+        return (historical or 0) + (savedCount("stageAttempts", "bossloot:" .. id) or 0)
+    end
+    return historical
 end
 
-function atlas.rawKills(mount)
-    local record = characterCounts()
+function atlas.rawKills(mount, savedOnly)
+    local record
+    if not savedOnly then record = characterCounts() end
     if atlas.usesKillAPI(mount) then
-        if record then
+        if record and not atlas.tracksBossLoot(mount.id) then
             local count, samples = readStatistics(atlas.killStatistics[mount.id], statisticSamples[mount.id])
             saveStatistic(record, mount.id, count, samples)
         end
@@ -665,12 +764,34 @@ function atlas.rawKills(mount)
     -- At login the player's GUID can be unavailable until entering the world.
     local guid = UnitGUID and UnitGUID("player")
     local suppressed = readable(guid) and suppressedCharacters[guid]
+    if savedOnly and activeCharacterGUID() then
+        local characters = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.characters
+        local current = type(characters) == "table" and characters[guid]
+        if type(current) == "table" and current.migrated then return total end
+        local generation = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.statisticsGeneration
+        local localGeneration = type(MountAtlasDB) == "table" and MountAtlasDB.statisticsGeneration
+        generation = validNumber(generation) and math.floor(generation) or 0
+        localGeneration = validNumber(localGeneration) and math.floor(localGeneration) or 0
+        local countKey = mount.countKey or tostring(mount.id)
+        local legacyCounts = type(MountAtlasDB) == "table" and MountAtlasDB.kills
+        local legacyCount = type(legacyCounts) == "table" and legacyCounts[countKey]
+        if generation == localGeneration and validNumber(legacyCount) then
+            local kills = type(current) == "table" and current.kills
+            local previous = type(kills) == "table" and kills[countKey]
+            return total + math.floor(legacyCount) - (validNumber(previous) and math.floor(previous) or 0)
+        end
+        return total
+    end
     return total + (not record and not suppressed and localKills(mount) or 0)
 end
 
 function atlas.kills(mount, savedStatisticsOnly)
     local definitions = atlas.attemptStages and atlas.attemptStages[mount.id]
     local reward = definitions and definitions.reward
+    if reward and reward.method == "BOSS_CHEST" then
+        local count = atlas.rawStageAttempts(reward.key)
+        return atlas.withImportedAttempts and atlas.withImportedAttempts(mount, count) or count
+    end
     if reward and reward.unverifiedEligibility then
         if reward.rarityEncounterEstimate and atlas.withImportedAttempts then return atlas.withImportedAttempts(mount) end
         return
@@ -1103,6 +1224,66 @@ local function finishBonusRoll(rewardType, _, _, _, _, _, _, secondary)
     atlas.queueAttemptRefresh(true)
 end
 
+local function indexCompletion(event, id, mountID, spell, faction)
+    local index = completionMounts[event]
+    local sources = index[id] or {}
+    sources[mountID] = { spell = spell, faction = faction }
+    index[id] = sources
+end
+
+local function indexCompletions()
+    for mountID, source in pairs(atlas.achievementSources or {}) do
+        for _, achievement in ipairs(source.candidates) do
+            indexCompletion("ACHIEVEMENT_EARNED", achievement.id, mountID, source.spell, achievement.faction)
+        end
+    end
+    for mountID, reward in pairs(atlas.questMountRewards or {}) do
+        for _, quest in ipairs(reward.quests) do
+            -- A turn-in does not identify a chosen reward or an optional action during the quest.
+            if quest.mode ~= "choice" and quest.mode ~= "during" then
+                indexCompletion("QUEST_TURNED_IN", quest.id, mountID, reward.spell, quest.faction)
+            end
+        end
+    end
+    for mountID, chain in pairs(atlas.questAcquisitionChains or {}) do
+        if not (atlas.questMountRewards or {})[mountID] and chain.guaranteedReward then
+            indexCompletion("QUEST_TURNED_IN", chain.finalQuest, mountID, chain.spell)
+        end
+    end
+end
+
+local function recordCompletion(event, id)
+    if not enteredWorld or not atlas.recordBrokerAttempt or not validNumber(id) then return end
+    local sources = completionMounts[event][id]
+    if not sources then return end
+    local key, time = event .. ":" .. id, GetTime()
+    if recent[key] and time - recent[key] < 5 then return end
+    local faction = UnitFactionGroup and UnitFactionGroup("player")
+    if not readable(faction) then faction = nil end
+    local journal, credited = C_MountJournal, {}
+    for mountID, source in pairs(sources) do
+        local mount = atlas.mountByID and atlas.mountByID(mountID)
+        local spell, restricted, factionIndex
+        if journal and journal.GetMountInfoByID then
+            local _, nativeSpell, _, _, _, _, _, nativeRestricted, nativeFaction = journal.GetMountInfoByID(mountID)
+            spell, restricted, factionIndex = nativeSpell, nativeRestricted, nativeFaction
+        end
+        if not validNumber(spell) then spell = mount and mount.spell end
+        local mountFaction
+        if readable(restricted) and restricted == true and validNumber(factionIndex) then
+            mountFaction = factionIndex == 0 and "Horde" or factionIndex == 1 and "Alliance" or nil
+        end
+        if (not mount or not mount.unavailable) and (not validNumber(spell) or spell == source.spell)
+            and (not source.faction or source.faction == faction) and (not mountFaction or mountFaction == faction) then
+            credited[mountID] = true
+        end
+    end
+    if next(credited) then
+        recent[key] = time
+        atlas.recordBrokerAttempt(credited, event)
+    end
+end
+
 local function onEvent(event, ...)
     if event == "ENCOUNTER_END" then
         local encounter, _, difficulty, _, success, units = ...
@@ -1160,6 +1341,7 @@ local function onEvent(event, ...)
     elseif event == "PLAYER_REGEN_ENABLED" then
         queueStatisticRetries()
     elseif event == "PLAYER_ENTERING_WORLD" then
+        enteredWorld = true
         worldCreatureEvidence, nextWorldCreaturePrune = {}, 0
         if inOpenWorld() then observeCreature("target") end
         if atlas.bonusRollSources then restoreBonusRollPrompts(...) end
@@ -1187,7 +1369,11 @@ local function onEvent(event, ...)
         refresh()
     elseif event == "CRITERIA_UPDATE" then
         queueStatisticScan(.25, inCombat())
+    elseif event == "ACHIEVEMENT_EARNED" then
+        local id, alreadyEarned = ...
+        if readable(alreadyEarned) and alreadyEarned ~= true then recordCompletion(event, id) end
     elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_TURNED_IN" then
+        if event == "QUEST_TURNED_IN" then recordCompletion(event, (...)) end
         if not questRefreshPending then
             questRefreshPending = true
             C_Timer.After(.1, function()
@@ -1209,7 +1395,97 @@ local function indexTarget(index, key, difficulty, mount)
     targets[#targets + 1] = mount
 end
 
+local function indexRewardSource(index, sourceID, id, map, modes, raidChest)
+    local rows = index[sourceID] or {}
+    index[sourceID] = rows
+    rows[#rows + 1] = { id = id, map = map, modes = modes, raidChest = raidChest }
+end
+
+local function indexRewardLoot()
+    rewardObjects, rewardCorpses, raidChestNames = {}, {}, {}
+    for id, info in pairs(atlas.dropSourceInfo or {}) do
+        local chest = info.lootContainer
+        local challenge = atlas.challengeLootContainers and atlas.challengeLootContainers[id]
+        local reward = atlas.attemptStages and atlas.attemptStages[id] and atlas.attemptStages[id].reward
+        if reward and not reward.unverifiedEligibility and (chest or challenge) then
+            if chest then
+                local modes = chest.difficulties or info.difficulties
+                local raid = info.placeKind == "Рейд"
+                for _, object in ipairs(chest.objectIDs) do
+                    indexRewardSource(rewardObjects, object, id, chest.instanceMap, modes, raid)
+                end
+                if raid and reward.method ~= "BOSS_CHEST" then
+                    for _, name in ipairs({ chest.name, chest.englishName }) do
+                        indexRewardSource(raidChestNames, name, id, chest.instanceMap, modes, true)
+                    end
+                end
+                if chest.difficulties then
+                    local corpseModes = {}
+                    for mode, enabled in pairs(info.difficulties) do
+                        if enabled and not chest.difficulties[mode] then corpseModes[mode] = true end
+                    end
+                    indexRewardSource(rewardCorpses, info.npc, id, chest.instanceMap, corpseModes)
+                end
+            end
+            local challengeIDs = chest and chest.challengeObjectIDs or challenge and challenge.objectIDs
+            if challengeIDs then
+                local map = chest and chest.instanceMap or challenge.instanceMap
+                for _, object in ipairs(challengeIDs) do indexRewardSource(rewardObjects, object, id, map, { [8] = true }) end
+            end
+            if challenge and not chest and atlas.killStatistics[id] then
+                for _, npc in ipairs(challenge.npcs or reward.npcs or { info.npc }) do
+                    indexRewardSource(rewardCorpses, npc, id, challenge.instanceMap, info.difficulties)
+                end
+            end
+        end
+    end
+end
+
+function atlas.recordBossRewardLoot(character, objects, creatures, time, openingName)
+    local credited, mode, map, raidKey
+    local function credit(rows, guid)
+        if not credited then
+            local _, _, difficulty, _, _, _, _, instance = GetInstanceInfo()
+            if not validNumber(difficulty) or not validNumber(instance) then return end
+            credited, mode, map = {}, difficulty, instance
+        end
+        for _, route in ipairs(rows) do
+            local id = route.id
+            if map == route.map and route.modes and route.modes[mode] then
+                -- An exact successful opening cast and a later loot GUID refer to
+                -- the same weekly raid reward. Keystone chests require a spawn GUID.
+                if route.raidChest and not raidKey then
+                    raidKey = atlas.raidLootLockKey and atlas.raidLootLockKey(map, mode) or ("difficulty:" .. mode)
+                end
+                local key = "bossloot:" .. id .. ":" .. (route.raidChest and raidKey or (mode .. ":" .. guid))
+                if not active(character.stageLootGUIDs[key], time) then
+                    if atlas.killStatistics[id] then
+                        local counter = "bossloot:" .. id
+                        character.stageAttempts[counter] = (character.stageAttempts[counter] or 0) + 1
+                        if atlas.recordImportedStatistic then atlas.recordImportedStatistic(id, UnitGUID("player"), 1) end
+                        if atlas.notifyKillStatistic then atlas.notifyKillStatistic(id, true) end
+                        credited[id] = true
+                    elseif atlas.recordBossLootStage then
+                        credited[id] = atlas.recordBossLootStage(id, character, credited) or credited[id]
+                    end
+                    if credited[id] then
+                        character.stageLootGUIDs[key] = resetAt("weekly") or time + 604800
+                    end
+                end
+            end
+        end
+    end
+    for guid, object in pairs(objects) do if rewardObjects[object] then credit(rewardObjects[object], guid) end end
+    for guid, npc in pairs(creatures) do if rewardCorpses[npc] then credit(rewardCorpses[npc], guid) end end
+    if openingName and raidChestNames[openingName] then credit(raidChestNames[openingName]) end
+    if credited and next(credited) then
+        if atlas.recordBrokerAttempt then atlas.recordBrokerAttempt(credited) end
+        atlas.queueAttemptRefresh(true)
+    end
+end
+
 function atlas.initializeTracking()
+    indexRewardLoot()
     if type(MountAtlasDB) ~= "table" then MountAtlasDB = {} end
     for _, key in ipairs({ "kills", "visits", "lastLoot", "lastAttempts", "plan", "minimap" }) do
         if type(MountAtlasDB[key]) ~= "table" then MountAtlasDB[key] = {} end
@@ -1269,9 +1545,10 @@ function atlas.initializeTracking()
         end
     end
     if atlas.planTargets then atlas.planTargets() end
+    indexCompletions()
     for _, name in ipairs({ "ENCOUNTER_END", "BOSS_KILL", "LOOT_READY", "LOOT_OPENED", "PLAYER_ENTERING_WORLD",
         "PLAYER_LOGOUT", "UPDATE_INSTANCE_INFO", "CRITERIA_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-        "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "ISLAND_COMPLETED" }) do
+        "ACHIEVEMENT_EARNED", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "ISLAND_COMPLETED" }) do
         atlas:RegisterEvent(name, onEvent)
     end
     for _, name in ipairs({ "PARTY_KILL", "UNIT_DIED", "UNIT_TARGET", "UNIT_THREAT_SITUATION_UPDATE",

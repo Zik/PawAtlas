@@ -1378,6 +1378,72 @@ function atlas.sourcePointFaction(point)
     return faction or (atlas.npcSourceFactions and atlas.npcSourceFactions[point.npc])
 end
 
+local function samePointValue(a, b)
+    if type(a) ~= "table" or type(b) ~= "table" then return a == b end
+    for key, value in pairs(a) do if not samePointValue(value, b[key]) then return false end end
+    for key in pairs(b) do if a[key] == nil then return false end end
+    return true
+end
+local function contextValue(key, value, zoneMatch, faction)
+    if key == "x" or key == "y" or key == "npc" or key == "map"
+        or key == "boss" or key == "place" or key == "englishBoss" or key == "englishPlace" then return end
+    -- A citation identifies the data provider, not a separate game source.
+    if key == "source" and type(value) == "string" and value:match("^https?://") then return end
+    -- A sighting locates the same NPC, and a faction label can repeat its fixed eligibility.
+    if zoneMatch and key == "kind" and value == "sighting" then return end
+    if faction and (key == "faction" or key == "condition" or key == "englishCondition")
+        and sourceFactions[value] == faction then return end
+    return value
+end
+local function samePointSource(a, b, zoneMatch, inheritCondition)
+    if a.map ~= b.map or a.npc ~= b.npc then return false end
+    if not a.npc and atlas.searchKey(a.boss or "") ~= atlas.searchKey(b.boss or "") then return false end
+    zoneMatch = zoneMatch and a.npc ~= nil
+    local faction = zoneMatch and atlas.npcSourceFactions and atlas.npcSourceFactions[a.npc]
+    for key, value in pairs(a) do
+        if not samePointValue(contextValue(key, value, zoneMatch, faction), contextValue(key, b[key], zoneMatch, faction)) then
+            return false
+        end
+    end
+    for key, value in pairs(b) do
+        local inherited = inheritCondition and (key == "condition" or key == "englishCondition")
+        if not inherited and a[key] == nil and contextValue(key, value, zoneMatch, faction) ~= nil then return false end
+    end
+    return true
+end
+-- Keep an actual reported position. Neighbouring observations of the same NPC
+-- can cover one small area; authored spawn sites retain their original precision.
+local function nearbyWaypoint(a, b)
+    local sightings = a.npc and a.npc == b.npc and a.kind == "sighting" and b.kind == "sighting"
+    local tolerance = (sightings and .01 or .001) + 1e-12
+    return math.abs(a.x - b.x) <= tolerance and math.abs(a.y - b.y) <= tolerance
+end
+
+function atlas.compactSourceWaypoints(points)
+    if #points < 2 then return points end
+    local kept, byLocation = {}, {}
+    for _, point in ipairs(points) do
+        local duplicate = false
+        if atlas.hasSourceCoordinates(point) then
+            local target = point.npc or point.quest or point.item
+            -- Unidentified objects sharing a map may be distinct spawn points.
+            local key = target and (point.map .. ":" .. tostring(target))
+                or ("%d:%.17g:%.17g"):format(point.map, point.x, point.y)
+            local nearby = byLocation[key]
+            if not nearby then nearby = {}; byLocation[key] = nearby end
+            for _, known in ipairs(nearby) do
+                if nearbyWaypoint(point, known) and samePointSource(point, known) then
+                    duplicate = true
+                    break
+                end
+            end
+            if not duplicate then nearby[#nearby + 1] = point end
+        end
+        if not duplicate then kept[#kept + 1] = point end
+    end
+    return kept
+end
+
 function atlas.mountLocations(mount, guid, navigationOnly)
     if mount.unavailable or mount.availability then return {} end
     local points, byX, locatedByMap, missing = {}, {}, {}, {}
@@ -1406,56 +1472,6 @@ function atlas.mountLocations(mount, guid, navigationOnly)
         end
         return point
     end
-    local function equal(a, b)
-        if type(a) ~= "table" or type(b) ~= "table" then return a == b end
-        for key, value in pairs(a) do if not equal(value, b[key]) then return false end end
-        for key in pairs(b) do if a[key] == nil then return false end end
-        return true
-    end
-    local function contextValue(key, value, zoneMatch, faction)
-        if key == "x" or key == "y" or key == "npc" or key == "map"
-            or key == "boss" or key == "place" or key == "englishBoss" or key == "englishPlace" then return end
-        -- A citation identifies the data provider, not a separate game source.
-        if key == "source" and type(value) == "string" and value:match("^https?://") then return end
-        -- A sighting locates the same NPC, and a faction label can repeat its fixed eligibility.
-        if zoneMatch and key == "kind" and value == "sighting" then return end
-        if faction and (key == "faction" or key == "condition" or key == "englishCondition")
-            and sourceFactions[value] == faction then return end
-        return value
-    end
-    local function sameSource(a, b, zoneMatch)
-        if a.map ~= b.map or a.npc ~= b.npc then return false end
-        if not a.npc and identity(a) ~= identity(b) then return false end
-        zoneMatch = zoneMatch and a.npc ~= nil
-        local faction = zoneMatch and atlas.npcSourceFactions and atlas.npcSourceFactions[a.npc]
-        for key, value in pairs(a) do
-            if not equal(contextValue(key, value, zoneMatch, faction), contextValue(key, b[key], zoneMatch, faction)) then
-                return false
-            end
-        end
-        for key, value in pairs(b) do
-            if a[key] == nil and contextValue(key, value, zoneMatch, faction) ~= nil then return false end
-        end
-        return true
-    end
-    local function roundedCoordinate(a, b)
-        if a == b then return true end
-        if type(a) ~= "number" or type(b) ~= "number" then return false end
-        -- Use the same percent scale and precision as the coordinate button.
-        -- Reconcile with a provider at that precision, not two precise points.
-        local function atDisplayPrecision(value)
-            return math.abs(value * 1000 - math.floor(value * 1000 + .5)) < 1e-7
-        end
-        return (atDisplayPrecision(a) or atDisplayPrecision(b))
-            and string.format("%.1f", a * 100) == string.format("%.1f", b * 100)
-    end
-    local function sameWaypoint(original, extraPoint)
-        if roundedCoordinate(extraPoint.x, original.x) and roundedCoordinate(extraPoint.y, original.y) then return true end
-        local byMap = atlas.sourceWaypointAliases and atlas.sourceWaypointAliases[extraPoint.map]
-        local alias = byMap and byMap[extraPoint.npc]
-        return alias and original.x == alias.x and original.y == alias.y
-            and extraPoint.x == alias.alternateX and extraPoint.y == alias.alternateY
-    end
     local function add(point, reconcile)
         point = resolve(point)
         if not point then return end
@@ -1471,30 +1487,18 @@ function atlas.mountLocations(mount, guid, navigationOnly)
             exact = byY[y]
             if not exact then exact = {}; byY[y] = exact end
             for _, known in ipairs(exact) do
-                if sameSource(point, known) then return end
+                if samePointSource(point, known) then return end
             end
         end
-        -- Rarity and navigation providers can encode the same verified NPC at
-        -- different precision. Only compare against the original feed here.
-        local rounded, ambiguous
-        if reconcile and point.npc and point.x and point.y then
-            for index = 1, reconcile do
-                local known = points[index]
-                if sameSource(point, known) and sameWaypoint(known, point) then
-                    if rounded then ambiguous = true; break end
-                    rounded = known
-                end
+        if point.npc and atlas.hasSourceCoordinates(point) then
+            local aliases = reconcile and atlas.sourceWaypointAliases and atlas.sourceWaypointAliases[point.map]
+            local alias = aliases and aliases[point.npc]
+            for _, known in ipairs(locatedByMap[point.map] or {}) do
+                local reviewed = alias and known.x == alias.x and known.y == alias.y
+                    and point.x == alias.alternateX and point.y == alias.alternateY
+                if (nearbyWaypoint(point, known) or reviewed)
+                    and samePointSource(point, known, false, reviewed and alias.inheritCondition) then return end
             end
-        end
-        if rounded and not ambiguous then
-            for _, candidate in ipairs(extra) do
-                candidate = resolve(candidate)
-                if sameSource(point, candidate) and (point.x ~= candidate.x or point.y ~= candidate.y)
-                    and sameWaypoint(rounded, candidate) then
-                    ambiguous = true; break
-                end
-            end
-            if not ambiguous then return end
         end
         points[#points + 1] = point
         if exact then exact[#exact + 1] = point end
@@ -1505,8 +1509,7 @@ function atlas.mountLocations(mount, guid, navigationOnly)
         end
     end
     for _, point in ipairs(mount.locations or {}) do add(point) end
-    local originalCount = #points
-    for _, point in ipairs(extra) do add(point, originalCount) end
+    for _, point in ipairs(extra) do add(point, true) end
 
     -- Compare both feeds after validating the waypoints for the active character and view.
     local kept, entrances = 0, 0
@@ -1514,7 +1517,7 @@ function atlas.mountLocations(mount, guid, navigationOnly)
         local replaced = false
         if not atlas.hasSourceCoordinates(point) then
             for _, known in ipairs(locatedByMap[point.map] or {}) do
-                if sameSource(point, known, true) then replaced = true; break end
+                if samePointSource(point, known, true) then replaced = true; break end
             end
         end
         if not replaced then
@@ -1758,10 +1761,11 @@ local function sourceNpc(subject)
     if positiveIntegerID(npc) then return npc end
 end
 
-local function reviewedBossNpc(mount, view)
-    if not mount or mount.unavailable or view.sourceKind ~= "Босс" or not primaryAcquisitionSource(mount, nil, view) then return end
+local function reviewedSourceNpc(mount, view, forPortrait)
+    if not mount or mount.unavailable or not primaryAcquisitionSource(mount, nil, view) then return end
     local route = mount.sourceOverride or (atlas.dropSourceInfo and atlas.dropSourceInfo[mount.id])
     if not route then return end
+    if view.sourceKind ~= "Босс" and not (forPortrait and view.sourceKind == "Добыча" and route.sourceKind == view.sourceKind) then return end
     local faction = route.npcByFaction and atlas.characterFaction and atlas.characterFaction()
     local variant = faction and route.npcByFaction[faction]
     local npc = sourceNpc(route) or variant and (not view.sourceMap or view.sourceMap == variant.map) and sourceNpc(variant)
@@ -1771,7 +1775,7 @@ end
 function atlas.sourceCreatureID(mount, view, point)
     if point then return sourceNpc(point) end
     if not view then return end
-    local npc = sourceNpc(view) or reviewedBossNpc(mount, view) or (view.sourceRequirements and sourceNpc(view.sourceRequirements))
+    local npc = sourceNpc(view) or reviewedSourceNpc(mount, view) or (view.sourceRequirements and sourceNpc(view.sourceRequirements))
     if npc then return npc end
     if not mount or not (atlas.worldBossLocks and atlas.worldBossLocks[mount.id])
         or not primaryAcquisitionSource(mount, nil, view) or view.sourcePlaceKind ~= "Открытый мир" then return end
@@ -1841,7 +1845,7 @@ function atlas.sourcePortrait(mount, view, point)
     if not view then return end
     local subject = point or view
     local npc = sourceNpc(subject)
-    if not npc and not point then npc = reviewedBossNpc(mount, view) end
+    if not npc and not point then npc = reviewedSourceNpc(mount, view, true) end
     -- The Darkshore creature joins the player as this mount.
     -- https://www.wowhead.com/npc=148790/frightened-kodo
     local kodo = mount and mount.id == 1201 and mount.spell == 288499 and primaryAcquisitionSource(mount, nil, view)
@@ -2038,17 +2042,31 @@ function atlas.instanceEntrancePoints(view)
         if not fallback and kind ~= "Рейд" and kind ~= "Подземелье" then return end
         fallback = fallback or {}
     else return end
+    local phaseMaps = kind ~= "Вылазка" and atlas.instanceEntrancePhaseMaps and atlas.instanceEntrancePhaseMaps[instance]
+    local otherPhases = {}
+    if phaseMaps then
+        for _, map in ipairs(phaseMaps) do otherPhases[map] = true end
+        local current = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+        local visited = {}
+        while validUiMapID(current) and not otherPhases[current] and not visited[current] do
+            visited[current] = true
+            local info = nativeMapInfo(current)
+            current = info and info.parentMapID
+        end
+        local preferred = validUiMapID(current) and otherPhases[current] and current or phaseMaps[1]
+        otherPhases[preferred] = nil
+    end
     local maps, seenMaps, fallbackCounts, specificMaps, eligible = {}, {}, {}, {}, {}
     local faction, factionRestricted = UnitFactionGroup and UnitFactionGroup("player"), false
     local function addMap(map)
-        if not seenMaps[map] then
+        if not otherPhases[map] and not seenMaps[map] then
             seenMaps[map] = true
             maps[#maps + 1] = map
         end
     end
     for _, point in ipairs(fallback) do
         factionRestricted = factionRestricted or point.faction ~= nil
-        if atlas.hasSourceCoordinates(point) and (not point.faction or point.faction == faction) then
+        if not otherPhases[point.map] and atlas.hasSourceCoordinates(point) and (not point.faction or point.faction == faction) then
             addMap(point.map)
             eligible[#eligible + 1] = point
             fallbackCounts[point.map] = (fallbackCounts[point.map] or 0) + 1

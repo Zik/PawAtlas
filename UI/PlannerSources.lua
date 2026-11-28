@@ -3,19 +3,26 @@ local ui, L = atlas.ui, atlas.L
 local labels = { attempt = "Попытка использована", boss = "Босс убит", available = "Можно идти" }
 local pointFactions = { ["Альянс"] = "Alliance", ["Орда"] = "Horde" }
 
-function ui.planStatusLabel(state)
-    return labels[state] or "Нужно обновить"
+function ui.completedPlanStatusColor(text)
+    if text == L(labels.attempt) or text == L(labels.boss) then return ui.completedStatus end
+end
+
+function ui.planStatusLabel(state, mount)
+    if state == "attempt" or state == "boss" then return labels[state] end
+    local frequency = atlas.lootFrequency(mount)
+    if frequency == "daily" or frequency == "weekly" or mount.kind == "Босс"
+        or mount.kind == "Рейд" or atlas.isBossLockoutSource(mount) then return labels.available end
+    return "В процессе"
 end
 
 local function complete(state) return state == "attempt" or state == "boss" end
 local located = atlas.hasSourceCoordinates
 
 local function indexProgress(mount, guid)
-    local progress, unknown = atlas.planOpportunityProgress(mount, guid)
+    local progress = atlas.planOpportunityProgress(mount, guid)
     local byKey = {}
     for _, entry in ipairs(progress and progress.entries or {}) do byKey[entry.key] = entry.state end
-    if not progress and not unknown and atlas.lootFrequency(mount) == "repeatable" then byKey.fallback = "available" end
-    return byKey, progress, unknown
+    return byKey, progress
 end
 
 -- A row is a named source, not a coordinate or an extra loot opportunity.
@@ -61,32 +68,37 @@ local function sources(mount, groups, points)
 end
 
 function atlas.makePlannerSources(parent)
-    local overlay, panel = ui.journalDialog(parent, "MountAtlasPlannerSources", 872, 450, true)
+    local overlay, panel = ui.journalDialog(parent, "MountAtlasPlannerSources", 872, 426, true)
     local title = ui.text(panel, 20, 12, 778, 28, 21, "", ui.gold)
     title.atlasGameText = true
     title:SetMaxLines(1)
-    local summary = ui.text(panel, 20, 43, 820, 30, 12, "", ui.muted)
-    ui.action(panel, 826, 12, 30, 30, nil, "Close", function() overlay:Hide() end)
-    ui.fill(panel, 20, 74, 832, 1, ui.rule):SetGradient("HORIZONTAL",
+    local sharedHint = ui.text(panel, 20, 42, 820, 20, 12, "Общая попытка для этих противников — отдельно для каждого персонажа", ui.muted)
+    ui.crossButton(panel, 826, 12, 30, 30, function() overlay:Hide() end, "Закрыть")
+    local body = CreateFrame("Frame", nil, panel)
+    body:SetPoint("BOTTOMLEFT")
+    body:SetPoint("BOTTOMRIGHT")
+    body:SetHeight(376)
+    ui.fill(body, 20, 0, 832, 1, ui.rule):SetGradient("HORIZONTAL",
         CreateColor(.53, .43, .26, .85), CreateColor(.24, .31, .32, .40))
-    ui.text(panel, 25, 82, 530, 20, 12, "Рарки", ui.muted)
-    local rosterTitle = ui.text(panel, 594, 82, 254, 20, 12, "", ui.gold)
+    ui.text(body, 25, 8, 530, 20, 12, "Рарки", ui.muted)
+    local rosterTitle = ui.text(body, 594, 8, 254, 20, 12, "", ui.gold)
     rosterTitle.atlasGameText = true
     rosterTitle:SetMaxLines(1)
-    local list = ui.scrollingList(panel, 18, 106, 550, 41, 7)
-    local roster = ui.scrollingList(panel, 590, 106, 262, 41, 7)
-    local divider = ui.fill(panel, 579, 88, 1, 301, ui.rule)
-    local footer = ui.text(panel, 20, 410, 832, 23, 12, "", ui.muted)
+    local rowStep = 41
+    local list = ui.scrollingList(body, 18, 32, 550, rowStep, 7)
+    local roster = ui.scrollingList(body, 590, 32, 262, rowStep, 7)
+    ui.fill(body, 579, 14, 1, 301, ui.rule)
+    local footer = ui.text(body, 142, 336, 510, 23, 12, "", ui.muted)
     footer:SetMaxLines(1)
     overlay.list, overlay.roster = list, roster
     local mount, selectedGUID, current, characters, currentStates, snapshots, focused
 
     local function stateFor(item, character)
         local states = snapshots[character.guid]
-        return states and ((item.key and states[item.key]) or states.fallback) or "unknown"
+        return states and item.key and states[item.key] or "unknown"
     end
     local function currentState(item)
-        return (item.key and currentStates[item.key]) or currentStates.fallback or "unknown"
+        return item.key and currentStates[item.key] or "unknown"
     end
     local function compatible(item, guid)
         return not item.point or atlas.sourceAvailableToCharacter(item.point.npc, guid) == true
@@ -94,38 +106,33 @@ function atlas.makePlannerSources(parent)
     local function navigable(point)
         local faction = UnitFactionGroup and UnitFactionGroup("player")
         local requiredFaction = pointFactions[point.condition]
-        return located(point) and atlas.sourceAvailableToCharacter(point.npc, current) == true
+        return point.navigation ~= false and located(point) and atlas.sourceAvailableToCharacter(point.npc, current) == true
             and (not requiredFaction or requiredFaction == faction)
-    end
-    local function waypointPoint(item)
-        for _, point in ipairs(item.points or {}) do if navigable(point) then return point end end
     end
     local function waypointPoints()
         local points = {}
         for _, item in ipairs(list.items) do
-            if item.points and not complete(currentState(item)) then
-                for _, point in ipairs(item.points) do
-                    if navigable(point) then
-                        points[#points + 1] = point
-                    end
+            if not complete(currentState(item)) then
+                for _, point in ipairs(item.waypoints) do
+                    points[#points + 1] = point
                 end
             end
         end
         return points
     end
-    local bulk = ui.action(panel, 663, 405, 189, 32, "Поставить метки", "Place", function()
+    local bulk = ui.action(body, 663, 331, 189, 32, "Поставить все метки", "Place", function()
         overlay:refresh()
-        if #list.items > 1 and atlas.hasTomTomWaypoints() then
+        if atlas.hasTomTomWaypoints() then
             footer:SetText(L("Метки поставлены: %d", atlas.addSourceWaypoints(waypointPoints())))
         end
     end)
-    local disabledHover = CreateFrame("Frame", nil, panel)
+    local disabledHover = CreateFrame("Frame", nil, body)
     disabledHover:SetAllPoints(bulk)
     disabledHover:SetFrameLevel(bulk:GetFrameLevel() + 1)
     disabledHover:EnableMouse(true)
     local function showWaypointTooltip(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        ui.tooltipTitle(atlas.hasTomTomWaypoints() and L("Поставить метки") or atlas.bulkWaypointUnavailableText())
+        ui.tooltipTitle(atlas.hasTomTomWaypoints() and L("Поставить все метки") or atlas.bulkWaypointUnavailableText())
         GameTooltip:Show()
     end
     local function hideWaypointTooltip(self)
@@ -136,20 +143,42 @@ function atlas.makePlannerSources(parent)
         region:HookScript("OnLeave", hideWaypointTooltip)
         region:HookScript("OnHide", hideWaypointTooltip)
     end
-    local function feedback(item)
-        local state = currentState(item)
-        if complete(state) then
-            return selectedGUID and "" or (UnitName("player") or "") .. " · " .. L(ui.planStatusLabel(state))
-        elseif not compatible(item, current) or atlas.sourceAvailableToCharacter(item.point and item.point.npc, current) == nil then
-            return L("Нет данных")
-        else
-            local point = waypointPoint(item)
-            return point and L("Поставить метку · %.1f, %.1f", point.x * 100, point.y * 100)
-                or L("Точная точка неизвестна.")
+    local page, pointList = 1, {}
+    local drawPoint
+    local pager = ui.pointPager(body, 18, 320, function(step)
+        if #pointList < 2 then return end
+        page = (page - 1 + step) % #pointList + 1
+        footer:SetText("")
+        drawPoint()
+    end)
+    local coords = ui.waypointButton(body, function(self, button)
+        local source, point = focused and focused.identity, self.point
+        if not point then return end
+        overlay:refresh()
+        if not focused or focused.identity ~= source or complete(currentState(focused)) or not self.point
+            or self.point.map ~= point.map or self.point.x ~= point.x or self.point.y ~= point.y then return end
+        local message = ui.waypointAction({ id = mount.id }, self.point, self.points, button)
+        if message then footer:SetText(message) end
+    end, ui.tooltipRareLocation)
+    coords:SetPoint("TOP", pager, "BOTTOM")
+    function drawPoint()
+        local point = pointList[page]
+        pager:setPage(page, #pointList)
+        pager:SetShown(point ~= nil)
+        coords.point, coords.points = point, pointList
+        coords:SetShown(point ~= nil)
+        if point then
+            coords:setCoordinates(("%.1f, %.1f"):format(point.x * 100, point.y * 100))
+            coords:SetEnabled(not complete(currentState(focused)))
+            if GameTooltip:IsOwned(coords) and coords:IsEnabled() then coords:refreshTooltip() end
         end
     end
     local function focus(item)
+        if not focused or focused.identity ~= item.identity then page = 1 end
         focused = item
+        pointList = item.waypoints
+        if page > #pointList then page = 1 end
+        drawPoint()
         rosterTitle:SetText(atlas.displayName(item.name or mount.boss))
         for _, row in ipairs(list.rows) do row.selected:SetShown(row.item == item) end
         roster.items = {}
@@ -157,9 +186,17 @@ function atlas.makePlannerSources(parent)
             if compatible(item, character.guid) then roster.items[#roster.items + 1] = character end
         end
         roster:redraw()
-        footer:SetText(feedback(item))
+        if #pointList == 0 then
+            footer:SetText(compatible(item, current) and L("Точная точка неизвестна.") or L("Нет данных"))
+        else
+            footer:SetText("")
+        end
     end
     for _, row in ipairs(roster.rows) do
+        row:SetHeight(rowStep)
+        row.stripe = row:CreateTexture(nil, "BACKGROUND")
+        row.stripe:SetAllPoints()
+        row.stripe:SetColorTexture(.55, .68, .76, .075)
         row.icon = ui.icon(row, 4, 8, 24, "Unknown")
         row.name = ui.text(row, 36, 1, 205, 20, 13, "")
         row.name.atlasGameText = true
@@ -167,21 +204,24 @@ function atlas.makePlannerSources(parent)
         row.name:SetWordWrap(false)
         row.state = ui.text(row, 36, 21, 196, 18, 12, "", ui.muted)
         row.state:SetMaxLines(1)
-        row.check = ui.icon(row, 237, 23, 14, "ObjectiveComplete")
+        row.check = ui.icon(row, 0, 0, 27, "ObjectiveComplete")
+        row.check:ClearAllPoints()
+        row.check:SetPoint("RIGHT", row, "RIGHT", -3, 0)
         row:ClearHighlightTexture()
     end
     local function showCharacterTooltip(row)
         local character = row.item
         if not character then return end
-        GameTooltip:SetOwner(row, "ANCHOR_TOP")
-        ui.tooltipTitle(character.name .. " · " .. character.realm)
+        if not GameTooltip:IsOwned(row) then GameTooltip:SetOwner(row, "ANCHOR_RIGHT") end
+        ui.characterTooltip(character)
+        ui.tooltipLine(" ")
         local shared = false
         for _, item in ipairs(list.items) do
             if compatible(item, character.guid) then
                 local state = stateFor(item, character)
-                local color = complete(state) and ui.mint or state == "available" and ui.paper or ui.muted
+                local color = complete(state) and ui.completedStatus or ui.paper
                 GameTooltip:AddDoubleLine(ui.safeText(atlas.displayName(item.name or mount.boss)),
-                    ui.safeText(L(ui.planStatusLabel(state))), ui.paper[1], ui.paper[2], ui.paper[3], unpack(color))
+                    ui.safeText(L(ui.planStatusLabel(state, mount))), ui.paper[1], ui.paper[2], ui.paper[3], unpack(color))
                 shared = shared or item.shared
             end
         end
@@ -198,17 +238,18 @@ function atlas.makePlannerSources(parent)
         row:SetScript("OnHide", hide)
     end
     function roster:onClick() end
-    function roster:render(row, character)
+    function roster:render(row, character, index)
         if row.characterGUID ~= character.guid and GameTooltip:IsOwned(row) then GameTooltip:Hide() end
         row.characterGUID = character.guid
         local state = stateFor(focused, character)
         local used = complete(state)
-        row.name:SetText(character.name .. " · " .. character.realm)
+        row.stripe:SetShown(index % 2 == 1)
+        row.name:SetText(ui.characterRealmLabel(character))
         row.name:SetTextColor(unpack(used and ui.muted or ui.characterClassColor(character)))
         ui.setCharacterClassIcon(row.icon, character)
         row.icon:SetDesaturated(used)
-        row.state:SetText(ui.planStatusLabel(state))
-        row.state:SetTextColor(unpack(used and ui.mint or state == "available" and ui.paper or ui.muted))
+        row.state:SetText(ui.planStatusLabel(state, mount))
+        row.state:SetTextColor(unpack(used and ui.completedStatus or ui.paper))
         row.check:SetShown(used)
         if GameTooltip:IsShown() and GameTooltip:IsOwned(row) then showCharacterTooltip(row) end
     end
@@ -225,11 +266,9 @@ function atlas.makePlannerSources(parent)
         row.placeLink = ui.locationLink(row.place)
         row.placeLink:EnableMouseWheel(true)
         row.placeLink:SetScript("OnMouseWheel", function(_, delta) list:scroll(-delta) end)
-        row.placeLink:HookScript("OnEnter", function() if row.item then focus(row.item) end end)
         row.status = ui.text(row, 382, 4, 144, 32, 12, "", ui.muted)
         row.status:SetJustifyH("RIGHT")
         row.status:SetMaxLines(2)
-        row:SetScript("OnEnter", function(self) if self.item then focus(self.item) end end)
     end
     function list:render(row, item)
         row.selected:SetShown(item == focused)
@@ -249,9 +288,9 @@ function atlas.makePlannerSources(parent)
         row.place:SetText(place)
         row.placeLink:setLocation(atlas.sourceMapID(place, item.point, mount), place)
         row.name:SetTextColor(unpack(used and ui.muted or ui.paper))
-        row.status:SetText(selectedGUID and L(ui.planStatusLabel(state))
+        row.status:SetText(selectedGUID and L(ui.planStatusLabel(state, mount))
             or L("Выполнено: %d / %d", done, total))
-        row.status:SetTextColor(unpack(used and ui.mint or ui.muted))
+        row.status:SetTextColor(unpack(selectedGUID and used and ui.completedStatus or used and ui.mint or ui.muted))
     end
     function overlay:refresh()
         if not mount then return end
@@ -259,20 +298,15 @@ function atlas.makePlannerSources(parent)
         current = UnitGUID("player")
         currentStates = indexProgress(mount, current)
         characters, snapshots = {}, {}
-        local count, total, unknown = 0, 0, false
         local groups, byKey, points = {}, {}, {}
-        local selectedLabel = L("Весь отряд")
         for _, character in ipairs(atlas.accountCharacters()) do
             if not selectedGUID or selectedGUID == character.guid then
                 characters[#characters + 1] = character
-                local states, saved, missing = indexProgress(mount, character.guid)
+                local states, saved = indexProgress(mount, character.guid)
                 snapshots[character.guid] = states
-                unknown = unknown or missing
-                if saved then count = count + saved.completedAttempts; total = total + saved.totalAttempts end
                 for _, entry in ipairs(saved and saved.entries or {}) do
                     if not byKey[entry.key] then groups[#groups + 1], byKey[entry.key] = entry, true end
                 end
-                if selectedGUID then selectedLabel = character.name .. " · " .. character.realm end
             end
         end
         for _, point in ipairs(atlas.mountLocations(mount, selectedGUID, true)) do
@@ -283,56 +317,44 @@ function atlas.makePlannerSources(parent)
                 end
             end
         end
-        local single = selectedGUID ~= nil
-        roster:SetShown(not single)
-        rosterTitle:SetShown(not single)
-        divider:SetShown(not single)
-        list:SetWidth(single and 836 or 550)
-        for _, row in ipairs(list.rows) do
-            row:SetWidth(single and 836 or 550)
-            row.name:SetWidth(single and 626 or 340)
-            row.place:SetWidth(single and 626 or 340)
-            row.status:ClearAllPoints()
-            ui.place(row.status, row, single and 668 or 382, 4, 144, 32)
-        end
         title:SetText(atlas.displayName(mount.name))
-        summary:SetText(selectedLabel .. "   /   " .. (unknown and L("Нужно обновить") or total > 0 and L("Выполнено: %d / %d", count, total)
-            or L(ui.planStatusLabel(currentStates.fallback))))
         local previous = focused and focused.identity
         list.items = sources(mount, groups, points)
         local sharedKey = #list.items > 1 and list.items[1].shared and list.items[1].key
         for _, item in ipairs(list.items) do
             if item.key ~= sharedKey then sharedKey = nil; break end
         end
-        if sharedKey then
-            summary:SetText(summary:GetText() .. "\n" .. L("Общая попытка для этих противников — отдельно для каждого персонажа"))
-        end
+        sharedHint:SetShown(not not sharedKey)
+        panel:SetHeight(sharedKey and 446 or 426)
         local multiple = #list.items > 1
+        for _, item in ipairs(list.items) do
+            item.waypoints = {}
+            for _, point in ipairs(ui.sourceWaypointPoints(item.points)) do
+                if navigable(point) then item.waypoints[#item.waypoints + 1] = point end
+            end
+            multiple = multiple or #item.waypoints > 1
+        end
         local enabled = multiple and atlas.hasTomTomWaypoints() and #waypointPoints() > 0
         bulk:SetShown(multiple)
         bulk:SetEnabled(enabled == true)
         bulk:SetAlpha(enabled and 1 or .55)
         disabledHover:SetShown(multiple and not enabled)
-        footer:SetWidth(multiple and 625 or 832)
-        focused = list.items[1]
-        for _, item in ipairs(list.items) do if item.identity == previous then focused = item end end
+        local selected = list.items[1]
+        for _, item in ipairs(list.items) do if item.identity == previous then selected = item end end
         list:redraw()
-        if focused then focus(focused) else roster.items = {}; roster:redraw(); footer:SetText("Нет данных") end
+        if selected then
+            focus(selected)
+        else
+            focused, page, pointList = nil, 1, {}
+            drawPoint()
+            rosterTitle:SetText("")
+            roster.items = {}
+            roster:redraw()
+            footer:SetText("Нет данных")
+        end
     end
     function list:onClick(item)
-        if not item then return end
-        -- Read the current lock again at click time, including while viewing an alt.
-        overlay:refresh()
-        for _, updated in ipairs(self.items) do
-            if updated.identity == item.identity then
-                focus(updated)
-                local point = waypointPoint(updated)
-                if not complete(currentState(updated)) and point then
-                    footer:SetText(atlas.openSource({}, point) or "")
-                end
-                break
-            end
-        end
+        if item then focus(item) end
     end
     function overlay:open(target, guid)
         mount, selectedGUID, focused = target, guid, nil

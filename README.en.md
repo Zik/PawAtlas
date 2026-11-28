@@ -10,7 +10,7 @@
 - 🗺️ **Mount cards** — switch routes and waypoints, check vendor prices and requirements, and see quest and achievement progress. A clock shows the estimated respawn time for rares with a known interval.
 - 🎲 **Attempts & chances** — see drop chances, count attempts, and track items as you collect them. Import your farming history from Rarity. Shift-click the counter to insert the link and attempt count into your active chat box. Press Enter to send.
 - 📋 **Warband planner** — create goal lists, check each character’s lockouts, and share plans with friends.
-- 🧭 **Expedition mode** — track your goals in a standalone window and set WoW or TomTom waypoints. The same list opens from the broker bar. Drag the corner to resize either window. Both windows share their size, lock, and background opacity settings.
+- 🧭 **Expedition mode** — track your goals in a standalone window and set WoW or TomTom waypoints. The broker bar shows the mount from the latest credited attempt or completed condition across the catalog. Open your plan from the bar to select a target manually. Drag the corner to resize either window. Both windows share their size, lock, and background opacity settings.
 - 🤝 **Collection comparison** — open a player's chat link to see which of their mounts you own and which you're missing.
 - 🔔 **Settings** — loot notifications, event reminders, fonts, tooltips, and window scale.
 
@@ -40,11 +40,12 @@
 | Action | Where |
 | --- | --- |
 | Open the atlas | `/paw`, `/pawatlas`, or PawAtlas in the minimap addon menu |
-| Import Rarity attempts and see which counters changed | Settings → Integrations → Import from Rarity → Summary |
+| Import attempts from Rarity | Settings → Integrations → Import from Rarity. Review the before and after values, then select Confirm import |
 | Enable the tracker | Settings → Expedition mode |
+| Show mounts when hovering over an enemy or item | Settings → In-game tooltips. Enable “Active plan only” to show just that plan’s targets |
 | Hide or show a character in the Warband planner | Settings → Statistics → eye icon next to the character |
 | Choose holiday and world boss reminders | Settings → Events. Hover over an event to see its mounts |
-| Rename a plan you created or imported | Select it in the planner, open the plan list, and choose Rename |
+| Rename or delete a plan you created or imported | Open the plan list and right-click the plan name |
 | Reorder plans | Drag a plan up or down in the list. “Personal plan” always comes first |
 | Share a plan or import one from a code | Share icon in the planner |
 | Share your collection | Open chat (including WIM whispers), then Shift + left-click the collection count |

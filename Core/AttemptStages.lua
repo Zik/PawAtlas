@@ -94,7 +94,7 @@ local function inZone(definition)
         or contains(definition.zones, safe(GetSubZoneText))
 end
 
-local function eligible(definition, heldBeforeLoot)
+local function eligible(definition, heldBeforeLoot, ignoreHeldItem)
     if not inZone(definition) then return false end
     if definition.requiresHorde or definition.requiresAlliance then
         local faction = safe(UnitFactionGroup, "player")
@@ -139,12 +139,16 @@ local function eligible(definition, heldBeforeLoot)
             and (not readable(values[10]) or not contains(definition.requiredDungeons, values[10])) then return false end
         if definition.instanceID and (not readable(values[8]) or values[8] ~= definition.instanceID) then return false end
     end
-    if definition.unique then
+    if definition.unique and not ignoreHeldItem then
         if heldBeforeLoot == false then return false end
         local count = heldBeforeLoot or (C_Item and safe(C_Item.GetItemCount, definition.item, false, false, false, false))
         if number(count) and count > 0 then return false end
     end
     return true
+end
+
+function atlas.isAttemptSourceContextEligible(definition)
+    return eligible(definition, nil, true)
 end
 
 local function record()
@@ -248,8 +252,7 @@ local function islandMount(id)
     return id and atlas.islandSalvageMounts and atlas.islandSalvageMounts[id]
 end
 
--- Freeze success counts; later farming and imports must not rewrite an award.
-function atlas.rememberAcquisition(key, attempts, item, acquiredAt, confirmedLoot, islandProgress, riftSource, riftTotal, routeKey)
+local function prepareAcquisition(key, attempts, item, acquiredAt, confirmedLoot, islandProgress, riftSource, riftTotal, routeKey)
     if not number(attempts) or attempts < 1 then return end
     local reward, id = acquisitionReward(key)
     if reward and reward.unverifiedEligibility then return end
@@ -261,13 +264,11 @@ function atlas.rememberAcquisition(key, attempts, item, acquiredAt, confirmedLoo
         key = "rift:" .. key
         if number(riftTotal) and riftTotal >= attempts then totalAttempts = math.floor(riftTotal) end
     end
-    if type(MountAtlasAccountDB) ~= "table" then MountAtlasAccountDB = {} end
-    local records = MountAtlasAccountDB.acquisitionAttempts
-    if type(records) ~= "table" then records = {}; MountAtlasAccountDB.acquisitionAttempts = records end
-    local previous = records[key]
+    local records = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.acquisitionAttempts
+    local previous = type(records) == "table" and records[key]
     if not previous or (confirmedLoot and factionImportAcquisition(id, previous))
         or (routeKey and (type(previous) ~= "table" or not previous.routeKey or confirmedLoot and previous.source == "rarity")) then
-        records[key] = { attempts = math.floor(attempts), item = item,
+        return key, previous, { attempts = math.floor(attempts), item = item,
         time = number(acquiredAt) and acquiredAt or serverTime(),
         confirmedLoot = confirmedLoot == true or nil,
         islandProgress = islandProgress,
@@ -275,15 +276,23 @@ function atlas.rememberAcquisition(key, attempts, item, acquiredAt, confirmedLoo
         routeKey = routeKey,
         source = source or (reward and reward.rarityIncompatible and "local" or nil) }
     end
-    return records[key]
+    return key, previous
 end
 
-function atlas.acquisitionAttempts(key)
-    local records = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.acquisitionAttempts
+-- Freeze success counts; later farming and imports must not rewrite an award.
+function atlas.rememberAcquisition(...)
+    local key, previous, replacement = prepareAcquisition(...)
+    if not replacement then return previous end
+    if type(MountAtlasAccountDB) ~= "table" then MountAtlasAccountDB = {} end
+    local records = MountAtlasAccountDB.acquisitionAttempts
+    if type(records) ~= "table" then records = {}; MountAtlasAccountDB.acquisitionAttempts = records end
+    records[key] = replacement
+    return replacement
+end
+
+local function visibleAcquisition(key, record)
     local reward, id = acquisitionReward(key)
     local rift = timeRiftSource(id)
-    if rift then key = "rift:" .. key end
-    local record = type(records) == "table" and records[key]
     if type(record) ~= "table" or not number(record.attempts) or record.attempts <= 0 then return end
     if rift and (record.confirmedLoot ~= true or (record.source ~= "riftFinal" and record.source ~= "riftBox")) then return end
     if reward and reward.unverifiedEligibility then return end
@@ -303,6 +312,23 @@ function atlas.acquisitionAttempts(key)
             or (type(entries) == "table" and (entries[id] or entries[key])) then return end
     end
     return record
+end
+
+function atlas.acquisitionAttempts(key)
+    local records = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.acquisitionAttempts
+    local _, id = acquisitionReward(key)
+    return visibleAcquisition(key, type(records) == "table" and records[timeRiftSource(id) and "rift:" .. key or key])
+end
+
+function atlas.planRarityAcquisition(key, found)
+    if atlas.acquisitionAttempts(key) then return end
+    local _, _, replacement = prepareAcquisition(key, found.attempts, found.item, 0, nil, nil, nil, nil, found.routeKey)
+    if not replacement then return end
+    if found.routeKey then replacement.source = "rarity" end
+    local saved = visibleAcquisition(key, replacement)
+    if not saved then return end
+    saved.source = "rarity"
+    return saved, saved.attempts
 end
 
 local function probability(rate, attempts)
@@ -357,6 +383,7 @@ end
 local function supported(definition)
     if definition.unverifiedEligibility then return false end
     local method = definition.method
+    if method == "BOSS_CHEST" then return true end
     if definition.statisticId and #definition.statisticId > 0 then return true end
     if method == "LOOT_TOAST" then return definition.toastItems and next(definition.toastItems) end
     if method == "SPECIAL" then
@@ -522,6 +549,12 @@ function atlas.rewardAttemptProgress(mount, stageKey, forCatalog)
         return { item = definition.item, method = item.method, attempts = attempts, perAttempt = perAttempt,
             cumulative = attempts and cumulative or nil, rateEstimated = true }
     end
+    if definition.method == "BOSS_CHEST" then
+        local result = progress(definition, mount.name, nil, forCatalog)
+        result.encounterEstimate = atlas.rarityEncounterEstimate and atlas.rarityEncounterEstimate(mount.id, result.attempts)
+        if result.encounterEstimate then result.cumulative = nil end
+        return result
+    end
     if usesExistingCounter(mount, definition) or not supported(definition) then return end
     if definition.method == "COLLECTION" then return end
     return progress(definition, mount.name, nil, forCatalog)
@@ -596,6 +629,17 @@ function atlas.captureMountAcquisition(mount)
     return atlas.acquisitionAttempts(key)
 end
 
+local function rememberLootAcquisition(key, attempts, item, time, confirmed, ...)
+    local id = tonumber(key:match("^mount:(%d+)$"))
+    local previous = id and atlas.acquisitionAttempts(key)
+    local record = atlas.rememberAcquisition(key, attempts, item, time, confirmed, ...)
+    if id and confirmed and record and record ~= previous and record.confirmedLoot and record.item == item
+        and atlas.announceMountLootAward then
+        atlas.announceMountLootAward(id, item)
+    end
+    return record
+end
+
 local function rememberReceivedAcquisition(key, attempts, pending)
     local _, id = acquisitionReward(key)
     local islandProgress
@@ -605,7 +649,7 @@ local function rememberReceivedAcquisition(key, attempts, pending)
         attempts, cumulative, perAttempt = atlas.islandExpeditionProgress({ id = id })
         islandProgress = { cumulative = cumulative, perAttempt = perAttempt }
     end
-    atlas.rememberAcquisition(key, attempts, pending.item, pending.time, pending.confirmedLoot, islandProgress)
+    rememberLootAcquisition(key, attempts, pending.item, pending.time, pending.confirmedLoot, islandProgress)
 end
 
 local function settleNPCItemReceipt(key, loot)
@@ -620,7 +664,7 @@ local function settleNPCItemReceipt(key, loot)
         local reward, id = acquisitionReward(key)
         if reward and reward.requiresLootSource then
             local receipt = loot.receipt
-            atlas.rememberAcquisition("mount:" .. id, loot.attempts, receipt.item, receipt.time, true, nil, nil, nil, key)
+            rememberLootAcquisition("mount:" .. id, loot.attempts, receipt.item, receipt.time, true, nil, nil, nil, key)
             return
         end
         rememberReceivedAcquisition(key, loot.attempts, loot.receipt)
@@ -945,15 +989,16 @@ local function collectionChatEnabled()
     return not settings or settings.mountCollectionChat ~= false
 end
 
-function atlas.notifyMountCollected(id, name)
+function atlas.notifyMountCollected(id, name, lootItem)
     if not collectionChatEnabled() then return end
     if not name or not DEFAULT_CHAT_FRAME or not DEFAULT_CHAT_FRAME.AddMessage then return end
     local key = "mount:" .. id
     local recorded = atlas.acquisitionAttempts(key)
-    if not recorded or recorded.confirmedLoot ~= true then return end
+    if not recorded or recorded.confirmedLoot ~= true or recorded.chatAnnounced then return end
     -- Only use a frozen receipt of the actual teaching item. A toast can also
     -- freeze an egg or a lifetime counter, which cannot identify this award.
     local item = recorded.item
+    if lootItem and lootItem ~= item then return end
     if prerequisiteOwners[item] and prerequisiteOwners[item][id] ~= nil then return end
     local native = number(item) and C_MountJournal and safe(C_MountJournal.GetMountFromItem, item)
     local confirmed = native == id
@@ -973,6 +1018,7 @@ function atlas.notifyMountCollected(id, name)
         perAttempt, cumulative = probability(definition.rate, recorded.attempts)
     end
     DEFAULT_CHAT_FRAME:AddMessage(atlas.formatMountCollectionMessage(name, attempts, cumulative, perAttempt))
+    recorded.chatAnnounced = true
 end
 
 local function attemptChatEnabled()
@@ -1093,6 +1139,8 @@ local function queueStageAttemptMessage(entry, count, rate, fromContainer, fromL
     local containerReward = fromContainer and reward and reward.item
     if islandMount(id) then
         count, cumulative, perAttempt = atlas.islandExpeditionProgress({ id = id })
+    elseif definition.rarityEncounterEstimate and atlas.rarityEncounterEstimate and atlas.rarityEncounterEstimate(id, count) then
+        cumulative = nil
     end
     -- Preserve the total and order of this stage's messages while data loads.
     local key = definition.key
@@ -1153,7 +1201,7 @@ function atlas.notifyMountAttempt(mount, fromCreatureLoot)
     end, nil, fromCreatureLoot)
 end
 
-function atlas.notifyKillStatistic(id)
+function atlas.notifyKillStatistic(id, fromLoot)
     if notificationGuard or not attemptChatEnabled() then return end
     -- Tracking calls once per confirmed increase after saving the statistic and
     -- the imported delta. Keep that total without sampling the API again.
@@ -1161,7 +1209,7 @@ function atlas.notifyKillStatistic(id)
     if not number(count) then return end
     local stage = stages[id]
     if stage then
-        queueStageAttemptMessage(stage, count, stage.definition.rate)
+        queueStageAttemptMessage(stage, count, stage.definition.rate, false, fromLoot)
         return
     end
     local message
@@ -1176,7 +1224,7 @@ function atlas.notifyKillStatistic(id)
             message = mountAttemptMessage(mount, count)
         end
         return not message or message()
-    end)
+    end, nil, fromLoot)
 end
 
 function atlas.preserveStageDailyLocks(character)
@@ -1266,6 +1314,15 @@ local function increment(entry, variant, amount, credited, character, fromLoot, 
     return true
 end
 
+function atlas.recordBossLootStage(id, character, credited)
+    local entry = stages["mount:" .. id]
+    if entry then
+        -- The caller has verified this chest's exact map and mode. The normal
+        -- encounter can have different difficulty restrictions.
+        return increment(entry, { method = "SPECIAL" }, 1, credited, character, true)
+    end
+end
+
 local function opportunityLocks(entry, npc)
     local locks, open = {}, false
     if not atlas.planStageOpportunityKey then return locks, true end
@@ -1295,14 +1352,14 @@ local function saveOpportunityLocks(locks)
     for key, expires in pairs(locks) do MountAtlasDB.lastAttempts[key] = expires end
 end
 
-local function apply(method, match, amount, id, character, fromLoot, lootGUID, applied)
+local function apply(method, match, amount, id, character, fromLoot, lootGUID, applied, batchCredits)
     local candidates = stagesByMethod[method]
     if method == "NPC" then candidates = npcStages[id]
     elseif method == "ENCOUNTER" then candidates = encounterStages[id]
     elseif method == "USE" then candidates = useStages[id] end
     if not candidates then return false end
     local npc = method == "NPC" and id or nil
-    local changed, pendingLocks, credited = false, {}, {}
+    local changed, pendingLocks, credited = false, {}, batchCredits or {}
     for _, entry in pairs(candidates) do
         local loot = lootGUID and npcItemLoot.items[entry.definition.key]
         if loot and (loot.guid ~= lootGUID or loot.ambiguous) then loot = nil end
@@ -1331,7 +1388,7 @@ local function apply(method, match, amount, id, character, fromLoot, lootGUID, a
     -- This records reset progress without creating a second boss/rare counter.
     saveOpportunityLocks(pendingLocks)
     if changed then
-        if atlas.recordBrokerAttempt then atlas.recordBrokerAttempt(credited) end
+        if not batchCredits and atlas.recordBrokerAttempt then atlas.recordBrokerAttempt(credited) end
         refreshAttempts(true)
     end
     return changed
@@ -1534,7 +1591,7 @@ local function settleRiftReceipt(context, id)
     context.receipts[id] = nil
     local key = "mount:" .. id
     if not atlas.acquisitionAttempts(key) and (receipt.expires >= now() or (attempt.source == "riftBox" and itemLootOpen)) then
-        attempt.awarded = atlas.rememberAcquisition(key, attempt.count, receipt.item, receipt.time, true, nil,
+        attempt.awarded = rememberLootAcquisition(key, attempt.count, receipt.item, receipt.time, true, nil,
             attempt.source, attempt.total) ~= nil
     end
 end
@@ -1670,6 +1727,7 @@ end
 
 local function scanBags(items, onlyDecreases)
     local time, allowed = now(), not blocked()
+    local credited = {}
     for item in pairs(items) do
         local previous, uses = bags[item], pendingUses[item]
         local explicit = hasPendingUse(item, time)
@@ -1698,13 +1756,14 @@ local function scanBags(items, onlyDecreases)
                         count = 1
                     end
                     if itemLoot then itemLootSettled = true end
-                    apply("USE", function(v) return contains(v.items, item) end, count, item)
+                    apply("USE", function(v) return contains(v.items, item) end, count, item, nil, nil, nil, nil, credited)
                 end
             end
             if current > 0 and (not number(previous) or previous == 0) then resolveItemSpell(item) end
         end
         if uses and uses[#uses].expires <= time then pendingUses[item] = nil end
     end
+    if next(credited) and atlas.recordBrokerAttempt then atlas.recordBrokerAttempt(credited) end
 end
 
 local function markUse(item, source, guid, phase)
@@ -1990,6 +2049,7 @@ end
 local function recordStageCreatureLoot(creatures, character, time)
     local target = next(creatures) and safe(UnitGUID, "target")
     local mouseover = next(creatures) and safe(UnitGUID, "mouseover")
+    local credited = {}
     for guid, npc in pairs(creatures) do trackNPCItemLoot(guid, npc) end
     for guid, npc in pairs(creatures) do
         local expires = character.stageLootGUIDs[guid]
@@ -2011,12 +2071,13 @@ local function recordStageCreatureLoot(creatures, character, time)
                 end
                 local changed = apply("NPC", function(v, definition)
                     return (not entries or not entries[definition.key]) and contains(v.npcs, npc)
-                end, nil, npc, character, true, guid)
-                local zoneChanged = apply("ZONE", function() return true end, nil, nil, character, true)
+                end, nil, npc, character, true, guid, nil, credited)
+                local zoneChanged = apply("ZONE", function() return true end, nil, nil, character, true, nil, nil, credited)
                 if changed or zoneChanged then character.stageLootGUIDs[guid] = time + 86400 end
             end
         end
     end
+    if next(credited) and atlas.recordBrokerAttempt then atlas.recordBrokerAttempt(credited) end
 end
 
 local function finishCreatureLoot()
@@ -2037,7 +2098,7 @@ local function finishCreatureLoot()
     if character then recordStageCreatureLoot({ [loot.guid] = loot.npc }, character, serverTime()) end
 end
 
-local function onNodeLoot(character, objects, knownObject, fromCreature, time, worldLootOpened, hasSlots)
+local function onNodeLoot(character, objects, knownObject, fromCreature, time, worldLootOpened, hasSlots, hasSource)
     local gathering = cast and cast.expires > now() and cast.kind ~= "Fishing"
     if not gathering and not knownObject then return false end
 
@@ -2048,11 +2109,15 @@ local function onNodeLoot(character, objects, knownObject, fromCreature, time, w
         cast.lootObject = cast.lootObject or hasObject
         cast.lootOpened = cast.lootOpened or worldLootOpened
         cast.lootHasSlots = cast.lootHasSlots or hasSlots
+        cast.lootHasSource = cast.lootHasSource or hasSource
     end
     -- A name confirmed at START also works with autoloot at LOOT_READY.
     -- A dispatch or earlier hover name needs explicit world loot.
     local namedOpening = opening and cast.finished and cast.lootHasSlots and (cast.namedAtStart or cast.lootOpened)
         and not cast.lootCreature and cast.node
+    if namedOpening and not cast.lootHasSource and atlas.recordBossRewardLoot then
+        atlas.recordBossRewardLoot(character, objects, {}, time, cast.node)
+    end
     if not lootCounted and (knownObject or namedOpening) then
         lootCounted = apply("SPECIAL", function(v)
             if not v.nodes then return false end
@@ -2134,7 +2199,8 @@ local function onLoot(worldLootOpened, autoloot)
     if not character then return end
     local time = serverTime()
     pruneStageLoot(character, time)
-    if onNodeLoot(character, objects, knownObject, next(creatures) ~= nil, time, worldLootOpened, slots > 0) then return end
+    if atlas.recordBossRewardLoot then atlas.recordBossRewardLoot(character, objects, creatures, time) end
+    if onNodeLoot(character, objects, knownObject, next(creatures) ~= nil, time, worldLootOpened, slots > 0, hasSource) then return end
     recordStageCreatureLoot(creatures, character, time)
 end
 
@@ -2143,7 +2209,9 @@ local function onEncounter(encounter, difficulty)
     local key = "encounter:" .. encounter .. ":" .. difficulty
     if (recentEvents[key] or 0) > now() then return end
     recentEvents[key] = now() + 30
-    apply("ENCOUNTER", function(v)
+    apply("ENCOUNTER", function(v, definition)
+        local id = tonumber(definition.key:match("^mount:(%d+)$"))
+        if difficulty == 8 and atlas.challengeLootContainers and atlas.challengeLootContainers[id] then return false end
         return contains(v.encounters, encounter) and (not v.difficulties or contains(v.difficulties, difficulty))
     end, nil, encounter)
 end

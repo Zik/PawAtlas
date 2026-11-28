@@ -536,7 +536,7 @@ function atlas.cardDetails(card, pagerArrow)
     }
     local function resolveFactionAtlas(mount, loc, vendor, view)
         local route = view and factionAtlasNames[view.faction]
-        if vendor then return factionAtlasNames[vendor.faction] or route end
+        if vendor then return (loc and factionAtlasNames[loc.faction]) or factionAtlasNames[vendor.faction] or route end
         local point = factionAtlasNames[atlas.sourcePointFaction(loc)]
         if point or route or (loc and loc.npc) then return point or route end
         if factionAtlasNames[mount.faction] then return factionAtlasNames[mount.faction] end

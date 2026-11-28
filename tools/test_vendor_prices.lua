@@ -17,10 +17,12 @@ C_CurrencyInfo = { GetCoinTextureString = function(price) return (price / 10000)
 C_MerchantFrame = { GetItemInfo = function(index) return merchant[index].info end }
 local mountsByItem = { [46751] = 320, [19029] = 108, [19030] = 109 }
 C_MountJournal = { GetMountFromItem = function(item) return mountsByItem[item] end }
+local nameKeys = { rares = {} }
+assert(loadfile("Data/Mounts.lua"))("PawAtlas", nameKeys)
 local atlas = {
     normalizeSource = function(value) return value end,
     isDropSourceLabel = function(label) return label == "Drop" or label == "Источник" end,
-    searchKey = function(value) return value:lower() end,
+    searchKey = nameKeys.searchKey,
     L = function(value) return value end,
     displayName = function(value) return value end,
     getLocale = function() return language end,
@@ -235,6 +237,28 @@ assert(listing.npc == 208346 and listing.map == 2025 and listing.faction == "Hor
 local goblin = { id = 4, spell = 999, journalSourceRaw = "Vendor: Goram\nZone: Orgrimmar" }
 assert(not atlas.vendorSources(goblin)[1].npc, "a seller reference is scoped to the recorded mount")
 
+do
+    local oldMap = C_Map
+    for _, zone in ipairs({ 125, 123, 1334 }) do
+        C_Map = { GetBestMapForUnit = function() return zone end }
+        for _, seller in ipairs({
+            { 254, 59785, "Knight Dameron", 32294, "Alliance" },
+            { 255, 59788, "Stone Guard Mukar", 32296, "Horde" },
+        }) do
+            local route = atlas.vendorSources({ id = seller[1], spell = seller[2],
+                journalSourceRaw = "Vendor: " .. seller[3] .. "\nZone: Wintergrasp" })[1]
+            assert(not route.waypoints and route.npc == seller[4] and route.faction == seller[5],
+                "each Wintergrasp quartermaster has one destination")
+            if zone == 1334 then
+                assert(route.map == 1334 and route.x == .516 and route.y == .176)
+            else
+                assert(route.map == 123 and route.x == .517 and route.y == .172)
+            end
+        end
+    end
+    C_Map = oldMap
+end
+
 local alliance = { id = 618, spell = 171626, journalSourceRaw = "Vendor:\nFaction: Sha'tari Defense - Exalted"
     .. "\nLocation: Garrison Trading Post\nCost: 5000g + 5000|Hcurrency:823|h[Apexis Crystal]|h" }
 local horde = { id = 645, spell = 171839, journalSourceRaw = "Vendor: Kil'rip\nFaction: Laughing Skull - Exalted"
@@ -283,6 +307,7 @@ local deepseeker = { id = 1262, spell = 300151, journalSourceRaw = "Vendor: Craf
     .. "\nCost: 150|Hitem:168802|h[Commendation]|h\n\nVendor: Dazzerian\nZone: Nazjatar" }
 local vendors = atlas.vendorSources(deepseeker)
 assert(vendors[1].name == "Tomas Riogain" and vendors[1].npc == 154653 and vendors[1].map == 1355 and vendors[1].x == .381)
+assert(vendors[1].faction == "Alliance" and vendors[2].faction == "Horde")
 assert(vendors[2].name == "Dazzerian" and vendors[2].npc == 154652,
     "the confirmed other faction's seller keeps a separate route")
 contains(vendors[1].conditions, "150|Hitem:168802|")
@@ -344,13 +369,41 @@ for _, route in ipairs(vendors) do
     contains(route.conditions, "5000|Hcurrency:1166|")
 end
 
-local ando = atlas.vendorSources({ id = 2279, spell = 466012,
-    journalSourceRaw = "Vendor: Ando the Gat\nZone: Liberation of Undermine" })[1]
-assert(ando.npc == 235621 and not ando.x and not ando.y, "raid vendor identity does not imply a floor waypoint")
-assert(not ando.faction, "a neutral vendor does not receive a faction emblem")
-contains(ando.conditions, "8")
+for _, locale in ipairs({ "enUS", "ruRU" }) do
+    language = locale
+    local english = locale == "enUS"
+    for id, spell in pairs({ [2276] = 466000, [2278] = 466011, [2279] = 466012 }) do
+        local ando = atlas.vendorSources({ id = id, spell = spell, journalSourceRaw = english
+            and "Vendor: Ando the Gat\nZone: Liberation of Undermine"
+            or 'Торговец: Андо Пуля\nЗона: "Освобождение Нижней Шахты"' })[1]
+        assert(ando.npc == 235621 and ando.map == 2406 and ando.x == .433 and ando.y == .519,
+            "all three raid purchases point to Ando in the hotel")
+        assert(not ando.faction, "a neutral vendor does not receive a faction emblem")
+    end
+    for id, stock in pairs(atlas.sharedTimewalkingMounts) do
+        local offer = atlas.reviewedVendorOffers[id]
+        local view = { id = id, spell = stock.spell, journalSourceRaw = offer.native[english and 2 or 1] }
+        view.journalSourceOverride, view.reviewedVendorOffer = atlas.reviewedVendorSource(view)
+        local routes = atlas.vendorSources(view)
+        local identities, locations = {}, 0
+        for _, route in ipairs(routes) do
+            contains(route.conditions, "5000 |Hcurrency:1166")
+            for _, point in ipairs(route.waypoints or { route }) do
+                assert(point.npc and point.map and point.x and point.y, "the shared stock resolves to a real seller location")
+                identities[point.npc] = true
+                locations = locations + 1
+            end
+        end
+        local sellers = 0
+        for _ in pairs(identities) do sellers = sellers + 1 end
+        assert(sellers == 11 and locations == 14, "the shared purchase keeps every documented expansion vendor")
+        view.journalSourceRaw = "Vendor: Different seller"
+        assert(not atlas.reviewedVendorSource(view), "different live sources do not inherit shared vendor stock")
+    end
+end
+language = "enUS"
 
-local whiteGoat
+local whiteGoat, whiteGoatDifferentPrices
 for _, row in ipairs({
     { "enUS", "Vendor", "Zone", "Gina Mudclaw", "Timeless Isle", "Valley of the Four Winds",
         "Faction: The Tillers - Exalted\nCost: " },
@@ -367,17 +420,21 @@ for _, row in ipairs({
         end
         local view = { id = id, spell = spell, journalSourceRaw = listingText(island, price) .. "\n\n" .. listingText(valley, price) }
         local offers = atlas.vendorSources(view)
-        assert(#offers == 1 and offers[1].name == seller and offers[1].groupedLocations)
-        local locations = offers[1].waypoints
-        assert(#locations == 2 and locations[1].place == island and locations[1].map == 554 and not locations[1].x)
-        assert(not locations[1].npc, "the reviewed alternate place does not borrow the main seller's NPC or coordinates")
-        assert(locations[2].place == valley and locations[2].npc == 58706 and locations[2].map == 376
-            and locations[2].x == .532 and locations[2].y == .516)
-        assert(locations[1].conditions == locations[2].conditions)
+        local confirmed = offers[1]
+        assert(#offers == 1 and confirmed.name == seller and not confirmed.waypoints)
+        assert(confirmed.place == valley and confirmed.npc == 58706 and confirmed.map == 376
+            and confirmed.x == .532 and confirmed.y == .516)
+        contains(confirmed.conditions, requirements .. price)
         if locale == "enUS" and id == 510 then whiteGoat = view end
         view = { id = id, spell = spell, journalSourceRaw = listingText(island, price) .. "\n\n" .. listingText(valley, price - 10) }
         offers = atlas.vendorSources(view)
         assert(#offers == 2 and not offers[1].groupedLocations, "different native prices stay separate")
+        assert(offers[1].place == island and offers[1].map == 554 and not offers[1].npc and not offers[1].x)
+        if locale == "enUS" and id == 510 then whiteGoatDifferentPrices = view end
+        view = { id = id, spell = spell, journalSourceRaw = listingText(island, price) }
+        offers = atlas.vendorSources(view)
+        assert(#offers == 1 and offers[1].place == island and not offers[1].npc and not offers[1].x,
+            "a changed journal keeps its route when the verified listing is absent")
         view.spell = 0
         view.journalSourceRaw = listingText(island, price) .. "\n\n" .. listingText(valley, price)
         assert(#atlas.vendorSources(view) == 2, "a repeated seller name and price alone do not identify the same merchant")
@@ -392,8 +449,9 @@ for id, spell in pairs({ [2586] = 1237631, [2587] = 1237703 }) do
     local offers = atlas.vendorSources(view)
     assert(#offers == 1 and #offers[1].waypoints == 2)
     local boralus, zuldazar = unpack(offers[1].waypoints)
-    assert(boralus.npc == 239840 and boralus.map == 1161 and boralus.x == .708)
-    assert(zuldazar.npc == 239840 and zuldazar.map == 862 and zuldazar.x == .461)
+    assert(not offers[1].faction, "Churbro is shared across both locations")
+    assert(boralus.npc == 239840 and boralus.map == 1161 and boralus.x == .708 and boralus.faction == "Alliance")
+    assert(zuldazar.npc == 239840 and zuldazar.map == 862 and zuldazar.x == .461 and zuldazar.faction == "Horde")
 end
 
 mountsByItem[89390] = 510
@@ -404,13 +462,14 @@ local merchantMap
 C_Map = { GetBestMapForUnit = function() return merchantMap end }
 refresh("MERCHANT_SHOW")
 vendors = atlas.vendorSources(whiteGoat)
-assert(#vendors == 1 and vendors[1].waypoints[1].conditions == vendors[1].waypoints[2].conditions,
-    "an unlocated quote does not replace either purchase price")
+assert(#vendors == 1 and vendors[1].npc == 58706)
+contains(vendors[1].conditions, "3250|T")
 merchantMap = 376
 refresh()
 vendors = atlas.vendorSources(whiteGoat)
-assert(#vendors == 1 and #vendors[1].waypoints == 2, "a live discount does not split the offer")
-local island, valley = unpack(vendors[1].waypoints)
+assert(#vendors == 1 and vendors[1].map == 376, "a live discount stays on the verified route")
+contains(vendors[1].conditions, "2762.5|T")
+local island, valley = unpack(atlas.vendorSources(whiteGoatDifferentPrices))
 contains(island.conditions, "3250|T")
 contains(valley.conditions, "2762.5|T")
 local islandDetails = atlas.decorateSource({ id = 510, spell = 130137, journalSourceRaw = island.conditions,
@@ -418,5 +477,145 @@ local islandDetails = atlas.decorateSource({ id = 510, spell = 130137, journalSo
 contains(islandDetails, "3,250")
 assert(not islandDetails:find("2762", 1, true), "formatting the card must not re-apply another location's live quote")
 refresh("MERCHANT_CLOSED")
+
+do
+    local maps = { [241928] = 2437, [248658] = 2413, [257632] = 2405, [257633] = 2395 }
+    for _, locale in ipairs({ "enUS", "ruRU" }) do
+        language = locale
+        local nativeIndex = locale == "enUS" and 2 or 1
+        local guardian = atlas.reviewedVendorOffers[2841]
+        local view = { id = 2841, spell = guardian.spell, journalSourceRaw = guardian.native[nativeIndex] }
+        view.journalSourceOverride, view.reviewedVendorOffer = atlas.reviewedVendorSource(view)
+        local offers = atlas.vendorSources(view)
+        assert(#offers == 2 and offers[1].npc == 242398 and offers[2].npc == 242399)
+        contains(offers[1].conditions, "10000 |Hcurrency:2803|")
+        contains(offers[2].conditions, "10000 |Hcurrency:3316|")
+        view.journalSourceRaw = view.journalSourceRaw .. "\nAdditional requirement"
+        assert(not atlas.reviewedVendorSource(view))
+
+        for _, id in ipairs({ 93, 104, 132, 137, 138, 139, 318, 319, 320, 321, 322, 323, 324, 325, 326 }) do
+            local review = atlas.reviewedMerchantPrices[id]
+            local view = { id = id, spell = review.spell, journalSourceRaw = review.native[nativeIndex] }
+            local offer = atlas.vendorSources(view)[1]
+            local amount = id <= 104 and 10 or id <= 139 and 100 or 500
+            contains(offer.conditions, amount .. "|T")
+            if id >= 318 then contains(offer.conditions, " + 5|Hcurrency:241|") end
+        end
+
+        for id, review in pairs(atlas.journalVendorPriceCorrections) do
+            local original = review.native[nativeIndex]
+            local mount = { id = id, spell = review.spell, journalSourceRaw = original }
+            local offer = atlas.vendorSources(mount)[1]
+            assert(#offer.waypoints == 4, "both Abundance mounts retain the four vendor locations")
+            for _, point in ipairs(offer.waypoints) do
+                assert(maps[point.npc] == point.map and point.x and point.y)
+                assert(atlas.sourceNpcDisplayIDs[point.npc] == 140057)
+            end
+            contains(offer.conditions, "6400|Hcurrency:3377|")
+            mount.journalSourceRaw = original:gsub("1600|Hcurrency:3377", "3200|Hcurrency:3377")
+            contains(atlas.vendorSources(mount)[1].conditions, "3200|Hcurrency:3377|")
+            mount.journalSourceRaw = original .. "\nAdditional requirement"
+            contains(atlas.vendorSources(mount)[1].conditions, "1600|Hcurrency:3377|")
+            mount.journalSourceRaw, mount.spell = original, review.spell + 1
+            contains(atlas.vendorSources(mount)[1].conditions, "1600|Hcurrency:3377|")
+
+            mount.spell = review.spell
+            mountsByItem[review.item] = id
+            vendor = offer.name
+            function UnitGUID() return "Creature-0-0000-0-0-241928-0000000000" end
+            merchantMap = 2437
+            merchant = { { item = review.item, info = { price = 0, hasExtendedCost = true },
+                costs = { { 123, 6200, "|Hcurrency:3377|h[Unalloyed Abundance]|h" } } } }
+            refresh("MERCHANT_SHOW")
+            local quoted = atlas.vendorSources(mount)[1]
+            contains(quoted.conditions, "6400|Hcurrency:3377|")
+            for _, point in ipairs(quoted.waypoints) do
+                if point.npc == 241928 then contains(point.conditions, "6200 |Hcurrency:3377|")
+                else assert(not point.conditions, "the other sellers keep the catalog price") end
+            end
+            refresh("MERCHANT_CLOSED")
+            contains(atlas.vendorSources(mount)[1].conditions, "6400|Hcurrency:3377|")
+        end
+    end
+end
+
+do
+    local merchantNPC
+    function UnitGUID() return "Creature-0-0000-0-0-" .. merchantNPC .. "-0000000000" end
+    local function showPrice(mountID, seller, item, copper)
+        mountsByItem[item] = mountID
+        vendor, merchantNPC, merchantMap = seller.name, seller.npc, seller.map
+        merchant = { { item = item, info = { price = copper }, costs = {} } }
+        refresh("MERCHANT_SHOW")
+    end
+
+    for _, locale in ipairs({ "enUS", "ruRU" }) do
+        language = locale
+        local english = locale == "enUS"
+        local nativeIndex = english and 2 or 1
+        local felboar = { id = 768, spell = 190977, journalSourceRaw = atlas.reviewedMissingMerchantPrices[768].native[nativeIndex] }
+        local denjai, krethos = unpack(atlas.vendorSources(felboar))
+        assert(denjai.npc == 96014 and krethos.npc == 90974)
+        contains(denjai.conditions, "2500|T")
+        contains(krethos.conditions, "2500|T")
+        showPrice(768, denjai, 128526, 23750000)
+        local horde, alliance = unpack(atlas.vendorSources(felboar))
+        contains(horde.conditions, "2375|T")
+        contains(alliance.conditions, "2500|T")
+        showPrice(768, krethos, 128527, 22500000)
+        horde, alliance = unpack(atlas.vendorSources(felboar))
+        contains(horde.conditions, "2500|T")
+        contains(alliance.conditions, "2250|T")
+        refresh("MERCHANT_CLOSED")
+
+        local serpent = { id = 504, spell = 129918, journalSourceRaw = english and
+            "Vendor: Sage Whiteheart (Alliance)\nZone: Vale of Eternal Blossoms\nCost: 10000|TInterface\\MoneyFrame\\UI-GoldIcon.blp:0|t\n\n"
+                .. "Vendor: Sage Lotusbloom (Horde)\nZone: Vale of Eternal Blossoms\nCost: 10000|TInterface\\MoneyFrame\\UI-GoldIcon.blp:0|t"
+            or "Торговец: мудрец Белое Сердце (Альянс)\nЗона: Вечноцветущий дол\nЦена: 10 000|TInterface\\MoneyFrame\\UI-GoldIcon.blp:0|t\n\n"
+                .. "Торговец: мудрец Цветок Лотоса (Орда)\nЗона: Вечноцветущий дол\nЦена: 10 000|TInterface\\MoneyFrame\\UI-GoldIcon.blp:0|t" }
+        local whiteheart, lotusbloom = unpack(atlas.vendorSources(serpent))
+        assert(whiteheart.npc == 64032 and lotusbloom.npc == 64001)
+        showPrice(504, lotusbloom, 89304, 100000)
+        whiteheart, lotusbloom = unpack(atlas.vendorSources(serpent))
+        contains(whiteheart.conditions, (english and "10000" or "10 000") .. "|T")
+        contains(lotusbloom.conditions, "10|T")
+        refresh("MERCHANT_CLOSED")
+        contains(atlas.vendorSources(serpent)[2].conditions, (english and "10000" or "10 000") .. "|T")
+
+        for _, stock in ipairs({
+            { 269, 60114, 44225, 750, 33333 }, { 270, 60116, 44226, 750, 6375000 },
+            { 280, 61425, 44235, 20000, 500000 }, { 284, 61447, 44234, 20000, 170000000 },
+        }) do
+            local id, spell, item, gold, localCopper = unpack(stock)
+            local review = atlas.reviewedVendorOffers[id]
+            assert(review.item == item)
+            local view = { id = id, spell = spell, journalSourceRaw = review.native[nativeIndex] }
+            view.journalSourceOverride, view.reviewedVendorOffer = atlas.reviewedVendorSource(view)
+            local northrend, legion = unpack(atlas.vendorSources(view))
+            assert(northrend.npc == 32216 and northrend.map == 125 and northrend.x == .578 and northrend.y == .425)
+            assert(legion.npc == 92489 and legion.map == 627 and legion.x == .573 and legion.y == .424)
+            assert(not northrend.faction and not legion.faction)
+            contains(northrend.conditions, gold .. "|T")
+            contains(legion.conditions, gold .. "|T")
+
+            showPrice(id, northrend, item, localCopper)
+            northrend, legion = unpack(atlas.vendorSources(view))
+            contains(northrend.conditions, localCopper / 10000 .. "|T")
+            contains(legion.conditions, gold .. "|T")
+            merchantMap = 627 -- A matching name and map cannot quote a different NPC.
+            refresh()
+            northrend, legion = unpack(atlas.vendorSources(view))
+            contains(northrend.conditions, gold .. "|T")
+            contains(legion.conditions, gold .. "|T")
+            showPrice(id, legion, item, gold * 9500)
+            northrend, legion = unpack(atlas.vendorSources(view))
+            contains(northrend.conditions, gold .. "|T")
+            contains(legion.conditions, gold * .95 .. "|T")
+            refresh("MERCHANT_CLOSED")
+            view.journalSourceRaw = review.native[nativeIndex]:gsub(tostring(gold), tostring(gold + 1))
+            assert(not atlas.reviewedVendorSource(view), "a changed native offer keeps its own terms")
+        end
+    end
+end
 
 print("passed: live merchant prices, delayed components, reviewed offers and vendor waypoints")

@@ -9,6 +9,7 @@ ui.gold = { .92, .76, .44 }
 ui.paper = { .918, .941, .957 }
 ui.muted = { .635, .694, .737 }
 ui.mint = { .63, .82, .73 }
+ui.completedStatus = { 0, 1, 0 }
 
 -- Native tooltip fonts have narrower glyph coverage than bundled UI fonts.
 -- Apply this only to our text, leaving Blizzard's item tooltip and fonts intact.
@@ -17,6 +18,11 @@ function ui.safeText(value)
     if type(value) ~= "string" then return value end
     return (value:gsub("·", "/"):gsub("≈", approximateSymbol):gsub("›", ">"):gsub("‹", "<")
         :gsub("×", "x"):gsub("—", "-"):gsub("…", "..."))
+end
+
+function ui.characterRealmLabel(character)
+    if not character.realm or character.realm == "" or character.realm == "—" then return character.name end
+    return character.name .. " |cffa2b1bc- " .. character.realm .. "|r"
 end
 
 -- Keep the source status readable even when the native icon is not rendered.
@@ -39,6 +45,20 @@ end
 
 function ui.tooltipLine(text, ...)
     GameTooltip:AddLine(ui.safeText(ui.unavailableText(text)), ...)
+end
+
+function ui.characterTooltip(character)
+    local enabled = character.warModeDesired
+    if character.guid == UnitGUID("player") then enabled = atlas.currentCharacterModes().warModeDesired end
+    ui.tooltipTitle(character.name, unpack(ui.characterClassColor(character)))
+    local function detail(label, value, color)
+        GameTooltip:AddDoubleLine(atlas.L(label), ui.safeText(tostring(value or "—")),
+            ui.muted[1], ui.muted[2], ui.muted[3], unpack(color or ui.paper))
+    end
+    detail("Сервер", character.realm)
+    detail("Уровень", character.level)
+    local status = enabled == nil and atlas.L("Нет данных") or enabled and (ENABLED or atlas.L("Включено")) or (DISABLED or atlas.L("Выключено"))
+    detail("Режим войны", status, enabled and ui.mint or ui.muted)
 end
 
 function ui.attemptTooltip(count)
@@ -704,13 +724,10 @@ function ui.locationLink(text)
 end
 
 function ui.sourceWaypointPoints(points)
-    local result, seen = {}, {}
-    for _, point in ipairs(points or {}) do
+    local result = {}
+    for _, point in ipairs(atlas.compactSourceWaypoints(points or {})) do
         if point.navigation ~= false and atlas.hasSourceCoordinates(point) then
-            local key = table.concat({ ("%d:%.17g:%.17g"):format(point.map, point.x, point.y),
-                point.npc or "", point.quest or "", point.item or "", point.condition or "", point.englishCondition or "",
-                point.kind == "caveEntrance" and point.kind or "" }, "\001")
-            if not seen[key] then result[#result + 1], seen[key] = point, true end
+            result[#result + 1] = point
         end
     end
     return result
@@ -750,6 +767,53 @@ function ui.waypointAction(mount, point, points, button)
     else
         return atlas.openSource(mount, point)
     end
+end
+
+function ui.pagerArrow(pager, x, width, height, direction, onMove)
+    local arrow = ui.place(CreateFrame("Button", nil, pager), pager, x, 0, width, height)
+    -- These larger chevrons sit below the digits when their font boxes are centered.
+    local label = ui.text(arrow, 0, -2, width, height, 20, direction < 0 and "‹" or "›", ui.gold)
+    label:SetJustifyH("CENTER")
+    arrow:SetScript("OnClick", function() onMove(direction) end)
+    arrow:SetScript("OnEnter", function(self)
+        if self:IsEnabled() then label:SetTextColor(1, .91, .65) end
+    end)
+    local function reset(self) label:SetTextColor(unpack(self:IsEnabled() and ui.gold or ui.muted)) end
+    arrow:SetScript("OnDisable", reset)
+    arrow:SetScript("OnEnable", reset)
+    arrow:SetScript("OnLeave", reset)
+    arrow:SetScript("OnHide", reset)
+    return arrow
+end
+function ui.pointPager(parent, x, y, onMove)
+    local pager = ui.place(CreateFrame("Frame", nil, parent), parent, x, y, 108, 21)
+    local navigationLevel = parent:GetFrameLevel() + 3
+    pager:SetFrameLevel(navigationLevel)
+    local pointCounter = ui.text(pager, 22, 0, 64, 22, 12, "", ui.muted)
+    pointCounter:SetJustifyH("CENTER")
+    local pointHelp = ui.place(CreateFrame("Frame", nil, pager), pager, 22, 0, 64, 22)
+    pointHelp:SetFrameLevel(navigationLevel + 1)
+    pointHelp:EnableMouse(true)
+    pointHelp:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        ui.tooltipTitle(atlas.L("Точки на карте"))
+        ui.tooltipLine(pointCounter:GetText())
+        GameTooltip:Show()
+    end)
+    local function hideTooltip(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end
+    pointHelp:SetScript("OnLeave", hideTooltip)
+    pointHelp:SetScript("OnHide", hideTooltip)
+    local arrows = {}
+    for _, direction in ipairs({ -1, 1 }) do
+        local arrow = ui.pagerArrow(pager, direction < 0 and 0 or 86, 22, 22, direction, onMove)
+        arrow:SetFrameLevel(navigationLevel + 1)
+        arrows[#arrows + 1] = arrow
+    end
+    function pager:setPage(index, count)
+        pointCounter:SetText(count > 0 and index .. " / " .. count or "")
+        for _, arrow in ipairs(arrows) do arrow:SetEnabled(count > 1) end
+    end
+    return pager
 end
 
 function ui.waypointButton(parent, onClick, appendTooltip)
@@ -950,6 +1014,13 @@ function ui.setCharacterClassIcon(texture, record)
     texture:SetVertexColor(1, 1, 1)
 end
 
+function ui.setWarbandIcon(icon)
+    icon:SetWidth(icon:GetHeight() * 43 / 49)
+    -- Crop the campfire cell in UIWarbandsIcons2x to its visible artwork.
+    icon:SetTexture(5855107)
+    icon:SetTexCoord(2 / 128, 45 / 128, 4 / 64, 53 / 64)
+end
+
 -- The toast scales as a whole; a continuous texture avoids filtered slice seams.
 function ui.rewardFrame(parent, x, y, w, h)
     local texture = parent:CreateTexture(nil, "BACKGROUND", nil, 0)
@@ -978,6 +1049,33 @@ function ui.icon(parent, x, y, size, name)
     ui.place(texture, parent, x, y, size, size)
     ui.setIcon(texture, name)
     return texture
+end
+
+function ui.crossButton(parent, x, y, width, height, onClick, tooltip)
+    local button = ui.place(CreateFrame("Button", nil, parent), parent, x, y, width, height)
+    local glyph = ui.icon(button, math.floor((width - 20) / 2), math.floor((height - 20) / 2), 20, "Close")
+    local function idle()
+        glyph:SetVertexColor(unpack(ui.muted))
+        glyph:SetAlpha(1)
+        if tooltip and GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+    end
+    idle()
+    button:SetScript("OnClick", onClick)
+    button:SetScript("OnEnter", function(self)
+        glyph:SetVertexColor(unpack(ui.gold))
+        if tooltip then
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            ui.tooltipTitle(atlas.L(tooltip))
+            GameTooltip:Show()
+        end
+    end)
+    button:SetScript("OnLeave", idle)
+    button:SetScript("OnHide", idle)
+    button:SetScript("OnMouseDown", function(_, key)
+        if key == "LeftButton" then glyph:SetAlpha(.65) end
+    end)
+    button:SetScript("OnMouseUp", function() glyph:SetAlpha(1) end)
+    return button
 end
 
 function ui.squareIcon(parent, x, y, size, color)

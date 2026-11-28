@@ -1,9 +1,11 @@
-# PawAtlas 0.3.31
+# PawAtlas 0.3.38
 
-## RU
+## 🇷🇺 Что нового
 
-🐾 Небольшие исправления.
+- В карточках торговцев уточнены цены, портреты и ограничения по фракции. У торговцев, редких существ и боссов убраны дубли близких точек на карте.
+- В поисках лучшего интерфейса и удобства
 
-## EN
+## 🇬🇧 What’s new
 
-🐾 Minor fixes.
+- Vendor cards now show more accurate prices, portraits, and faction restrictions. Duplicate nearby waypoints have been removed for vendors, rares, and bosses.
+- Exploring ways to make the interface easier to use

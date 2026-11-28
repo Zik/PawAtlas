@@ -80,6 +80,41 @@ function atlas.searchKey(text)
         :gsub("’", ""):gsub("'", ""):gsub("ё", "е"):match("^%s*(.-)%s*$"))
 end
 
+local expansionNames, expansionWords = {}, {}
+local function indexExpansionName(name, id)
+    local key = atlas.searchKey(name)
+    expansionNames[key] = id
+    for word in key:gmatch("%S+") do
+        expansionWords[word] = expansionWords[word] or {}
+        expansionWords[word][id] = true
+    end
+end
+for _, expansion in ipairs(atlas.expansions or {}) do
+    indexExpansionName(expansion.name, expansion.id)
+    indexExpansionName(expansion.id, expansion.id)
+    for _, alias in ipairs(expansion.aliases or {}) do indexExpansionName(alias, expansion.id) end
+end
+
+local function catalogTerms(key)
+    if not key or key == "" then return end
+    local terms = {}
+    for word in key:gmatch("%S+") do
+        local categories = {}
+        -- Count UTF-8 characters, so short Russian and English input behaves alike.
+        local _, length = word:gsub("[^\128-\191]", "")
+        local allowPrefix = length >= 3 or key ~= word
+        if allowPrefix or expansionNames[word] then
+            for indexed, ids in pairs(expansionWords) do
+                if indexed == word or (allowPrefix and indexed:sub(1, #word) == word) then
+                    for id in pairs(ids) do categories[id] = true end
+                end
+            end
+        end
+        terms[#terms + 1] = { word = word, categories = next(categories) and categories }
+    end
+    return terms
+end
+
 local keyboard = {}
 local englishKeys = "qwertyuiop[]asdfghjkl;'zxcvbnm,.`"
 local russianKeys = "йцукенгшщзхъфывапролджэячсмитьбюё"
@@ -88,13 +123,18 @@ for key, value in pairs({ ["{"] = "х", ["}"] = "ъ", [":"] = "ж", ['"'] = "э"
     ["<"] = "б", [">"] = "ю", ["~"] = "ё", ["/"] = ".", ["?"] = "," }) do keyboard[key] = value end
 
 function atlas.searchQuery(text)
-    local query = { key = atlas.searchKey(text) }
+    local query = { text = text, key = atlas.searchKey(text):gsub("%s+", " ") }
     local _, letters = text:gsub("[A-Za-z]", "")
     -- Keep single-letter, numeric and already-Cyrillic queries literal. The
     -- alternate is a keyboard layout, not a transliteration or typo correction.
     if letters >= 2 and not text:find("[\208\209][\128-\191]") then
-        local alternative = atlas.searchKey((text:lower():gsub(".", keyboard)))
+        local alternative = atlas.searchKey((query.key:gsub(".", keyboard)))
         if alternative ~= query.key then query.layout = alternative end
+    end
+    query.expansion = expansionNames[query.key] or expansionNames[query.layout]
+    if not query.expansion then
+        query.terms = catalogTerms(query.key)
+        query.layoutTerms = catalogTerms(query.layout)
     end
     return query
 end
@@ -102,6 +142,20 @@ end
 function atlas.matchesSearch(key, query)
     return key:find(query.key, 1, true) ~= nil
         or (query.layout ~= nil and key:find(query.layout, 1, true) ~= nil)
+end
+local function matchesCatalogTerms(key, category, terms)
+    for _, term in ipairs(terms) do
+        if not (term.categories and term.categories[category]) and not key:find(term.word, 1, true) then return false end
+    end
+    return true
+end
+
+function atlas.matchesMountSearch(mount, query)
+    if query.key == "" then return true end
+    local category = atlas.collectionCategory(mount)
+    if query.expansion then return category == query.expansion end
+    return matchesCatalogTerms(mount.key, category, query.terms)
+        or (query.layoutTerms ~= nil and matchesCatalogTerms(mount.key, category, query.layoutTerms))
 end
 for _, mount in ipairs(atlas.mounts) do
     mount.countKey = mount.art or tostring(mount.id)

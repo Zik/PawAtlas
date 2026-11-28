@@ -34,6 +34,7 @@ function atlas.makePlanSharing(parent, changed)
     local remove = ui.place(CreateFrame("Frame", nil, panel), panel, 0, 0, 420, 174)
     local nameForm = ui.place(CreateFrame("Frame", nil, panel), panel, 0, 0, 420, 174)
     local profile, revision, editedName = nil, 0, false
+    local activeOnOpen
 
     local function makeEdit(owner, x, y, width, height, multiline)
         local field = ui.place(CreateFrame("Frame", nil, owner), owner, x, y, width, height)
@@ -136,6 +137,7 @@ function atlas.makePlanSharing(parent, changed)
         local id, count = atlas.importPlan(input:GetText(), name:GetText())
         if id then
             profile = { id = id }
+            activeOnOpen = id
             updateExport(id)
             editedName = false
             input:SetText("")
@@ -209,7 +211,7 @@ function atlas.makePlanSharing(parent, changed)
     removeName.atlasGameText = true
     removeName:SetMaxLines(1)
     local confirmRemove = ui.action(remove, 254, 120, 144, 32, "Удалить", nil, function()
-        if profile and profile.id == atlas.activePlanID() and atlas.deletePlanProfile(profile.id) then
+        if profile and activeOnOpen == atlas.activePlanID() and atlas.deletePlanProfile(profile.id) then
             overlay:Hide()
             changed()
         end
@@ -225,7 +227,7 @@ function atlas.makePlanSharing(parent, changed)
         if not value:find("%S") then return end
         local saved
         if profile then
-            if profile.id ~= atlas.activePlanID() then overlay:Hide(); return end
+            if activeOnOpen ~= atlas.activePlanID() then overlay:Hide(); return end
             saved = atlas.renamePlan(profile.id, value)
         else
             saved = atlas.createPlan(value)
@@ -302,12 +304,14 @@ function atlas.makePlanSharing(parent, changed)
         revision = revision + 1
         lastInputValue = nil
         code:ClearFocus(); input:ClearFocus(); name:ClearFocus(); planName:ClearFocus()
-        profile = nil
+        profile, activeOnOpen = nil, nil
     end)
     function overlay:closeIfStale(activeID)
-        if profile and profile.id ~= activeID then self:Hide() end
+        if profile and activeOnOpen ~= activeID then self:Hide() end
     end
     function overlay:open(selected, delete)
+        if delete and selected.id == "personal" then return end
+        activeOnOpen = atlas.activePlanID()
         profile = selected
         updateExport(not delete and selected.id or nil)
         input:SetText("")
@@ -319,7 +323,8 @@ function atlas.makePlanSharing(parent, changed)
         showMode(delete and "remove" or "export")
     end
     function overlay:openName(selected)
-        if selected and (selected.id == "personal" or selected.id ~= atlas.activePlanID()) then return end
+        if selected and selected.id == "personal" then return end
+        activeOnOpen = atlas.activePlanID()
         profile = selected
         planName:SetText(selected and selected.name or "")
         nameError:Hide()

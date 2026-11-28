@@ -190,6 +190,18 @@ do
 end
 assert(entries[first].plan ~= entries[second].plan and entries[first].planOrder ~= entries[second].planOrder)
 assert(entries[first].plan ~= db.plan and entries[first].planOrder ~= db.planOrder)
+do
+    local active = atlas.activePlanID()
+    local source = assert(atlas.addImportedPlan("Source", { 2, 3 }))
+    local target = assert(atlas.addImportedPlan("Target", { 3, 7 }))
+    assert(atlas.selectPlan(source))
+    assert(not atlas.transferPlanTarget(2, source, "deleted") and entries[source].plan["2"])
+    assert(atlas.transferPlanTarget(2, source, target) and atlas.activePlanID() == source)
+    assert(not atlas.transferPlanTarget(2, source, target), "a stale menu cannot transfer the target again")
+    assert(atlas.transferPlanTarget(3, source, target), "moving into an existing goal merges membership")
+    assert(#entries[source].planOrder == 0 and table.concat(entries[target].planOrder, ",") == "3,7,2")
+    assert(atlas.deletePlanProfile(source) and atlas.deletePlanProfile(target) and atlas.selectPlan(active))
+end
 assert(atlas.isPlanned({ id = 3 }, second) and not atlas.isPlanned({ id = 3 }))
 assert(atlas.isPlanned({ id = 1 }) and not atlas.isPlanned({ id = 1 }, second))
 assert(#atlas.planTargets(false, second) == 2)
@@ -531,6 +543,24 @@ do
     assert(not dialog:IsShown() and entries[profile.id].name == profile.name and changed == 2)
     assert(atlas.selectPlan(previousActive))
 
+    local other = { id = assert(atlas.createPlan("Другой план")), name = "Другой план" }
+    assert(atlas.selectPlan(previousActive))
+    dialog:openName(other)
+    dialog:closeIfStale(previousActive)
+    assert(dialog:IsShown() and planName:GetText() == other.name)
+    planName:SetText("Другое имя")
+    confirmName.click()
+    assert(entries[other.id].name == "Другое имя" and atlas.activePlanID() == previousActive)
+    other.name = entries[other.id].name
+    dialog:open(other, true)
+    dialog:closeIfStale(previousActive)
+    assert(dialog:IsShown())
+    buttons["Удалить"].click()
+    assert(not entries[other.id] and entries[previousActive] and atlas.activePlanID() == previousActive)
+    dialog:openName({ id = "personal" })
+    dialog:open({ id = "personal" }, true)
+    assert(not dialog:IsShown())
+
     CreateFrame, CreateColor, atlas.ui, atlas.L, atlas.previewPlanImport =
         originalCreateFrame, originalCreateColor, originalUI, originalL, originalPreview
 end
@@ -823,6 +853,14 @@ do
     local summary = testAtlas.planSummary(ratstallion)
     assert(summary.total == 4 and summary.available == 4 and summary.totalAttempts == 0 and reads == before,
         "Ratstallion farming stays available with no daily or weekly attempts")
+    testAtlas.ui = {}
+    testAtlas.isBossLockoutSource = function(mount) return mount.encounter ~= nil end
+    setfenv(assert(loadfile("UI/PlannerSources.lua")), environment)("PawAtlas", testAtlas)
+    local label = testAtlas.ui.planStatusLabel
+    assert(label(state(aquilon, "Kyrian"), aquilon) == "Можно идти", "expired alt mark yields an open planner target")
+    assert(label("unknown", deathroc) == "Можно идти" and label("attempt", deathroc) == "Попытка использована")
+    assert(label(state(ratstallion), ratstallion) == "В процессе", "ongoing achievement has no lockout")
+    assert(label("boss", { id = 168 }) == "Босс убит")
     print("PawAtlas daily availability passed: Deathroc, Aquilon, covenant changes, offline expiry and repeatable Ratstallion")
 end
 
@@ -881,8 +919,221 @@ do
     rows=locks.bossDifficultyLockouts(mount)
     assert(#rows==1 and rows[1].shared and not rows[1].independent and #rows[1].difficultyIDs==2,
         "redirected difficulties share one lock rather than two independent attempts")
+    env.GetNumSavedInstances=function() return 1 end
+    env.GetSavedInstanceInfo=function() return "Raid",12345,250,15,true,false,0,true,25,"Heroic",2,1,false,100 end
+    env.GetSavedInstanceChatLink=function() return "|Hinstancelock:Player-1-1234:100:15:1|h[Raid]|h" end
+    env.GetSavedInstanceEncounterInfo=function(_,slot) return "Boss "..slot,slot,slot==1 end
+    locks.refreshBossLockouts(true)
+    local detail, liveIndex=locks.raidSaveForCharacter("Current",rows[1])
+    assert(liveIndex==1 and detail.link=="instancelock:Player-1-1234:100:15:1","native tooltip index and link belong to the saved lock")
+    assert(detail.id==12345 and detail.difficulty=="Heroic" and detail.total==2 and detail.defeated==1)
+    assert(detail.encounters[1].killed and detail.encounters[2].killed==false and detail.expires==1250)
+    assert(not locks.raidSaveForCharacter("Old",rows[1]),"another character never borrows current raid details")
+    characters.Saved.raidSaves=characters.Current.raidSaves
+    assert(select(2,locks.raidSaveForCharacter("Saved",rows[1]))==nil,"an alt cannot use a live instance index")
+    env.GetNumSavedInstances=function() return 0 end
+    locks.refreshBossLockouts(true)
+    assert(not locks.raidSaveForCharacter("Current",rows[1]) and locks.raidSaveForCharacter("Saved",rows[1])==detail)
+    now=1250
+    assert(not locks.raidSaveForCharacter("Saved",rows[1]),"expired raid details disappear without an alt login")
     env.C_RaidLocks.GetRedirectedDifficultyID=nil
     rows=locks.bossDifficultyLockouts(mount)
     assert(#rows==2 and rows[1].state=="unknown" and rows[1].independent==nil,"missing redirect API cannot promise independent attempts")
     print("PawAtlas raid modes passed: independent locks, redirects, old/new snapshots, repeated capture and offline expiry")
+end
+
+do
+    local container = { sourceKind = "Добыча", isRaid = true, sourceMap = 141, trackingCompatible = false,
+        difficulties = { [3] = true, [4] = true },
+        lootContainer = { encounter = 1094, instanceMap = 616, journalEncounter = 1617 } }
+    local cache = { sourceKind = "Добыча", isRaid = true, sourceMap = 141, difficulties = { [4] = true } }
+    local mount = { id = 246, kind = "Добыча", isRaid = true, sourceGroups = { container, cache } }
+    local characters, calls = { Current = { statistics = { ["246"] = 5 } } }, 0
+    local env = setmetatable({ MountAtlasAccountDB = { characters = characters }, MountAtlasDB = { planMigrated = true } },
+        { __index = _G })
+    env.UnitGUID = function() return "Current" end
+    env.GetServerTime = function() return 1000 end
+    env.GetNumSavedInstances = function() return 1 end
+    env.GetSavedInstanceInfo = function() return "L'Œil de l'éternité", 1, 250, 4, true, false, 0, true, 25, nil, 1, 1, false, 616 end
+    env.GetSavedInstanceEncounterInfo = function() return "Malygos", nil, true end
+    env.EJ_GetEncounterInfo = function(id)
+        assert(id == 1617, "get the boss name from the verified journal encounter")
+        return "Malygos", nil, nil, nil, nil, nil, 1094, 616
+    end
+    env.C_DateAndTime = { GetSecondsUntilWeeklyReset = function() return 500 end }
+    env.C_RaidLocks = {
+        GetRedirectedDifficultyID = function(map, id)
+            assert(map == 616, "use the raid's game map instead of the source pin's UiMap")
+            return id
+        end,
+        IsEncounterComplete = function(map, encounter, id)
+            assert(map == 616 and encounter == 1094 and (id == 3 or id == 4), "query the boss on each verified mode")
+            calls = calls + 1
+            return false
+        end,
+    }
+    local locks = { mounts = { mount }, worldBossLocks = {}, lootFrequency = function() return "weekly" end }
+    setfenv(assert(loadfile("Data/JournalData.lua")), env)("PawAtlas", locks)
+    setfenv(assert(loadfile("Core/Lockouts.lua")), env)("PawAtlas", locks)
+    setfenv(assert(loadfile("Core/WarbandPlan.lua")), env)("PawAtlas", locks)
+    locks.capturePlanSnapshot(true)
+    local saved = characters.Current.planStatus["246"]
+    assert(calls == 2 and #saved.difficultyStates == 1 and saved.state == "boss",
+        "the raid reward chest uses the confirmed shared 10/25 lock")
+    local mode = saved.difficultyStates[1]
+    assert(mode.shared and #mode.difficultyIDs == 2 and mode.state == "boss" and mode.expires == 1250,
+        "the saved 25-player boss kill also locks the 10-player mode")
+    local raidSave, liveIndex = locks.raidSaveForCharacter("Current", mode)
+    assert(liveIndex == 1 and raidSave.difficultyID == 4, "the shared row preserves the actual 25-player saved difficulty")
+    assert(#locks.bossDifficultyLockouts(mount, cache) == 0, "unverified cache cannot inherit the raid's boss")
+    characters.Alt = { planStatus = { ["246"] = saved } }
+    local offline = locks.bossDifficultyLockouts(mount, container, "Alt")
+    assert(calls == 2 and #offline == 1 and offline[1].state == "boss",
+        "raid chest modes of an offline character come from the snapshot")
+    characters.Old = { planStatus = { ["246"] = { difficultyStates = {
+        { map = 616, encounter = 1094, lockDifficultyID = 3, state = "available", expires = 1250 },
+    } } } }
+    assert(locks.bossDifficultyLockouts(mount, nil, "Old")[1].state == "unknown",
+        "a legacy snapshot of one eligible mode cannot certify availability of the new shared group")
+    locks.capturePlanSnapshot(true)
+    assert(characters.Current.statistics["246"] == 5 and #characters.Current.planStatus["246"].difficultyStates == 1,
+        "repeated lockout capture neither changes attempts nor duplicates modes")
+    print("PawAtlas raid chest locks passed: boss identity, shared Malygos 10/25 save, alternate cache and offline snapshot")
+end
+
+do
+    local env = setmetatable({ MountAtlasAccountDB = { characters = { Current = {}, Old = { planStatus = {
+        ["304"] = { state = "boss", updated = 900, expires = 1200,
+            difficultyStates = { { map = 603, encounter = 1143, lockID = 141, state = "boss", expires = 1200 } } },
+    } } } }, MountAtlasDB = { planMigrated = true } }, { __index = _G })
+    env.UnitGUID = function() return "Current" end
+    env.GetServerTime = function() return 1000 end
+    env.C_DateAndTime = { GetSecondsUntilWeeklyReset = function() return 400 end }
+    local complete, redirect = {}, {}
+    env.C_RaidLocks = {
+        GetRedirectedDifficultyID = function(map, id)
+            assert(map ~= 1762, "dungeon modes do not query raid redirection")
+            return redirect[id] or id
+        end,
+        IsEncounterComplete = function(map, encounter, id)
+            if map == 603 then
+                assert(encounter == 1143 and id == 14, "query Yogg-Saron's exact raid lock")
+            end
+            return complete[id] == true
+        end,
+    }
+    local locks = { worldBossLocks = {}, lootFrequency = function() return "weekly" end }
+    setfenv(assert(loadfile("Data/JournalData.lua")), env)("PawAtlas", locks)
+    setfenv(assert(loadfile("Core/Lockouts.lua")), env)("PawAtlas", locks)
+    setfenv(assert(loadfile("Core/WarbandPlan.lua")), env)("PawAtlas", locks)
+    locks.refreshBossLockouts(true)
+
+    for _, raid in ipairs({ { 967, 1299 }, { 1008, 1500 } }) do
+        local target = { id = 1, kind = "Рейд", map = raid[1], encounter = raid[2],
+            difficulties = { [3] = true, [4] = true, [5] = true, [6] = true, [7] = true } }
+        complete[6] = true
+        local rows = locks.bossDifficultyLockouts(target)
+        assert(#rows == 2 and #rows[1].difficultyIDs == 4 and rows[1].shared and rows[1].state == "boss",
+            "legacy normal and heroic share the weekly boss kill")
+        assert(rows[2].difficultyID == 7 and rows[2].independent and rows[2].state == "available",
+            "a separate LFR remains available when the shared lock is used")
+        target.difficulties = { [6] = true }
+        complete[6], complete[4] = nil, true
+        local row = locks.bossDifficultyLockouts(target)[1]
+        assert(row.state == "boss" and not row.shared and not row.independent and #row.difficultyIDs == 1,
+            "one eligible Heroic mode can already be locked by a Normal kill without adding Normal to its drop modes")
+        complete[4] = nil
+    end
+
+    local nighthold = { id = 2, kind = "Рейд", map = 1530, encounter = 1866, journalEncounter = 1737,
+        difficulties = { [14] = true, [15] = true, [16] = true } }
+    env.EJ_GetEncounterInfo = function(id)
+        if id == 1737 then return "Gul'dan", nil, nil, nil, nil, nil, 1866, 1530 end
+    end
+    complete[15] = true
+    local rows = locks.bossDifficultyLockouts(nighthold)
+    assert(#rows == 3 and rows[1].independent and rows[2].independent and rows[3].independent,
+        "the exact modern raid modes have distinct weekly locks")
+    assert(rows[1].state == "available" and rows[2].state == "boss" and rows[3].state == "available",
+        "Nighthold Heroic does not lock Normal or Mythic")
+    assert(locks.raidLootLockKey(616, 3) == locks.raidLootLockKey(616, 4)
+        and locks.raidLootLockKey(1530, 14) ~= locks.raidLootLockKey(1530, 15),
+        "the same shared grouping supplies stable loot deduplication keys")
+    redirect[14], complete[15] = 15, nil
+    env.GetNumSavedInstances = function() return 1 end
+    env.GetSavedInstanceInfo = function() return "The Nighthold", 1, 250, 14, true, false, 0, true, 25, "Normal", 1, 1, false, 1530 end
+    env.GetSavedInstanceEncounterInfo = function() return "Gul'dan", nil, true end
+    locks.refreshBossLockouts(true)
+    rows = locks.bossDifficultyLockouts(nighthold)
+    assert(#rows == 3 and rows[1].state == "unknown" and not rows[2].independent and not rows[2].shared
+        and rows[2].state == "available" and not locks.raidSaveForCharacter("Current", rows[2])
+        and locks.raidLootLockKey(1530, 14) == nil,
+        "conflicting native and DB2 group evidence cannot move the Normal saved kill onto Heroic")
+
+    local yogg = { id = 304, kind = "Добыча", sourceGroups = { {
+        sourceKind = "Босс", sourcePlaceKind = "Рейд", difficulties = { [14] = true },
+        lootContainer = { encounter = 1143, instanceMap = 603, journalEncounter = 1649 },
+    } } }
+    redirect[14], complete[14] = nil, true
+    assert(locks.bossDifficultyLockouts(yogg)[1].state == "boss" and locks.bossLockout(yogg) == "boss"
+        and locks.bossDifficultyLockouts(yogg, nil, "Old")[1].state == "boss"
+        and locks.planCharacterStatus(yogg, "Old") == "boss", "Yogg's raid save records the kill separately from chest eligibility")
+
+    local dungeon = { id = 1040, kind = "Добыча", isRaid = true, sourceGroups = { {
+        sourceKind = "Босс", sourcePlaceKind = "Подземелье", difficulties = { [23] = true },
+        lootContainer = { encounter = 2143, instanceMap = 1762 }, trackingCompatible = false,
+    } } }
+    complete[23] = true
+    assert(#locks.bossDifficultyLockouts(dungeon) == 0 and locks.bossLockout(dungeon) == "boss",
+        "a dungeon chest keeps dungeon lock logic independently of the parent raid classification")
+    print("PawAtlas raid groups passed: legacy Normal/Heroic/LFR, independent Nighthold, conflicting data, conditional and dungeon loot")
+end
+
+do
+    local mekkatorque = { sourceKind = "Босс", isRaid = true, journalEncounter = 2334,
+        difficulties = { [14] = true, [15] = true, [16] = true } }
+    local jaina = { sourceKind = "Босс", isRaid = true, journalEncounter = 2343, difficulties = { [17] = true } }
+    local mount = { id = 1217, kind = "Добыча", isRaid = true, sourceGroups = { mekkatorque, jaina } }
+    local env = setmetatable({
+        GetServerTime = function() return 1000 end,
+        C_DateAndTime = { GetSecondsUntilWeeklyReset = function() return 400 end },
+    }, { __index = _G })
+    env.EJ_GetEncounterInfo = function(id)
+        local encounter = id == 2334 and 2276 or id == 2343 and 2281
+        assert(encounter, "the route must use the actual journal encounter")
+        return id == 2334 and "High Tinker Mekkatorque" or "Lady Jaina Proudmoore",
+            nil, nil, nil, nil, nil, encounter, 2070
+    end
+    local normalKilled, raidFinderKilled, reads, redirect = true, false, 0
+    env.C_RaidLocks = {
+        GetRedirectedDifficultyID = function(_, mode) return mode == 17 and redirect or mode end,
+        IsEncounterComplete = function(map, encounter, mode)
+            assert(map == 2070 and (encounter == 2281 and mode == 17 or encounter == 2276 and mode >= 14 and mode <= 16),
+                "each source queries its own boss and actual difficulty")
+            reads = reads + 1
+            if mode == 17 then return raidFinderKilled end
+            return mode == 14 and normalKilled
+        end,
+    }
+    local locks = { worldBossLocks = {}, lootFrequency = function() return "weekly" end }
+    setfenv(assert(loadfile("Data/JournalData.lua")), env)("PawAtlas", locks)
+    setfenv(assert(loadfile("Core/Lockouts.lua")), env)("PawAtlas", locks)
+    assert(locks.raidLootLockKey(2070, 17) == "2070:lock:0", "Dazar'alor LFR's zero LockID is a verified weekly lock")
+    for _, mode in ipairs({ 14, 15, 16 }) do
+        assert(locks.raidLootLockKey(2070, 17) ~= locks.raidLootLockKey(2070, mode))
+    end
+    locks.refreshBossLockouts(true)
+    local rows = locks.bossDifficultyLockouts(mount)
+    assert(#rows == 4 and reads == 4 and rows[1].state == "boss" and rows[4].state == "available",
+        "normal Mekkatorque does not use Jaina's LFR attempt")
+    normalKilled, raidFinderKilled = false, true
+    rows = locks.bossDifficultyLockouts(mount)
+    assert(rows[1].state == "available" and rows[4].state == "boss" and rows[4].expires == 1400,
+        "Jaina's LFR kill does not mark the other modes")
+    raidFinderKilled = nil
+    assert(locks.bossDifficultyLockouts(mount, jaina)[1].state == "unknown", "an unavailable LFR reading stays unknown")
+    redirect, reads = 16, 0
+    assert(locks.bossDifficultyLockouts(mount, jaina)[1].state == "unknown" and reads == 0,
+        "conflicting live evidence cannot attach Jaina's LFR attempt to Mythic")
+    print("PawAtlas Dazar'alor LFR passed: separate keys, exact boss/difficulty, unavailable and conflicting data")
 end
