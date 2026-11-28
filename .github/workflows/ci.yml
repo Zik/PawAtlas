@@ -73,6 +73,15 @@ jobs:
           lua5.1 tools/test_source_details.lua
           lua5.1 tools/test_vendor_prices.lua
           lua5.1 tools/test_event_reminders.lua
+      # BigWigs skips branch pushes when any local tag points at HEAD.
+      # Drop those refs only in the branch runner so it builds its own ZIP.
+      - name: Prepare branch checkout for packaging
+        if: github.event_name == 'push' && github.ref_type == 'branch'
+        shell: bash
+        run: |
+          git tag --points-at HEAD | while IFS= read -r tag; do
+            git tag -d -- "$tag"
+          done
       - name: Build ZIP with BigWigs Packager
         uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2
         with:
