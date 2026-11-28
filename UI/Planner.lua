@@ -1028,7 +1028,7 @@ function atlas.makePlanner(parent, openMount, openExpansion)
         end)
         local function highlightProgress(hovered)
             row.progress:SetAlpha(hovered and 1 or .85)
-            if row.statusColor and row.statusColor ~= ui.completedStatus then
+            if row.statusColor and row.statusColor ~= ui.mint then
                 local color = row.statusColor
                 row.status:SetTextColor(math.min(1, color[1] + (hovered and .12 or 0)),
                     math.min(1, color[2] + (hovered and .12 or 0)),
@@ -1129,13 +1129,14 @@ function atlas.makePlanner(parent, openMount, openExpansion)
             row.detail:SetText("")
             if sourceButton.canOpen and total > 0 then row.warbandProgress = progress end
         end
-        local color = ui.completedPlanStatusColor(row.status:GetText()) or complete and ui.mint or ui.paper
+        local color = complete and ui.mint or ui.paper
         row.icon:SetDesaturated(complete)
         row.place:SetTextColor(unpack(complete and ui.muted or ui.gold))
         row.name:SetTextColor(unpack(complete and ui.muted or ui.paper))
         for _, dot in ipairs(row.grip) do dot:SetAlpha(complete and .42 or .72) end
         ui.setIcon(row.check, complete and "ObjectiveComplete" or "Route")
-        row.check:SetVertexColor(unpack(complete and { 1, 1, 1 } or ui.gold))
+        row.check:SetDesaturated(complete)
+        row.check:SetVertexColor(unpack(complete and ui.mint or ui.gold))
         row.statusColor = color
         row.status:SetTextColor(unpack(color))
         row.progress:SetAlpha(.85)
