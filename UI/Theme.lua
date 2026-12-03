@@ -11,6 +11,118 @@ ui.muted = { .635, .694, .737 }
 ui.mint = { .63, .82, .73 }
 ui.completedStatus = { 0, 1, 0 }
 
+local nonbreakingSpace = "\194\160"
+local linkPunctuation = "[.,!?:;%)%]%}]+"
+function ui.inlineName(text)
+    -- Preserve spaces inside texture paths while binding the visible words and icon.
+    if not text:find(" ", 1, true) then return text end
+    if not text:find("|[TA]") then return (text:gsub(" ", nonbreakingSpace)) end
+    local parts, start = {}, 1
+    for first, texture, after in text:gmatch("()(|[TA][^|]*|[ta])()") do
+        parts[#parts + 1] = text:sub(start, first - 1):gsub(" ", nonbreakingSpace)
+        parts[#parts + 1], start = texture, after
+    end
+    parts[#parts + 1] = text:sub(start):gsub(" ", nonbreakingSpace)
+    return table.concat(parts)
+end
+
+function ui.inlineLinks(text)
+    if type(text) ~= "string" or not text:find("|H", 1, true) then return text end
+    -- Some journal captions place the icon immediately before the colored link.
+    text = text:gsub("(|[TA][^|]*|[ta])( +)(|c%x%x%x%x%x%x%x%x)(|H[^|]+|h)", "%3%4%1%2")
+        :gsub("(|[TA][^|]*|[ta])( +)(|H[^|]+|h)", "%3%1%2")
+    -- Put the count inside the display caption so the whole resource wraps as one link.
+    -- Native fonts use "x" in place of the multiplication sign.
+    text = text:gsub("(%d+) (%S+) (|?[^%s|]*)(|H(%a+):[^|]+|h)", function(count, sign, color, link, kind)
+        if (sign == "×" or sign == "x") and (kind == "item" or kind == "currency")
+            and (color == "" or color:sub(1, 2) == "|c") then
+            return color .. link .. count .. nonbreakingSpace .. sign .. nonbreakingSpace
+        end
+    end)
+    local parts, cursor = {}, 1
+    while true do
+        local first, last, link, label = text:find("(|H[^|]+|h)(.-)|h", cursor)
+        if not first then break end
+        local after = last + 1
+        if text:sub(after, after + 1) == "|r" then after = after + 2 end
+        local punctuation = text:match("^" .. linkPunctuation, after)
+        -- Keep punctuation in the displayed link and restore the default color.
+        -- The reset also marks where the original caption ends for click handlers.
+        parts[#parts + 1] = text:sub(cursor, first - 1) .. link .. ui.inlineName(label)
+        if punctuation then
+            parts[#parts + 1] = "|r" .. punctuation .. "|h"
+            cursor = after + #punctuation
+        else
+            parts[#parts + 1] = "|h"
+            cursor = last + 1
+        end
+    end
+    parts[#parts + 1] = text:sub(cursor)
+    return table.concat(parts)
+end
+
+function ui.sourceLinkText(text)
+    if type(text) ~= "string" then return text end
+    local original, changed = text:gsub("(|H[^|]+|h.-)|r" .. linkPunctuation .. "|h", "%1|h", 1)
+    if changed > 0 and original:match("^|c") and not original:match("|r$") then
+        return original .. "|r"
+    end
+    return original
+end
+
+-- Native FontStrings can break at inline textures even inside a hyperlink.
+-- Wrap at ordinary spaces with the whole rendered link counted as one word.
+function ui.wrapInlineResources(text, width, measure)
+    local result, cursor, line = {}, 1, ""
+    while cursor <= #text do
+        local gap = text:match("^[ \t]*", cursor)
+        cursor = cursor + #gap
+        local newline = text:match("^|n", cursor) or text:match("^\r?\n", cursor) or text:match("^\r", cursor)
+        if newline then
+            result[#result + 1], result[#result + 2] = line, newline == "\r" and "\n" or newline
+            line, cursor = "", cursor + #newline
+        elseif cursor <= #text then
+            local limit = cursor
+            while true do
+                local boundary = text:find("[ \t\r\n|]", limit)
+                if not boundary then
+                    limit = #text + 1
+                    break
+                end
+                local token = text:sub(boundary, boundary + 1)
+                if token == "|n" or text:sub(boundary, boundary) ~= "|" then
+                    limit = boundary
+                    break
+                end
+                local markup = text:match("^|H[^|]+|h.-|h", boundary)
+                    or text:match("^|T[^|]*|t", boundary)
+                    or text:match("^|A[^|]*|a", boundary)
+                limit = boundary + (markup and #markup or 2)
+            end
+            local word = text:sub(cursor, limit - 1)
+            local combined = line .. gap .. word
+            if line ~= "" and measure(combined) > width then
+                result[#result + 1] = line .. "\n"
+                line, combined = "", word
+            end
+            -- A link wider than the whole column must still expose the full name.
+            if line == "" and measure(word) > width then
+                combined = combined:gsub("(|H[^|]+|h)(.-)|h", function(link, label)
+                    return link .. label:gsub(nonbreakingSpace, " ") .. "|h"
+                end)
+            end
+            line = combined
+            cursor = limit
+        end
+    end
+    result[#result + 1] = line
+    return table.concat(result)
+end
+
+function ui.hasInlineResourceCount(text)
+    return type(text) == "string" and text:find("|H[^|]+|h%d+" .. nonbreakingSpace) ~= nil
+end
+
 -- Native tooltip fonts have narrower glyph coverage than bundled UI fonts.
 -- Apply this only to our text, leaving Blizzard's item tooltip and fonts intact.
 local approximateSymbol = "|TInterface\\AddOns\\PawAtlas\\Media\\Controls\\Approximate.tga:0:0|t"
@@ -40,11 +152,11 @@ function ui.unavailableText(text)
 end
 
 function ui.tooltipTitle(text, ...)
-    GameTooltip:SetText(ui.safeText(ui.unavailableText(text)), ...)
+    GameTooltip:SetText(ui.inlineLinks(ui.safeText(ui.unavailableText(text))), ...)
 end
 
 function ui.tooltipLine(text, ...)
-    GameTooltip:AddLine(ui.safeText(ui.unavailableText(text)), ...)
+    GameTooltip:AddLine(ui.inlineLinks(ui.safeText(ui.unavailableText(text))), ...)
 end
 
 function ui.characterTooltip(character)
@@ -66,7 +178,7 @@ function ui.attemptTooltip(count)
     ui.tooltipLine(atlas.L("Всего по персонажам отряда"), 1, 1, 1)
 end
 
-function ui.attemptShareHint()
+function ui.shareLinkHint()
     ui.tooltipLine(" ")
     ui.tooltipLine(atlas.L("Shift + ЛКМ — вставить ссылку в открытый чат"), unpack(ui.muted))
 end
@@ -93,7 +205,7 @@ function ui.hideTooltipIn(frame, keepOwner)
 end
 
 function ui.coloredMountName(mount)
-    return atlas.qualityText(atlas.displayMountName(mount), atlas.mountDisplayQuality(mount.id))
+    return atlas.qualityText(ui.inlineName(atlas.displayMountName(mount)), atlas.mountDisplayQuality(mount.id))
 end
 
 function ui.rewardText(name)
@@ -121,7 +233,7 @@ function ui.tooltipSourceText(text, color)
     if not text or text == "" then return end
     text = atlas.cardItemIcons(atlas.sourceInlineLinks(text))
     local r, g, b = unpack(color or ui.paper)
-    local rewardLabel = atlas.L("Награда")
+    local rewardLabel, achievementLabel = atlas.L("Награда"), atlas.L("Достижение")
     for line in (text .. "\n"):gmatch("(.-)\n") do
         local label = line:match("^([^:|]+):%s*%S")
         if label and sourceTooltipLabels[label] then
@@ -132,7 +244,8 @@ function ui.tooltipSourceText(text, color)
             end
             line = "|cff9fddeb" .. line:sub(1, last) .. "|r" .. value
         end
-        ui.tooltipLine(line ~= "" and line or " ", r, g, b, label == nil or label ~= rewardLabel)
+        local singleLine = label and (label == rewardLabel or label == achievementLabel or sourceTooltipLabels[label] == "quest")
+        ui.tooltipLine(line ~= "" and line or " ", r, g, b, not singleLine)
     end
 end
 
@@ -267,7 +380,9 @@ function ui.sourceAddress(source, place)
         local child = english and pair.englishChild or pair.child
         if (singlePlace(first) == parent and singlePlace(second) == child)
             or (singlePlace(first) == child and singlePlace(second) == parent) then
-            return parent .. " · " .. child, both, pair.childMap
+            local label = atlas.sourcePlaceLabel(pair.parentMap, pair.parent, pair.englishParent) .. " · "
+                .. atlas.sourcePlaceLabel(pair.childMap, pair.child, pair.englishChild)
+            return parent .. " · " .. child, both, pair.childMap, label
         end
     end
 end
@@ -492,6 +607,29 @@ function ui.questChainSummary(chain)
     return ui.questChainLink(chain.finalQuest, name) or name
 end
 
+local function questHeading(section, missing)
+    local id = section.progressQuest.id
+    local link = atlas.sourceQuestReference(id)
+    if not link and missing then missing[id] = true end
+    return link and link:match("|h%[(.-)%]|h") or atlas.dataName(section.progressQuest)
+        or (atlas.getLocale() == "ruRU" and section.title or section.englishTitle)
+        or atlas.L("Задание") .. " #" .. id
+end
+function ui.questProgressHeading(section, missing)
+    if not section.progressAlternatives then return questHeading(section, missing) end
+    local titles, seen = {}, {}
+    for _, alternative in ipairs(section.progressAlternatives) do
+        local title = questHeading(alternative, missing)
+        local faction = alternative.progressQuest.faction
+        if faction == "Alliance" or faction == "Horde" then
+            title = title .. " (" .. atlas.L(faction == "Alliance" and "Альянс" or "Орда") .. ")"
+        end
+        if not seen[title] then
+            titles[#titles + 1], seen[title] = title, true
+        end
+    end
+    return table.concat(titles, " / ")
+end
 local questStepStatus = { complete = "Выполнено", active = "В процессе", incomplete = "Не выполнено" }
 
 function ui.questChainTooltip(chain, grant, hoveredQuestID, visibleNote, reward)
@@ -507,18 +645,17 @@ function ui.questChainTooltip(chain, grant, hoveredQuestID, visibleNote, reward)
     end
     local condition = english and grant.englishCondition or grant.condition and atlas.L(grant.condition)
     if condition and condition ~= visibleNote then details[#details + 1] = condition end
-    local complete, total, _, _, states, finalCompleted = atlas.questChainProgress(chain, chain.stageTitle ~= nil)
-    if complete > 0 then details[#details + 1] = atlas.L("Выполнено: %d / %d", complete, total) end
+    local complete, total, _, _, states, _, known = atlas.questChainProgress(chain, chain.stageTitle ~= nil)
+    if known and complete > 0 then details[#details + 1] = atlas.L("Выполнено: %d / %d", complete, total) end
     if states then
         local prerequisite = chain.prerequisite
         local group = english and prerequisite.englishGroup or prerequisite.group
         details[#details + 1] = atlas.L("Требуется") .. ": " .. group .. " · |cffffd200" .. atlas.dataName(prerequisite) .. "|r"
         local title = atlas.dataName(chain.stageTitle)
         for index, id in ipairs(chain.quests) do
-            if id ~= chain.finalQuest then
-                local status = questStepStatus[finalCompleted and "complete" or states[id]]
-                details[#details + 1] = ("%d. |cffffd200%s|r · %s"):format(index, title, status and atlas.L(status) or "—")
-            end
+            local status = questStepStatus[states[id]]
+            details[#details + 1] = ("%d. |cffffd200%s|r · %s"):format(index,
+                id == chain.finalQuest and name or title, status and atlas.L(status) or "—")
         end
     end
     details[#details + 1] = ui.rewardText(reward)
@@ -562,6 +699,33 @@ function ui.probabilityText(fraction, guaranteed)
     local formatted = string.format("%.2f", percent):gsub("0+$", ""):gsub("%.$", "")
     if russian then formatted = formatted:gsub("%.", ",") end
     return "≈ " .. formatted .. " %"
+end
+
+function ui.tooltipChanceLine(label, fraction, guaranteed)
+    local value = ui.probabilityText(fraction, guaranteed)
+    if fraction ~= nil then
+        value = CreateColor(unpack(ui.probabilityColor(fraction))):WrapTextInColorCode(value)
+    end
+    ui.tooltipLine(atlas.L(label, value), 1, 1, 1, false)
+end
+
+function ui.tooltipChanceNotes(perAttempt, cumulative, fixedRate)
+    local red, green, blue = unpack(ui.muted)
+    if fixedRate and perAttempt and perAttempt > 0 and perAttempt < 1 then
+        ui.tooltipLine(atlas.L("Шанс одинаков в каждой попытке."), red, green, blue, true)
+    end
+    if cumulative ~= nil then
+        ui.tooltipLine(atlas.L("За все попытки — шанс получить добычу хотя бы раз."), red, green, blue, true)
+    end
+end
+
+function ui.starterLootChance(record, starterID)
+    if not record or record.item ~= starterID or type(record.rate) ~= "number" or record.rate < 1 then return end
+    -- A published rate can be approximate while its eligible roll stays the same.
+    local singleRoll = record.method == "NPC" and record.npcs and #record.npcs == 1
+        or record.method == "LOOT_TOAST" and record.toastItems and #record.toastItems == 1
+    local fixedRate = singleRoll and not (record.variants or record.unverifiedEligibility or record.contentsRate or record.overall)
+    return 1 / record.rate, record.rateEstimated == true, fixedRate == true
 end
 
 function ui.place(object, parent, x, y, w, h)
@@ -657,9 +821,10 @@ function ui.journalDialog(parent, name, width, height, closeOnOutside)
     return overlay, dialog
 end
 
-function ui.text(parent, x, y, w, h, size, value, color)
+function ui.text(parent, x, y, w, h, size, value, color, guideFont)
     local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     ui.place(fs, parent, x, y, w, h)
+    fs.atlasGuideFont = guideFont
     ui.setFont(fs, size)
     ui.bindText(fs)
     fs:SetJustifyH("LEFT")
@@ -762,7 +927,7 @@ end
 function ui.waypointAction(mount, point, points, button)
     if button == "RightButton" then
         if atlas.hasTomTomWaypoints() and ui.waypointGroupSize(points) > 1 then
-            return atlas.L("Метки поставлены: %d", atlas.addSourceWaypoints(points))
+            return atlas.L("Метки поставлены: %d", atlas.addSourceWaypoints(points, mount))
         end
     else
         return atlas.openSource(mount, point)
@@ -1006,9 +1171,78 @@ function ui.characterClassColor(record)
     return color and { color.r, color.g, color.b } or ui.paper
 end
 
+local function hidePinTooltip(pin)
+    if GameTooltip:IsOwned(pin) then GameTooltip:Hide() end
+end
+local function updatePin(pin)
+    pin.shade:SetShown(pin.hovered == true)
+    pin.icon:SetColorTexture(unpack(pin.hovered and { 1, .90, .63 } or pin.pinned and ui.gold or ui.muted))
+    pin.center:SetShown(not pin.pinned)
+end
+local function showPinTooltip(pin)
+    if not pin.guid then return end
+    GameTooltip:SetOwner(pin, "ANCHOR_TOP")
+    ui.tooltipTitle(atlas.L(pin.pinned and "Открепить персонажа" or "Закрепить персонажа"))
+    GameTooltip:Show()
+end
+
+function ui.characterPinButton(row, x, y, list)
+    local pin = ui.button(row, x, y, 28, 28, function(self)
+        local character = row.item
+        if not character or not character.guid then return end
+        hidePinTooltip(self)
+        atlas.setAccountCharacterPinned(character.guid, not character.pinned)
+    end)
+    pin.shade = ui.fill(pin, 0, 0, 28, 28, { .92, .76, .44, .12 })
+    pin.shade:Hide()
+    pin.icon = ui.fill(pin, 8, 8, 12, 12, ui.muted)
+    pin.icon:SetDrawLayer("ARTWORK")
+    pin.icon:SetRotation(math.pi / 4)
+    pin.center = ui.fill(pin, 11, 11, 6, 6, ui.ink)
+    pin.center:SetDrawLayer("ARTWORK", 1)
+    pin.center:SetRotation(math.pi / 4)
+    pin:ClearHighlightTexture()
+    pin:EnableMouseWheel(true)
+    pin:SetScript("OnMouseWheel", function(_, delta) list:scroll(-delta) end)
+    pin:SetScript("OnEnter", function(self)
+        self.hovered = true
+        updatePin(self)
+        showPinTooltip(self)
+    end)
+    local function clearPinHover(self)
+        self.hovered = false
+        updatePin(self)
+        hidePinTooltip(self)
+    end
+    pin:SetScript("OnLeave", clearPinHover)
+    pin:SetScript("OnHide", clearPinHover)
+    function pin:setCharacter(character)
+        if self.guid ~= character.guid then hidePinTooltip(self) end
+        self.guid, self.pinned = character.guid, character.pinned
+        self:SetShown(self.guid ~= nil)
+        updatePin(self)
+        if self.hovered and self:IsMouseOver() then showPinTooltip(self) end
+    end
+    return pin
+end
+
+local classIconSheet = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
+
+function ui.mountClassLabel(mount)
+    local name, class = atlas.mountClassName(mount)
+    if not class then return name end
+    local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    if color and color.colorStr then name = "|c" .. color.colorStr .. name .. "|r" end
+    local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
+    local icon = coords and ("|T%s:14:14:0:0:256:256:%.0f:%.0f:%.0f:%.0f|t"):format(
+        classIconSheet, coords[1] * 256, coords[2] * 256, coords[3] * 256, coords[4] * 256)
+        or ("|A:classicon-%s:14:14|a"):format(class:lower())
+    return ui.inlineName(icon .. " " .. name)
+end
+
 function ui.setCharacterClassIcon(texture, record)
     local coords = record and record.class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[record.class]
-    texture:SetTexture(coords and "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
+    texture:SetTexture(coords and classIconSheet
         or "Interface\\Icons\\INV_Misc_QuestionMark")
     texture:SetTexCoord(unpack(coords or { 0, 1, 0, 1 }))
     texture:SetVertexColor(1, 1, 1)
@@ -1261,7 +1495,7 @@ function ui.transition(frame, duration, draw)
     draw(0)
 end
 
-local function flatButtonSkin(button, primary, warmFill)
+function ui.flatButtonSkin(button, primary, warmFill)
     local skin, slices = {}, {}
     button.flatSkin = skin
     for row = 1, 3 do
@@ -1433,7 +1667,7 @@ function ui.action(parent, x, y, w, h, label, icon, callback, field, warmFill)
         return ornateAction(parent, x, y, w, h, label, icon, callback, field)
     end
     local button = actionButton(parent, x, y, w, h, label, icon, callback)
-    local skin = flatButtonSkin(button, field, warmFill)
+    local skin = ui.flatButtonSkin(button, field, warmFill)
     local dropdownStyle
     skin.onStateChanged = function(enabled, active, hovered)
         if dropdownStyle then

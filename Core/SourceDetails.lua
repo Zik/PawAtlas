@@ -8,8 +8,29 @@ local factionNames, factionScan, factionIndexed = {}, false, false
 local majorFactionNames = {}
 local quietFactionUntil = 0
 local refreshQueued, mountQualitiesQueued = false, false
-local questLoads, sourceItemLoads = {}, {}
+local questLoads, sourceItemLoads, spellLoads = {}, {}, {}
 local mountQualityItems = {}
+local cardDependencies
+
+local function waitForCardData(kind, id)
+    if not cardDependencies then return end
+    local ids = cardDependencies[kind] or {}
+    cardDependencies[kind] = ids
+    ids[id] = true
+end
+
+function atlas.collectCardDependencies(render, ...)
+    local previous, dependencies = cardDependencies, {}
+    cardDependencies = dependencies
+    local ok, err = pcall(render, ...)
+    cardDependencies = previous
+    if not ok then error(err, 0) end
+    return dependencies
+end
+
+local function cardDataChanged(kind, id)
+    if atlas.refreshPendingCard then atlas.refreshPendingCard(kind, id) end
+end
 
 local function respawnText(window)
     if not window then return end
@@ -53,6 +74,11 @@ end
 local function number(value)
     return readable(value) and type(value) == "number" and value >= 0 and value < math.huge
 end
+local function guideLabel(value)
+    if readable(value) and type(value) == "string" and value ~= "" and not value:find("[|\r\n]") then
+        return value
+    end
+end
 local function plain(text)
     return (text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
         :gsub("|H.-|h(.-)|h", "%1"):gsub("|T.-|t", ""):gsub("|A.-|a", ""))
@@ -89,17 +115,48 @@ local function notify()
     end)
 end
 
+local questRetryTimes = {}
+local function requestQuest(id, retry, prefetch)
+    if not retry and not prefetch and questLoads[id] == "prefetch" then questLoads[id] = "pending"; return end
+    if questLoads[id] == (retry and "retry" or nil) and C_QuestLog and C_QuestLog.RequestLoadQuestByID then
+        questLoads[id] = retry and "retryPending" or prefetch and "prefetch" or "pending"
+        if retry then questRetryTimes[id] = GetTime() end
+        C_QuestLog.RequestLoadQuestByID(id)
+    end
+end
+
+local function nativeSourceQuestLink(id)
+    local link = GetQuestLink and GetQuestLink(id)
+    if readable(link) and type(link) == "string" and link:find("|Hquest:" .. id .. ":", 1, true)
+        and guideLabel(link:match("|h%[(.-)%]|h")) then
+        return link
+    end
+end
+
+local function nativeQuestTitle(id)
+    if C_QuestLog and C_QuestLog.GetTitleForQuestID then
+        return guideLabel(C_QuestLog.GetTitleForQuestID(id))
+    end
+end
+
+-- A visible chain can outlive a lost load event or an early cache notification.
+function atlas.retryMissingQuestTitle(id)
+    if not number(id) or id <= 0 or nativeSourceQuestLink(id) or nativeQuestTitle(id) then return end
+    local state = questLoads[id]
+    if not (C_QuestLog and C_QuestLog.RequestLoadQuestByID) or state == "retry"
+        or questRetryTimes[id] and GetTime() - questRetryTimes[id] < 5 then return end
+    questLoads[id] = "retry"
+    requestQuest(id, true)
+end
+
 function atlas.sourceQuestLink(id)
     if not number(id) or id <= 0 then return end
-    local link = GetQuestLink and GetQuestLink(id)
-    if type(link) == "string" and link:find("|Hquest:" .. id .. ":", 1, true) then
+    local link = nativeSourceQuestLink(id)
+    if link then
         questLoads[id] = nil
         return link
     end
-    if not questLoads[id] and C_QuestLog and C_QuestLog.RequestLoadQuestByID then
-        questLoads[id] = "pending"
-        C_QuestLog.RequestLoadQuestByID(id)
-    end
+    requestQuest(id)
 end
 
 function atlas.sourceQuestReference(id, fallback)
@@ -107,10 +164,11 @@ function atlas.sourceQuestReference(id, fallback)
     local link = atlas.sourceQuestLink(id)
     if link then return link end
     local journal = C_QuestLog
-    local title = journal and journal.GetTitleForQuestID and journal.GetTitleForQuestID(id)
-    if not readable(title) or title == "" then title = nil end
-    local label = fallback or title
-    if type(label) == "string" and label ~= "" and not label:find("[|\r\n]") then
+    local title = nativeQuestTitle(id)
+    local state = questLoads[id]
+    if not title and (state == "pending" or state == "retry" or state == "retryPending") then waitForCardData("quest", id) end
+    local label = title or guideLabel(fallback)
+    if label then
         local level = title and journal.GetQuestDifficultyLevel and journal.GetQuestDifficultyLevel(id)
         return ("|cffffff00|Hquest:%d:%d|h[%s]|h|r"):format(id, number(level) and level or 0, label)
     end
@@ -121,7 +179,7 @@ local function itemNameInLocale(name, english, russian)
     local label = name:match("^%s*%[(.-)%]%s*$") or name
     if atlas.getLocale() == "ruRU" and label:find("%a") and not label:find("[\128-\255]") then
         local englishLabel = english and (english:match("^%s*%[(.-)%]%s*$") or english)
-        if label ~= name or label == englishLabel or russian and russian:find("[\208\209]") then return end
+        if label ~= name or label == englishLabel or not russian or russian:find("[\208\209]") then return end
     end
     return label
 end
@@ -137,11 +195,17 @@ function atlas.itemReferenceName(id)
     return (ITEM or (atlas.getLocale() == "ruRU" and "Предмет" or "Item")) .. " #" .. id
 end
 
-local function requestSourceItem(id)
-    if not sourceItemLoads[id] and C_Item and C_Item.RequestLoadItemDataByID then
-        sourceItemLoads[id] = "pending"
+local function requestSourceItem(id, retry, prefetch)
+    if not retry and not prefetch and sourceItemLoads[id] == "prefetch" then sourceItemLoads[id] = "pending"; return end
+    if sourceItemLoads[id] == (retry and "retry" or nil) and C_Item and C_Item.RequestLoadItemDataByID then
+        sourceItemLoads[id] = retry and "retryPending" or prefetch and "prefetch" or "pending"
         C_Item.RequestLoadItemDataByID(id)
     end
+end
+
+local function sourceItemPending(id)
+    local state = sourceItemLoads[id]
+    return state == "pending" or state == "retry" or state == "retryPending"
 end
 
 local qualityRGB = {
@@ -172,13 +236,31 @@ function atlas.qualityText(text, quality)
     return prefix and prefix .. text .. "|r" or text
 end
 
-function atlas.sourceItemInfo(id)
-    if not number(id) or id <= 0 or id % 1 ~= 0 then return end
+local itemDetails, itemLocale = {}, nil
+local function readSourceItem(id)
+    local locale = atlas.getLocale()
+    if itemLocale ~= locale then itemDetails, itemLocale = {}, locale end
+    local cached = itemDetails[id]
+    if cached then return cached.name, cached.link, cached.quality end
     local name, link, quality
     if C_Item and C_Item.GetItemInfo then name, link, quality = C_Item.GetItemInfo(id) end
     if not number(quality) and C_Item and C_Item.GetItemQualityByID then quality = C_Item.GetItemQualityByID(id) end
-    if not readable(name) or type(name) ~= "string" or name == "" or not number(quality) then requestSourceItem(id) end
+    if number(quality) and guideLabel(name) and itemNameInLocale(name) and readable(link) and type(link) == "string"
+        and tonumber(link:match("|Hitem:(%d+)[:|]")) == id then
+        itemDetails[id] = { name = name, link = link, quality = quality }
+    end
     return name, link, number(quality) and quality or nil
+end
+
+function atlas.sourceItemInfo(id)
+    if not number(id) or id <= 0 or id % 1 ~= 0 then return end
+    local name, link, quality = readSourceItem(id)
+    local missingName = not guideLabel(name)
+    if missingName or quality == nil then
+        requestSourceItem(id)
+        if missingName and sourceItemPending(id) then waitForCardData("item", id) end
+    end
+    return name, link, quality
 end
 
 function atlas.mountDisplayQuality(id)
@@ -192,27 +274,51 @@ function atlas.mountDisplayQuality(id)
         item = record.item
     end
     if item then
-        quality = select(3, atlas.sourceItemInfo(item))
-        if not quality and sourceItemLoads[item] == "pending" then mountQualityItems[item] = true end
+        quality = select(3, readSourceItem(item))
+        if quality == nil then
+            requestSourceItem(item)
+            if sourceItemPending(item) then
+                waitForCardData("item", item)
+                mountQualityItems[item] = true
+            end
+        end
         return quality
+    end
+end
+
+local function itemLinkForID(link, id)
+    return readable(link) and type(link) == "string" and tonumber(link:match("|Hitem:(%d+)[:|]")) == id
+end
+
+function atlas.trackCardItemLinks(text)
+    if not cardDependencies then return end
+    for rawID in text:gmatch("|Hitem:(%d+)") do
+        local id = tonumber(rawID)
+        if sourceItemPending(id) then
+            local _, link = readSourceItem(id)
+            if not itemLinkForID(link, id) then waitForCardData("item", id) end
+        end
     end
 end
 
 function atlas.sourceItemReference(id, fallback)
     if not number(id) or id <= 0 or id % 1 ~= 0 then return fallback end
-    local name, link
-    if C_Item and C_Item.GetItemInfo then name, link = C_Item.GetItemInfo(id) end
-    local native = itemNameInLocale(name, nil, fallback)
+    local name, link, quality = readSourceItem(id)
+    local native = not fallback and guideLabel(name) or itemNameInLocale(name, nil, fallback)
     local label = native or itemNameInLocale(fallback) or atlas.itemReferenceName(id)
-    if readable(link) and type(link) == "string" and tonumber(link:match("|Hitem:(%d+)")) == id then
-        return native and link or (link:gsub("|h.-|h", function() return "|h[" .. label .. "]|h" end, 1))
+    if itemLinkForID(link, id) then
+        return (native or not fallback) and link or (link:gsub("|h.-|h", function() return "|h[" .. label .. "]|h" end, 1))
     end
     -- Keep the exact link usable while the client loads its name/quality.
     requestSourceItem(id)
-    return "|Hitem:" .. id .. "|h[" .. label .. "]|h"
+    if sourceItemPending(id) then waitForCardData("item", id) end
+    return atlas.qualityText("|Hitem:" .. id .. "|h[" .. label .. "]|h", quality)
 end
 
 function atlas.sourceItemLinks(text)
+    text = text:gsub("{[iI][tT][eE][mM]:(%d+)}", function(id)
+        return atlas.sourceItemReference(tonumber(id))
+    end)
     return (text:gsub("{[iI][tT][eE][mM]:(%d+):([^{}]+)}", function(id, fallback)
         return atlas.sourceItemReference(tonumber(id), fallback)
     end))
@@ -230,8 +336,11 @@ function atlas.cardItemIcons(text)
         local label = plain(caption):gsub("|cn[%w_]+:", ""):gsub("^%s*%[%s*%]%s*$", "")
         if number(id) and id > 0 and label:find("%S") then
             local current = before:match("(|c%x%x%x%x%x%x%x%x)$") or before:match("(|cn[%w_]+:)$")
-            local prefix = qualityPrefix(select(3, atlas.sourceItemInfo(id)))
-            if prefix and (not current or text:sub(last + 1, last + 2) == "|r") then
+            local _, nativeLink, quality = atlas.sourceItemInfo(id)
+            local nativePrefix = itemLinkForID(nativeLink, id)
+                and (nativeLink:match("^(|c%x%x%x%x%x%x%x%x)|Hitem:") or nativeLink:match("^(|cn[%w_]+:)|Hitem:"))
+            local prefix = nativePrefix or qualityPrefix(quality)
+            if prefix and prefix ~= current and (not current or text:sub(last + 1, last + 2) == "|r") then
                 if current then
                     before, last = before:sub(1, -#current - 1), last + 2
                 end
@@ -308,6 +417,10 @@ local inlineMissionPattern = "{mission:(%d+):([^{}]+)}"
 local inlineJournalPattern = "{journal:(%d+):([^{}]+)}"
 function atlas.sourceInlineLinks(text)
     text = atlas.sourceItemLinks(text)
+    text = text:gsub("{faction:(%d+):([^{}]+)}", "|cff70c7ff|Hpawatlasfaction:%1|h[%2]|h|r")
+    text = text:gsub("{quest:(%d+)}", function(rawID)
+        return atlas.sourceQuestReference(tonumber(rawID), RETRIEVING_DATA or "…")
+    end)
     text = text:gsub(inlineQuestPattern, function(rawID, fallback)
         return atlas.sourceQuestReference(tonumber(rawID), fallback) or fallback
     end)
@@ -534,6 +647,482 @@ local function objectiveLine(text, state)
     local color = state and "999999" or "efe9da"
     text = text:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
     return "|cff" .. color .. text .. "|r" .. (state and complete or "")
+end
+local guideNpcNames, guideNpcRetryAt, pendingGuideNpcs = {}, {}, {}
+local pendingEventNpcs, pendingSourceNpcs = {}, {}
+local guideNpcRetryQueued = false
+
+local function readableTooltipTable(value)
+    return readable(value) and type(value) == "table" and (not canaccesstable or canaccesstable(value))
+end
+
+local function lookupGuideNpcName(id)
+    -- A unit hyperlink asks the client for the creature name without a visible tooltip.
+    local getHyperlink = C_TooltipInfo and C_TooltipInfo.GetHyperlink
+    if not getHyperlink then return end
+    local ok, tooltip = pcall(getHyperlink, ("unit:Creature-0-0-0-0-%d-0000000000"):format(id))
+    if not ok or not readableTooltipTable(tooltip) then return end
+    local lines = tooltip.lines
+    if not readableTooltipTable(lines) then return end
+    local line = lines[1]
+    if not readableTooltipTable(line) then return end
+    local name = guideLabel(line.leftText)
+    if name and name ~= UNKNOWN and name ~= UNKNOWNOBJECT and name ~= RETRIEVING_DATA then
+        guideNpcNames[id], guideNpcRetryAt[id] = name, nil
+        return name
+    end
+end
+
+local function retryGuideNpcNames()
+    local loaded = {}
+    local eventSettled, sourceChanged = false, false
+    for id, retries in pairs(pendingGuideNpcs) do
+        if lookupGuideNpcName(id) then
+            pendingGuideNpcs[id] = nil
+            loaded[#loaded + 1] = id
+            if pendingSourceNpcs[id] then sourceChanged = true end
+        elseif retries > 1 then
+            pendingGuideNpcs[id] = retries - 1
+        else
+            pendingGuideNpcs[id] = nil
+            guideNpcRetryAt[id] = GetTime() + 30
+        end
+        if pendingEventNpcs[id] and not pendingGuideNpcs[id] then
+            pendingEventNpcs[id], eventSettled = nil, true
+        end
+        if not pendingGuideNpcs[id] then pendingSourceNpcs[id] = nil end
+    end
+    guideNpcRetryQueued = next(pendingGuideNpcs) ~= nil
+    if guideNpcRetryQueued then C_Timer.After(0.5, retryGuideNpcNames) end
+    if atlas.guideEntityLoaded then
+        for _, id in ipairs(loaded) do atlas.guideEntityLoaded("npc", id) end
+    end
+    if eventSettled and atlas.eventSourceNamesReady then atlas.eventSourceNamesReady()
+    elseif sourceChanged and atlas.refreshDetails then atlas.refreshDetails(true) end
+end
+
+local function guideGameNpcName(id)
+    local name = guideNpcNames[id]
+    if not name and C_TooltipInfo and C_TooltipInfo.GetHyperlink and not pendingGuideNpcs[id]
+        and (not guideNpcRetryAt[id] or GetTime() >= guideNpcRetryAt[id]) then
+        name = lookupGuideNpcName(id)
+        if not name then
+            pendingGuideNpcs[id] = 6
+            if not guideNpcRetryQueued then
+                guideNpcRetryQueued = true
+                C_Timer.After(0.5, retryGuideNpcNames)
+            end
+        end
+    end
+    if cardDependencies and pendingGuideNpcs[id] then pendingSourceNpcs[id] = true end
+    return name
+end
+
+local function guideNpcFallback(id, name, englishName)
+    local record = (atlas.questGiverNames or {})[id]
+    if atlas.getLocale() == "ruRU" then
+        return name or record and record.name
+    end
+    return englishName or record and record.englishName
+end
+
+function atlas.eventCreatureName(id)
+    if not number(id) or id == 0 then return end
+    local name = guideGameNpcName(id)
+    if pendingGuideNpcs[id] then pendingEventNpcs[id] = true end
+    return name, pendingEventNpcs[id]
+end
+
+function atlas.sourceNpcLabel(id, fallback)
+    if not number(id) or id <= 0 or id % 1 ~= 0 then return fallback end
+    local name = guideGameNpcName(id)
+    if pendingGuideNpcs[id] then pendingSourceNpcs[id] = true end
+    return name or fallback or guideNpcFallback(id)
+end
+
+local function sameCaption(left, right)
+    return left and right and (left == right or atlas.searchKey(left) == atlas.searchKey(right))
+end
+
+function atlas.pointTargetLabel(point, fallback)
+    if not point then return fallback end
+    local english = atlas.getLocale() ~= "ruRU"
+    local target = fallback or english and point.englishBoss or point.boss or point.name
+    if not point.npc or point.entrance then return target end
+    local npcName = english and point.englishNpcName or point.npcName
+    if point.npcName or point.englishNpcName then
+        -- A creature can stand at a separately named tavern, chest or meeting point.
+        if target and not sameCaption(target, point.npcName) and not sameCaption(target, point.englishNpcName) then return target end
+        if point.phasedNpcName then return npcName or target end
+    end
+    return atlas.sourceNpcLabel(point.npc, target or npcName)
+end
+
+function atlas.guideNpcName(point)
+    local id = point and point.npc
+    if not number(id) or id == 0 or id % 1 ~= 0 then return end
+    -- The same creature ID can have a different name during a specific quest phase.
+    if point.phasedNpcName then
+        local name = atlas.getLocale() == "ruRU" and point.npcName or point.englishNpcName
+        if guideLabel(name) then return name end
+    end
+    return guideGameNpcName(id) or guideNpcFallback(id, point.npcName, point.englishNpcName)
+end
+
+function atlas.guideZoneName(id)
+    if not number(id) or id <= 0 or id % 1 ~= 0 then return end
+    local name = atlas.mapName and atlas.mapName(id)
+    if guideLabel(name) then return name end
+    local row = (atlas.sourceUiMaps or {})[id]
+    return row and (atlas.getLocale() == "ruRU" and row[1] or row[2])
+end
+
+local function displayFallback(caption, formatFallback)
+    return caption and formatFallback and formatFallback(caption) or caption
+end
+
+function atlas.sourcePlaceLabel(id, fallback, englishFallback, formatFallback)
+    local caption = atlas.getLocale() ~= "ruRU" and englishFallback or fallback
+    if not number(id) or id <= 0 or id % 1 ~= 0 then return displayFallback(caption, formatFallback) end
+    local name = atlas.guideZoneName(id)
+    if not caption or caption == "" then return name end
+    local row = (atlas.sourceUiMaps or {})[id]
+    if caption == name then return name end
+    if not name or not row then return displayFallback(caption, formatFallback) end
+    if sameCaption(caption, row[1]) or sameCaption(caption, row[2]) then return name end
+    if caption:find(" · ", 1, true) then
+        local parts = {}
+        for part in (caption .. " · "):gmatch("(.-) · ") do
+            local matches = sameCaption(part, row[1]) or sameCaption(part, row[2])
+            parts[#parts + 1] = matches and name or #parts == 0 and displayFallback(part, formatFallback) or part
+        end
+        return table.concat(parts, " · ")
+    end
+    return displayFallback(caption, formatFallback)
+end
+
+local function guideZoneReference(id, caption)
+    -- Authored captions can contain grammatical inflection or narrow the map to a subzone.
+    local label = atlas.sourcePlaceLabel(id, caption)
+    if label then return ("|cff74c7e8|Hpawatlaszone:%d|h%s|h|r"):format(id, label) end
+end
+
+local function guideSpellName(id, fallback, withLink, prefetch)
+    local api = C_Spell
+    local name = api and api.GetSpellName and guideLabel(api.GetSpellName(id))
+    if withLink or not name then
+        if not prefetch and spellLoads[id] == "prefetch" then
+            spellLoads[id] = "pending"
+        elseif not spellLoads[id] and api and api.RequestLoadSpellData then
+            spellLoads[id] = prefetch and "prefetch" or "pending"
+            api.RequestLoadSpellData(id)
+        end
+        if not prefetch and spellLoads[id] == "pending" then waitForCardData("spell", id) end
+    end
+    return name or fallback
+end
+
+local function guideSpellLink(id)
+    local link = C_Spell and C_Spell.GetSpellLink and C_Spell.GetSpellLink(id)
+    if readable(link) and type(link) == "string" and tonumber(link:match("|Hspell:(%d+)[^|]*|h")) == id then return link end
+end
+
+function atlas.sourceSpellReference(id, fallback, mountName)
+    if not number(id) or id <= 0 or id % 1 ~= 0 then return end
+    local link = guideSpellLink(id)
+    if link then
+        if not mountName then return link end
+        return (link:gsub("(|h)%[.-%]|h", function(start) return start .. "[" .. mountName .. "]|h" end, 1))
+    end
+    local spellName = guideSpellName(id, fallback, true)
+    local label = mountName or guideLabel(spellName) or RETRIEVING_DATA
+    if label then return ("|cff71d5ff|Hspell:%d|h[%s]|h|r"):format(id, label) end
+end
+
+local function guideMountData(id)
+    local name, spell
+    if C_MountJournal and C_MountJournal.GetMountInfoByID then
+        name, spell = C_MountJournal.GetMountInfoByID(id)
+    end
+    local mount = atlas.mountByID and atlas.mountByID(id)
+    return guideLabel(name), number(spell) and spell > 0 and spell or mount and mount.spell, mount
+end
+
+local function guideMountReference(id, fallback)
+    local name, spellID, mount = guideMountData(id)
+    fallback = fallback or (mount and guideLabel(atlas.displayMountName(mount)))
+    if spellID and spellID > 0 then return atlas.sourceSpellReference(spellID, fallback, name) end
+    local label = name or fallback or RETRIEVING_DATA
+    if label then return "[" .. label .. "]" end
+end
+
+local function guideAchievementReference(id, fallback)
+    local link = atlas.nativeAchievementLink and atlas.nativeAchievementLink(id)
+    if link then return link end
+    local actualID, name
+    if GetAchievementInfo then actualID, name = GetAchievementInfo(id) end
+    local label = number(actualID) and actualID == id and guideLabel(name) or fallback or RETRIEVING_DATA
+    if label then return ("|cffffff00|Hachievement:%d|h[%s]|h|r"):format(id, label) end
+end
+
+local guideReferences = {
+    achievement = guideAchievementReference, mount = guideMountReference, spell = atlas.sourceSpellReference,
+    spellName = guideSpellName, zone = guideZoneReference,
+}
+
+local function guideLinks(mountID, text, points)
+    -- Localize existing achievement links while preserving their surrounding formatting.
+    text = text:gsub("(|Hachievement:(%d+)[^|]*|h)%[([^|\r\n]-)%]|h", function(_, id, caption)
+        local link = guideAchievementReference(tonumber(id), guideLabel(caption))
+        return link and link:match("|H[^|]*|h.-|h")
+    end)
+    text = text:gsub("{(%a+):(%d+)([^{}]*)}", function(kind, rawID, tail)
+        local reference, id = guideReferences[kind], tonumber(rawID)
+        if reference and number(id) and id > 0 and (tail == "" or tail:sub(1, 1) == ":") then
+            return reference(id, guideLabel(tail:sub(2))) or RETRIEVING_DATA or "…"
+        end
+    end)
+    text = atlas.sourceInlineLinks(text)
+    text = text:gsub("{side:(%a+)} ?", function(side)
+        if side == "Alliance" or side == "Horde" then
+            return ("|TInterface\\AddOns\\PawAtlas\\Media\\Controls\\%s.tga:16:16|t\194\160"):format(side)
+        end
+    end)
+    text = text:gsub("{gold:(%d+)}", function(amount)
+        return ("|Hpawatlascoin:%d|h%s |TInterface\\MoneyFrame\\UI-GoldIcon:14:14|t|h"):format(tonumber(amount) * 10000, amount)
+    end)
+    text = text:gsub("{currency:(%d+):([^{}]+)}", function(id, fallback)
+        local info = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(tonumber(id))
+        local name = itemNameInLocale(info and info.name, nil, fallback) or fallback
+        local icon = info and info.iconFileID
+        local texture = icon and ("|T%s:16:16|t "):format(icon) or ""
+        return atlas.qualityText(("|Hcurrency:%s|h%s[%s]|h"):format(id, texture, name), info and info.quality)
+    end)
+    -- Keep one marker when the author already placed it after the NPC name.
+    text = text:gsub("({npc:(%d+):?[^{}]*})([^{}\n.!?;]-) +{point:%2}", function(token, index, words)
+        if points and points[tonumber(index)] then return token .. words end
+    end)
+    text = text:gsub("{npc:(%d+):?([^{}|]*)}", function(index, fallback)
+        local point = points and points[tonumber(index)]
+        local marker = point and ("{point:" .. index .. "}") or ""
+        local name = atlas.guideNpcName(point) or fallback
+        if name == "" then
+            if point and point.npc then return (RETRIEVING_DATA or "…") .. " " .. marker end
+            return marker
+        end
+        local link = ("|cff74c7e8|Hpawatlasnpc:%d:%s|h%s|h|r"):format(mountID, index, name)
+        return point and (link .. " " .. marker) or link
+    end)
+    text = text:gsub("{npcIDs:([%d,]+):([^{}|]+)}", function(ids, fallback)
+        -- Each alternative has the same displayed name in this guide language.
+        local first, name
+        for raw in ids:gmatch("%d+") do
+            local id = tonumber(raw)
+            if number(id) and id > 0 then
+                first = first or id
+                name = guideGameNpcName(id)
+                if name then first = id; break end
+            end
+        end
+        if not first then return fallback end
+        return ("|cff74c7e8|Hpawatlasnpcid:%d:%d|h%s|h|r"):format(mountID, first, name or fallback)
+    end)
+    text = text:gsub("{npcID:(%d+):?([^{}|]*)}", function(rawID, fallback)
+        local id = tonumber(rawID)
+        if not number(id) or id == 0 then return "" end
+        local name = guideGameNpcName(id) or (fallback ~= "" and fallback) or guideNpcFallback(id)
+        if not name then return RETRIEVING_DATA or "…" end
+        return ("|cff74c7e8|Hpawatlasnpcid:%d:%d|h%s|h|r"):format(mountID, id, name)
+    end)
+    if points then
+        text = text:gsub("{point:(%d+)}", function(index)
+            local point = points[tonumber(index)]
+            local format = point.approximate and "≈ %.0f, %.0f" or "%.1f, %.1f"
+            return ("|cffffd200|Hpawatlaspoint:%d:%s|h|A:Waypoint-MapPin-Untracked:16:16|a %s|h|r")
+                :format(mountID, index, format:format(point.x * 100, point.y * 100))
+        end)
+    end
+    return text
+end
+
+function atlas.mountGuidePoints(mount)
+    local guide = atlas.mountGuides[mount.id]
+    if not guide or guide.spell ~= mount.spell then return end
+    if guide.points then return guide.points end
+    local note = atlas.acquisitionNotes[mount.id]
+    return note and note.spell == mount.spell and note.points
+end
+
+function atlas.sourceGuideText(mount, text, points)
+    return atlas.cardItemIcons(guideLinks(mount.id, text, points))
+end
+
+function atlas.mountGuideSectionText(mount, section)
+    local text = atlas.getLocale() == "ruRU" and section.text or section.englishText
+    return atlas.sourceGuideText(mount, text, atlas.mountGuidePoints(mount))
+end
+
+function atlas.forEachMountGuideReference(section, points, visit)
+    local russian = atlas.getLocale() == "ruRU"
+    local text = not russian and section.englishText or section.text
+    if type(text) ~= "string" then return end
+    local function add(kind, id, point)
+        id = tonumber(id)
+        if number(id) and id > 0 then visit(kind, id, point) end
+    end
+    for kind, ids in text:gmatch("{(%a+):([%d,]+)[:}]") do
+        kind = kind:lower()
+        if kind == "npc" then
+            local point = points and points[tonumber(ids)]
+            if point then add("npc", point.npc, point) end
+        elseif kind == "npcids" then
+            for id in ids:gmatch("%d+") do add("npc", id) end
+        else
+            if kind == "npcid" then kind = "npc"
+            elseif kind == "spellname" then kind = "spell" end
+            add(kind, ids)
+        end
+    end
+    for kind, id in text:gmatch("|H(%a+):(%d+)[:|]") do add(kind:lower(), id) end
+end
+
+local function prefetchSpell(id)
+    if number(id) and id > 0 and not guideSpellLink(id) then guideSpellName(id, nil, true, true) end
+end
+
+local prefetchReference = {
+    item = function(id)
+        local name, link, quality = readSourceItem(id)
+        if not itemLinkForID(link, id) or not guideLabel(name) or quality == nil then requestSourceItem(id, nil, true) end
+    end,
+    quest = function(id)
+        if C_QuestLog and not nativeSourceQuestLink(id) and not nativeQuestTitle(id) then
+            requestQuest(id, nil, true)
+        end
+    end,
+    spell = prefetchSpell,
+    mount = function(id) prefetchSpell(select(2, guideMountData(id))) end,
+    zone = atlas.guideZoneName,
+    achievement = guideAchievementReference,
+    currency = function(id)
+        if C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo then C_CurrencyInfo.GetCurrencyInfo(id) end
+    end,
+}
+local prefetchGuide, prefetchTimerPending
+local prefetchInterval, prefetchBatch, prefetchNpcDelay = .1, 4, 5
+
+local function collectPrefetchReferences(state, section, progress)
+    local references = {}
+    local function add(kind, id, point)
+        if not number(id) or id <= 0 or id % 1 ~= 0 or (not prefetchReference[kind] and kind ~= "npc") then return end
+        if point and point.phasedNpcName and guideLabel(state.locale == "ruRU" and point.npcName or point.englishNpcName) then return end
+        local seen = state.seen[kind] or {}
+        if seen[id] then return end
+        state.seen[kind], seen[id] = seen, true
+        references[#references + 1] = { kind = kind, id = id }
+    end
+    if progress then
+        if section.progressQuest then add("quest", section.progressQuest.id) end
+        for _, alternative in ipairs(section.progressAlternatives or {}) do
+            if alternative.progressQuest then add("quest", alternative.progressQuest.id) end
+        end
+    else
+        atlas.forEachMountGuideReference(section, state.points, add)
+    end
+    state.references, state.referenceIndex = references, 1
+end
+
+local function prefetchNpc(state, id, retry)
+    if guideNpcNames[id] or pendingGuideNpcs[id] or not (C_TooltipInfo and C_TooltipInfo.GetHyperlink) then return end
+    if lookupGuideNpcName(id) then
+        if state == prefetchGuide and atlas.guideEntityLoaded then atlas.guideEntityLoaded("npc", id) end
+    elseif not retry then
+        -- Keep speculative NPC lookups separate from the foreground retry loop.
+        state.npcRetries[#state.npcRetries + 1] = { id = id, tick = state.tick + prefetchNpcDelay }
+    end
+end
+
+local function stepGuidePrefetch(state)
+    local npc = state.npcRetries[1]
+    if npc and npc.tick <= state.tick then
+        table.remove(state.npcRetries, 1)
+        prefetchNpc(state, npc.id, true)
+        return true
+    end
+    local reference = state.references[state.referenceIndex]
+    if reference then
+        state.referenceIndex = state.referenceIndex + 1
+        if reference.kind == "npc" then prefetchNpc(state, reference.id)
+        else prefetchReference[reference.kind](reference.id) end
+        return true
+    end
+    local progress = state.progress and state.progress[state.progressIndex]
+    if progress then
+        state.progressIndex = state.progressIndex + 1
+        collectPrefetchReferences(state, progress, true)
+        return true
+    end
+    local section = state.guide and state.guide.sections[state.sectionIndex]
+    if section then
+        state.sectionIndex = state.sectionIndex + 1
+        collectPrefetchReferences(state, section)
+        return true
+    end
+    if not npc then
+        state.finished = true
+        state.seen, state.points, state.references, state.npcRetries = nil, nil, nil, nil
+    end
+end
+
+local function queueGuidePrefetch()
+    if prefetchTimerPending or not prefetchGuide or prefetchGuide.finished then return end
+    prefetchTimerPending = true
+    C_Timer.After(prefetchInterval, function()
+        prefetchTimerPending = false
+        local state = prefetchGuide
+        if not state or state.finished then return end
+        state.tick = state.tick + 1
+        for _ = 1, prefetchBatch do
+            if state ~= prefetchGuide or not stepGuidePrefetch(state) then break end
+        end
+        queueGuidePrefetch()
+    end)
+end
+
+function atlas.prefetchMountGuide(mount, progressView)
+    if not mount or not (C_Timer and C_Timer.After) then prefetchGuide = nil; return end
+    local guide = atlas.mountGuides and atlas.mountGuides[mount.id]
+    if guide and (guide.spell ~= mount.spell or not guide.sections) then guide = nil end
+    local progress = progressView and progressView.sections
+    if not guide and not progress then prefetchGuide = nil; return end
+    local locale = atlas.getLocale()
+    local active = prefetchGuide
+    if active and active.id == mount.id and active.spell == mount.spell and active.locale == locale
+        and active.guide == guide and active.progress == progress then return end
+    prefetchGuide = { id = mount.id, spell = mount.spell, locale = locale, guide = guide, progress = progress,
+        points = guide and (guide.points or atlas.acquisitionNotes and atlas.mountGuidePoints(mount)),
+        progressIndex = 1, sectionIndex = 1, referenceIndex = 1,
+        references = {}, seen = {}, npcRetries = {}, tick = 0 }
+    queueGuidePrefetch()
+end
+
+function atlas.acquisitionNoteText(mount, choice)
+    local note = atlas.acquisitionNote(mount, choice)
+    if not note then return end
+    local english = atlas.getLocale() ~= "ruRU"
+    local text = guideLinks(mount.id, english and note.englishText or note.text, note.points)
+    if note.gettingStarted then
+        local title = english and "Getting started" or "С чего начать"
+        local nextStep = english and "Open the scroll in the corner of the card for the next steps." or "Дальше открой свиток в углу карточки."
+        text = "|cffffd200" .. title .. "|r\n" .. text .. " " .. nextStep
+    end
+    if note.friendship then
+        local current = reputation(note.friendship)
+        local rank = current and current.rank
+        local format = english and "%s: rank %d (current: %s)" or "%s: %d-й ранг (текущий: %s)"
+        text = objectiveLine(format:format(text, note.rank, rank or "—"), rank and rank >= note.rank)
+    end
+    return text
 end
 local standings = { "Ненависть", "Враждебность", "Неприязнь", "Равнодушие", "Дружелюбие", "Уважение", "Почтение", "Превознесение" }
 local englishStandings = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
@@ -1007,19 +1596,30 @@ end
 function atlas.achievementProgress(id)
     if not number(id) or id == 0 or not GetAchievementNumCriteria or not GetAchievementCriteriaInfo then return end
     if C_AchievementInfo and C_AchievementInfo.IsValidAchievement and not C_AchievementInfo.IsValidAchievement(id) then return end
+    -- Retail CriteriaTree 72237 requires 100 reputations. The visible rows are only faction subgroups.
+    if id == 12866 then return nil, nil, true end
     local total = GetAchievementNumCriteria(id)
-    if not number(total) or total < 1 then return end
+    if not number(total) then waitForCardData("achievement", id); return end
+    if total < 1 then
+        if cardDependencies and GetAchievementInfo then
+            local actualID, name = GetAchievementInfo(id)
+            if not number(actualID) or actualID ~= id or not guideLabel(name) then waitForCardData("achievement", id) end
+        end
+        return
+    end
     if total == 1 then
         local _, _, done, quantity, required = GetAchievementCriteriaInfo(id, 1)
         if number(quantity) and number(required) and required > 1 then
             return math.min(quantity, required), required, true
         end
-        return nil, nil, number(required) and required == 1 and readable(done) and type(done) == "boolean"
+        local ready = number(required) and required == 1 and readable(done) and type(done) == "boolean"
+        if not ready then waitForCardData("achievement", id) end
+        return nil, nil, ready
     end
     local completed = 0
     for index = 1, total do
         local _, _, done = GetAchievementCriteriaInfo(id, index)
-        if not readable(done) or type(done) ~= "boolean" then return end
+        if not readable(done) or type(done) ~= "boolean" then waitForCardData("achievement", id); return end
         if done then completed = completed + 1 end
     end
     return completed, total, true
@@ -1195,8 +1795,6 @@ end
 
 function atlas.sourceAchievementReward(mount, view)
     if view.purchaseRequirement or view.vendorName then return end
-    local api, journal = C_AchievementInfo, C_MountJournal
-    if not api or not api.GetRewardItemID or not journal or not journal.GetMountFromItem then return end
     local source = atlas.normalizeSource(view.journalSourceOverride or view.journalSourceRaw or view.journalSource)
     local item, faction = nil, view.faction
     for line in source:gmatch("[^\n]+") do
@@ -1204,6 +1802,7 @@ function atlas.sourceAchievementReward(mount, view)
         if not label then faction = achievementFactions[plain(line):match("^%s*(.-)%s*$")] or faction end
         if achievementLabel(label) then
             local id, candidate, spell = achievementForSource(mount, title, false, false, faction)
+            if candidate and candidate.rewardSpell and candidate.rewardSpell == mount.spell then return nil, true end
             if id then item = achievementReward(mount.id, spell or mount.spell, id, candidate) or item end
         end
     end
@@ -1261,6 +1860,7 @@ function atlas.decorateSource(mount)
         questDetail = nil
     end
     local questRenown = (atlas.questRenownRequirements or {})[mount.id]
+    local questRenownFaction
     if questRenown and questRenown.spell == mount.spell then
         for line in source:gmatch("[^\n]+") do
             local label, value = line:match("^([^:]+):%s*(.+)$")
@@ -1268,6 +1868,7 @@ function atlas.decorateSource(mount)
                 for _, quest in ipairs(questRenown.quest) do
                     if key(value) == key(quest) then
                         source = atlas.appendMajorRenown(source, questRenown)
+                        questRenownFaction = questRenown.faction
                         break
                     end
                 end
@@ -1339,6 +1940,10 @@ function atlas.decorateSource(mount)
             local nextLabel = (sourceLines[index + 1] or ""):match("^%s*([^:]+):")
             if nextLabel == "Известность" or nextLabel == "Renown" then
                 currentFaction = majorFactionNames[key(value)] or id
+                if not currentFaction and questRenownFaction then
+                    local faction = questRenownFaction
+                    if key(value) == key(faction.name) or key(value) == key(faction.englishName) then currentFaction = faction.id end
+                end
             else
                 local current = id and reputation(id)
                 local status, met = reputationStatus(current, required)
@@ -1394,14 +1999,37 @@ local events = CreateFrame("Frame")
 for _, event in ipairs({ "UPDATE_FACTION", "MAJOR_FACTION_RENOWN_LEVEL_CHANGED", "MAJOR_FACTION_UNLOCKED",
     "COVENANT_CHOSEN", "COVENANT_SANCTUM_RENOWN_LEVEL_CHANGED", "PLAYER_ENTERING_WORLD", "ACHIEVEMENT_EARNED",
     "NEUTRAL_FACTION_SELECT_RESULT", "PLAYER_GUILD_UPDATE",
-    "PLAYER_MONEY", "BAG_UPDATE_DELAYED", "CURRENCY_DISPLAY_UPDATE", "RECEIVED_ACHIEVEMENT_LIST", "QUEST_DATA_LOAD_RESULT", "ITEM_DATA_LOAD_RESULT" }) do
+    "PLAYER_MONEY", "BAG_UPDATE_DELAYED", "CURRENCY_DISPLAY_UPDATE", "RECEIVED_ACHIEVEMENT_LIST",
+    "QUEST_DATA_LOAD_RESULT", "ITEM_DATA_LOAD_RESULT", "SPELL_DATA_LOAD_RESULT", "CRITERIA_UPDATE", "PLAYER_LEVEL_UP" }) do
     events:RegisterEvent(event)
 end
 events:SetScript("OnEvent", function(_, event, id, success)
+    -- Base item links can contain the player's level. Rebuild them after a level-up.
+    if event == "PLAYER_LEVEL_UP" then itemDetails = {}; notify(); return end
     if event == "PLAYER_GUILD_UPDATE" and (not readable(id) or id ~= "player") then return end
+    local loads = event == "ITEM_DATA_LOAD_RESULT" and sourceItemLoads
+        or event == "QUEST_DATA_LOAD_RESULT" and questLoads or event == "SPELL_DATA_LOAD_RESULT" and spellLoads
+    if event == "QUEST_DATA_LOAD_RESULT" and number(id) and questLoads[id] and success == true then
+        success = (nativeSourceQuestLink(id) or nativeQuestTitle(id)) ~= nil
+    end
+    if loads and number(id) and loads[id] == "prefetch" then
+        -- No visible consumer has subscribed to this request.
+        loads[id] = success == true and "loaded" or nil
+        return
+    end
     if event == "ITEM_DATA_LOAD_RESULT" then
-        if not number(id) or sourceItemLoads[id] ~= "pending" then return end
+        if not number(id) or not sourceItemPending(id) then return end
+        if success ~= true and sourceItemLoads[id] == "retry" then return end
+        if success ~= true and sourceItemLoads[id] == "pending" then
+            local loads = sourceItemLoads
+            loads[id] = "retry"
+            C_Timer.After(1, function()
+                if loads == sourceItemLoads then requestSourceItem(id, true) end
+            end)
+            return
+        end
         sourceItemLoads[id] = success == true and "loaded" or "failed"
+        cardDataChanged("item", id)
         if mountQualityItems[id] then
             mountQualityItems[id] = nil
             if success == true then mountQualitiesQueued = true end
@@ -1410,19 +2038,40 @@ events:SetScript("OnEvent", function(_, event, id, success)
         return
     end
     if event == "QUEST_DATA_LOAD_RESULT" then
-        if not number(id) or questLoads[id] ~= "pending" then return end
+        if not number(id) then return end
+        local state = questLoads[id]
+        if state ~= "pending" and state ~= "retryPending" then return end
+        if state == "pending" and success ~= true then
+            local loads = questLoads
+            loads[id] = "retry"
+            C_Timer.After(1, function()
+                if loads == questLoads then requestQuest(id, true) end
+            end)
+            return
+        end
         questLoads[id] = success == true and "loaded" or "failed"
+        cardDataChanged("quest", id)
         if success == true then notify() end
         return
     end
-    if event == "PLAYER_ENTERING_WORLD" then questLoads, sourceItemLoads, mountQualityItems = {}, {}, {} end
+    if event == "SPELL_DATA_LOAD_RESULT" then
+        if not number(id) or not spellLoads[id] or spellLoads[id] == "loaded" then return end
+        spellLoads[id] = success == true and "loaded" or "failed"
+        cardDataChanged("spell", id)
+        if success == true then notify() end
+        return
+    end
+    if event == "CRITERIA_UPDATE" then cardDataChanged("achievement"); return end
+    if event == "PLAYER_ENTERING_WORLD" then spellLoads = {} end
+    if event == "PLAYER_ENTERING_WORLD" then questLoads, questRetryTimes, sourceItemLoads, mountQualityItems = {}, {}, {}, {} end
     if event == "RECEIVED_ACHIEVEMENT_LIST" or event == "NEUTRAL_FACTION_SELECT_RESULT" or event == "PLAYER_GUILD_UPDATE" then
+        if event == "RECEIVED_ACHIEVEMENT_LIST" then cardDataChanged("achievement") end
         achievementAttempts = 0
         if achievementScan then achievementRescan = true else achievementReady = false end
         notify()
         return
     end
-    if event == "ACHIEVEMENT_EARNED" then notify(); return end
+    if event == "ACHIEVEMENT_EARNED" then cardDataChanged("achievement", id); notify(); return end
     if factionScan or (event == "UPDATE_FACTION" and GetTime() < quietFactionUntil) then return end
     if event == "PLAYER_ENTERING_WORLD" or event == "MAJOR_FACTION_UNLOCKED" or event == "UPDATE_FACTION" then
         factionIndexed = false

@@ -13,6 +13,8 @@ end
 add({73167}, 20)
 add({62346, 69161, 83746}, 15)
 add({60491}, 10, 20)
+-- Approximate field observation for the anniversary versions in Tanaris.
+add({226646, 227257, 167749}, 1, 5)
 -- https://www.wowhead.com/npc=69099/nalak#comments
 add({69099}, 10, 15)
 

@@ -16,6 +16,10 @@ atlas.addTranslations("enUS", {
     ["Интерфейс"] = "Interface",
     ["Шрифт интерфейса"] = "Interface font",
     ["Размер шрифта"] = "Font size",
+    ["Размер шрифта в гайдах"] = "Guide font size",
+    ["Автоотметки в свитках"] = "Automatic guide checkmarks",
+    ["PawAtlas пробует определить выполнение шагов по данным игры. Твои ручные отметки имеют приоритет."] =
+        "PawAtlas uses game data to check guide steps when possible. Your manual marks take priority.",
     ["Масштаб окна"] = "Window scale",
     ["Прозрачность при движении"] = "Transparency while moving",
     ["Степень прозрачности"] = "Transparency level",

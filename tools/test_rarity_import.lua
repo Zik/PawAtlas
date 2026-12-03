@@ -47,6 +47,7 @@ function UnitGUID() return player end
 function GetStatistic(id) if id == 504 then return "4" end end
 function GetNumLootItems() return lootSource and 1 or 0 end
 function GetLootSourceInfo() return lootSource, 1 end
+function RequestRaidInfo() end
 function CreateFrame()
     return { SetScript = function(self, _, handler) stageEvent = function(...) handler(self, ...) end end,
         RegisterEvent = function() end, RegisterUnitEvent = function() end }
@@ -1026,16 +1027,18 @@ do
         character.stageAttempts[reward.key], character.stageAttempts["rift:" .. id] = 2, 1
     end
 
+    rows[#rows + 1] = { type = "MOUNT", method = "USE", itemId = rows[1].itemId, items = { 999999 }, attempts = 80 }
     Rarity.db.profile.groups.mounts = rows
     local rifts = run()
-    equal(rifts.count, 0, "the mixed rift mount histories do not transfer")
-    equal(rifts.skipReasons.incompatible, #ids, "all seven rift rows have the existing incompatible reason")
+    equal(rifts.count, #ids, "the mixed rift mount histories transfer to the shared counter")
+    equal(rifts.skipReasons.incompatible, 1, "a different container cannot contribute to rift history")
     for _, id in ipairs(ids) do
         local mount = { id = id }
         local reward = atlas.attemptStages[id].reward
         local progress = atlas.timeRiftAttemptProgress(mount)
         equal(progress.finals, 1, "preserve independent local finals")
         equal(progress.boxes, 2, "preserve independently recorded box openings")
+        equal(atlas.withImportedRiftAttempts(mount), 44, "initial foreign and local rift histories may overlap")
         equal(atlas.withImportedAttempts({ id = reward.key }, 2), 2, "ignore an old imported stage floor")
         equal(atlas.kills(mount), 0, "ignore the old imported mount floor")
         equal(atlas.acquisitionAttempts(reward.key), nil, "skip the mixed success counter")
@@ -1045,11 +1048,21 @@ do
         atlas.rememberAcquisition(reward.key, 1, reward.item, nil, true, nil, "riftFinal", 3)
         equal(atlas.acquisitionAttempts(reward.key).attempts, 1, "the old mixed history does not hide verified local loot")
     end
+    equal(run().updated, 0, "re-importing the same rift history is idempotent")
+    local id = ids[1]
+    character.stageAttempts["rift:" .. id] = 2
+    character.stageAttempts["mount:" .. id] = 3
+    equal(atlas.withImportedRiftAttempts({ id = id }), 46, "new local finale and box each advance the shared history")
+    rows[1].attempts = 45
+    change(run(), id, "coverage", 46, 46)
+    rows[1].attempts = 48
+    change(run(), id, "reward", 46, 48)
     assert(atlas.clearRarityImport())
     for _, id in ipairs(ids) do
         local reward = atlas.attemptStages[id].reward
+        equal(atlas.withImportedRiftAttempts({ id = id }), id == ids[1] and 5 or 3, "clearing imports preserves native totals")
         equal(atlas.acquisitionAttempts(reward.key).attempts, 1, "clearing imports preserves verified rift loot")
-        equal(atlas.timeRiftAttemptProgress({ id = id }).boxes, 2, "clearing imports preserves local box openings")
+        equal(atlas.timeRiftAttemptProgress({ id = id }).boxes, id == ids[1] and 3 or 2, "clearing imports preserves local box openings")
     end
     assert(atlas.clearAttemptStatistics())
     equal(character.factionRewardAttempts, nil, "an explicit full statistics reset clears native source attribution")
@@ -1111,6 +1124,7 @@ do
 
     local previousInstance = GetInstanceInfo
     GetInstanceInfo = function() return "Eye of Eternity", "raid", 3, nil, nil, nil, nil, 616 end
+    trackingEvents.ENCOUNTER_END("ENCOUNTER_END", 1094, "Malygos", 3, 10, 1)
     atlas.recordBossRewardLoot(character, { ["GameObject-0-1-2-3-193905-201"] = 193905 }, {}, time)
     GetInstanceInfo = function() return "Vortex Pinnacle", "party", 8, nil, nil, nil, nil, 657 end
     atlas.recordBossRewardLoot(character, { ["GameObject-0-1-2-3-389539-202"] = 389539 }, {}, time)
@@ -1120,6 +1134,84 @@ do
     equal(entries[stageKey], priorStage, "the stage floor has not been rebased")
     equal(atlas.kills(azure), 18, "one local opening advances the legacy numeric total")
     equal(atlas.rewardAttemptProgress(northWind).attempts, 9, "one local opening advances the legacy stage total")
+
+    chest.statisticId = { 1391, 1394 }
+    kill.encounters, kill.npcs = { 1041 }, { 43873 }
+    local approved = run()
+    change(approved, azure.id, "reward", 18, 60)
+    change(approved, northWind.id, "stage", 9, 30, stageKey)
+    equal(approved.skipped, 0, "matching boss identities allow history on both counter types")
+    equal(atlas.acquisitionAttempts("mount:246"), nil, "lifetime statistics cannot confirm acquisition")
+    equal(atlas.acquisitionAttempts(stageKey), award, "import does not replace the existing receipt")
+    equal(atlas.savedStatisticAttempts(azure.id), 4, "Rarity character snapshots are separate from the shared attempt total")
+    equal(run().updated, 0, "verified boss history is idempotent")
+end
+
+do
+    assert(atlas.clearAttemptStatistics())
+    local ids = { 445, 247, 442, 995, 1293, 1053, 1040, 1471, 415, 1406, 478, 1481, 444, 246, 3058 }
+    local rows, known = {}, {}
+    for _, mount in ipairs(atlas.mounts) do known[mount.id] = mount end
+    for _, id in ipairs(ids) do
+        local reward = catalog.attemptStages[id].reward
+        if not known[id] then atlas.mounts[#atlas.mounts + 1] = { id = id, journalOnly = true } end
+        atlas.attemptStages[id], atlas.lootItems[id] = catalog.attemptStages[id], catalog.lootItems[id]
+        atlas.killStatistics[id] = catalog.killStatistics[id]
+        local method = id == 1481 and "ENCOUNTER" or ((id == 995 or id == 3058) and "NPC" or "BOSS")
+        rows[#rows + 1] = { type = "MOUNT", method = method, itemId = reward.item, attempts = 26,
+            statisticId = catalog.killStatistics[id], encounters = reward.encounters,
+            instanceDifficulties = id == 415 and { [3] = true, [4] = true, [5] = true, [6] = true } or nil }
+        assert(atlas.tracksBossLoot(id), "test fixture must have a loot-based boss route")
+    end
+    Rarity.db.profile = { groups = { mounts = rows } }
+    local allBosses = run()
+    equal(allBosses.updated, #ids, "all exact Rarity boss records reach their corresponding counters")
+    equal(allBosses.skipped, 0, "no exact boss record is rejected")
+    equal(run().updated, 0, "all exact Rarity boss records are unchanged on repeat")
+    rows[#rows + 1] = { type = "MOUNT", method = "BOSS", itemId = 78919, attempts = 100, statisticId = { 6161 } }
+    local mismatch = run()
+    equal(mismatch.updated, 0, "an incomplete set of boss statistics cannot raise a verified counter")
+    equal(mismatch.skipReasons.unit_mismatch, 1, "an incomplete set of boss statistics is reported")
+end
+
+do
+    local previousInstance = GetInstanceInfo
+    local function verifyPendingLoot(source, mode, encounter, loot, raw, count)
+        assert(atlas.clearAttemptStatistics())
+        local character = assert(atlas.currentAttemptCharacter())
+        source.attempts = 30
+        Rarity.db.profile = { groups = { mounts = { source } } }
+        equal(run().updated, 1, "Rarity establishes the boss history")
+        equal(count(), 30, "the imported total is displayed")
+        trackingEvents.ENCOUNTER_END("ENCOUNTER_END", encounter, "Boss", mode, 5, 1)
+        trackingEvents.BOSS_KILL("BOSS_KILL", encounter, "Boss")
+        equal(count(), 30, "winning the encounter defers the local attempt")
+        equal(raw(), 0, "no local attempt is confirmed before opening loot")
+        source.attempts = 31
+        equal(run().updated, 1, "Rarity imports the pending encounter")
+        equal(count(), 31, "Rarity advances the shared total")
+        equal(run().updated, 0, "a repeated import does not consume the pending loot confirmation")
+        atlas.recordBossRewardLoot(character, loot.objects or {}, loot.creatures or {}, time)
+        atlas.recordBossRewardLoot(character, loot.objects or {}, loot.creatures or {}, time)
+        equal(count(), 31, "opening loot does not count the imported encounter twice")
+        equal(raw(), 1, "the opening remains independently confirmed")
+        assert(atlas.clearRarityImport())
+        equal(count(), 1, "clearing Rarity retains the confirmed opening")
+    end
+
+    GetInstanceInfo = function() return "Eye of Eternity", "raid", 4, nil, nil, nil, nil, 616 end
+    verifyPendingLoot({ type = "MOUNT", method = "BOSS", spellId = azure.spell, itemId = 43952,
+        statisticId = { 1391, 1394 } }, 4, 1094,
+        { objects = { ["GameObject-0-1-616-1-193967-203"] = 193967 } },
+        function() return atlas.rawKills(azure, true) end, function() return atlas.kills(azure) end)
+
+    GetInstanceInfo = function() return "Vortex Pinnacle", "party", 2, nil, nil, nil, nil, 657 end
+    verifyPendingLoot({ type = "MOUNT", method = "ENCOUNTER", itemId = 63040,
+        encounters = { 1041 }, npcs = { 43873 } }, 2, 1041,
+        { creatures = { ["Creature-0-1-657-1-43873-204"] = 43873 } },
+        function() return atlas.rawStageAttempts("mount:395") end,
+        function() return atlas.rewardAttemptProgress(northWind).attempts end)
+    GetInstanceInfo = previousInstance
 end
 
 do

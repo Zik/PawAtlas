@@ -493,7 +493,7 @@ do
         view.journalSourceRaw = view.journalSourceRaw .. "\nAdditional requirement"
         assert(not atlas.reviewedVendorSource(view))
 
-        for _, id in ipairs({ 93, 104, 132, 137, 138, 139, 318, 319, 320, 321, 322, 323, 324, 325, 326 }) do
+        for _, id in ipairs({ 93, 104, 132, 137, 138, 139, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327 }) do
             local review = atlas.reviewedMerchantPrices[id]
             local view = { id = id, spell = review.spell, journalSourceRaw = review.native[nativeIndex] }
             local offer = atlas.vendorSources(view)[1]

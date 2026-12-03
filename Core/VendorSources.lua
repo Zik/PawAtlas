@@ -24,6 +24,20 @@ local function saddleVendor(offer)
     }
 end
 
+function atlas.vendorTargetLabel(vendor, formatFallback)
+    if not vendor then return end
+    local english = atlas.getLocale() == "enUS"
+    local fallback = english and (vendor.englishName or vendor.englishBoss) or vendor.name or vendor.boss
+    if fallback and formatFallback then fallback = formatFallback(fallback) end
+    return atlas.sourceNpcLabel and atlas.sourceNpcLabel(vendor.npc, fallback) or fallback
+end
+
+function atlas.vendorPlaceLabel(vendor, formatFallback)
+    if not vendor then return end
+    local name = atlas.sourcePlaceLabel and atlas.sourcePlaceLabel(vendor.map, vendor.place, vendor.englishPlace, formatFallback)
+    return name or atlas.getLocale() == "enUS" and vendor.englishPlace or vendor.place
+end
+
 function atlas.saddlePurchaseSource(offer)
     local vendor = saddleVendor(offer)
     return atlas.L("Торговец") .. ": " .. vendor.name .. "\n" .. atlas.L("Место") .. ": "
@@ -88,7 +102,7 @@ local function covenantVendorMatches(raw, offer)
 end
 
 function atlas.reviewedVendorSource(mount)
-    local offer = (atlas.reviewedVendorOffers or {})[mount.id]
+    local offer = (atlas.reviewedVendorOffers or {})[mount.id] or (atlas.taleboundOffers or {})[mount.id]
     if not offer or offer.spell ~= mount.spell or type(mount.journalSourceRaw) ~= "string" then return end
     if offer.sinceInterface or offer.untilInterface then
         local interface = GetBuildInfo and select(4, GetBuildInfo())

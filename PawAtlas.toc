@@ -1,4 +1,4 @@
-## Interface: 120105
+## Interface: 120107
 ## Title: PawAtlas
 ## Title-ruRU: PawAtlas
 ## Author: Zik
@@ -9,7 +9,7 @@
 ## Category: Collections
 ## Category-ruRU: Коллекции отряда
 ## IconTexture: Interface\AddOns\PawAtlas\Media\Brand\MountAtlasHeader.tga
-## Version: 0.3.40
+## Version: 0.3.41
 ## SavedVariablesPerCharacter: MountAtlasDB
 ## SavedVariables: MountAtlasAccountDB
 Libs/LibStub/LibStub.lua
@@ -32,7 +32,18 @@ Data/Respawns.lua
 Data/JournalData.lua
 Data/Expansions.lua
 Data/QuestSources.lua
+Data/SecretMountGuides.lua
+Data/DragonIslesMountGuides.lua
 Data/LootSources.lua
+Data/ProtoformMountGuides.lua
+Data/LegacyMountGuides.lua
+Data/NetherwingMountGuide.lua
+Data/ArgentTournamentMountGuides.lua
+Data/LegionClassMountGuides.lua
+Data/FalcosaurMountGuides.lua
+Data/GarrisonStablesMountGuides.lua
+Data/PuzzleMountGuides.lua
+Data/RecentMountGuides.lua
 Data/Mounts.lua
 Core/JournalIndex.lua
 Core/Lockouts.lua
@@ -42,6 +53,7 @@ Core/RarityImport.lua
 Core/WarbandPlan.lua
 Core/PlanSharing.lua
 Core/Sources.lua
+Core/GuideProgress.lua
 Core/SourceDetails.lua
 Core/VendorSources.lua
 Core/Links.lua
@@ -61,6 +73,7 @@ UI/PlannerSources.lua
 UI/PlannerRoster.lua
 UI/Planner.lua
 UI/CardDetails.lua
+UI/MountGuide.lua
 UI/EmptyState.lua
 UI/CollectedState.lua
 UI/Journal.lua

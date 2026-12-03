@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/assets/logo.png" width="100" alt="PawAtlas paw logo"></p>
 <h1 align="center">PawAtlas</h1>
 <p align="center"><a href="README.md">Русский</a> · <b>English</b></p>
-<p align="center">Your mount collection guide and farming planner for WoW Retail (12.1.5).</p>
+<p align="center">Your mount collection guide and farming planner for WoW Retail (12.1.7).</p>
 <p align="center"><a href="https://github.com/Zik/PawAtlas/releases/latest">📦 Download from GitHub</a> · <a href="https://www.curseforge.com/wow/addons/pawatlas">CurseForge</a> · <a href="https://github.com/Zik/PawAtlas/issues">🐛 Report an issue</a></p>
 
 ## 🐾 Your mount-hunting companion
@@ -10,7 +10,7 @@
 - 🗺️ **Mount cards** — switch routes and waypoints, check vendor prices and requirements, and see quest and achievement progress. A clock shows the estimated respawn time for rares with a known interval.
 - 🎲 **Attempts & chances** — see drop chances, count attempts, and track items as you collect them. Import your farming history from Rarity. Shift-click the counter to insert the link and attempt count into your active chat box. Press Enter to send.
 - 📋 **Warband planner** — create goal lists, check each character’s lockouts, and share plans with friends.
-- 🧭 **Expedition mode** — track your goals in a standalone window and set WoW or TomTom waypoints. The broker bar shows the mount from the latest credited attempt or completed condition across the catalog. Open your plan from the bar to select a target manually. Drag the corner to resize either window. Both windows share their size, lock, and background opacity settings.
+- 🧭 **Expedition mode** — track your goals in a standalone window and set WoW or TomTom waypoints. The broker bar shows stats for the mount from the latest credited attempt or completed condition across the catalog. Hover over the bar to see the mount’s name. Open your plan from the bar to select a target manually. Drag the corner to resize either window. Both windows share their size, lock, and background opacity settings.
 - 🤝 **Collection comparison** — open a player's chat link to see which of their mounts you own and which you're missing.
 - 🔔 **Settings** — loot notifications, event reminders, fonts, tooltips, and window scale.
 
@@ -45,9 +45,15 @@
 | Show mounts when hovering over an enemy or item | Settings → In-game tooltips. Enable “Active plan only” to show just that plan’s targets |
 | Hide or show a character in the Warband planner | Settings → Statistics → eye icon next to the character |
 | Choose holiday and world boss reminders | Settings → Events. Hover over an event to see its mounts |
+| See an active holiday | Hover over the clock on a mount card. For anniversary rewards, click the clock to switch sources. Adding the anniversary source to a plan keeps it there until the holiday ends |
+| Open a mount guide | Click the scroll on the mount card. Left-click a step heading to expand it. Right-click to mark or unmark it for your Warband. Change the guide font size in Interface settings. Shift-click an item to link it in an open chat. Minimize the guide, drag its title to move it, or drag the lower-right corner to resize it |
+| Enable automatic guide checkmarks | In Interface settings, enable “Automatic guide checkmarks”. PawAtlas remembers steps confirmed by the game for your warband. Manual marks take priority. Right-click a step and choose “Clear manual mark” to use its automatic status again. |
+| Check quest progress | Click the progress counter in the Quest panel. The game marks completed quests automatically. Hover over a quest for its tooltip or click to mark its starting location |
+| See anniversary attempts | On the Loot tab, use the arrows beside Tanaris when multiple bosses drop the mount. The counter and progress bar show attempts for the selected mount and boss |
 | Rename or delete a plan you created or imported | Open the plan list and right-click the plan name |
 | Reorder plans | Drag a plan up or down in the list. “Personal plan” always comes first |
 | Share a plan or import one from a code | Share icon in the planner |
+| Restore a removed target to its previous position | Click Undo within 5 seconds of removal |
 | Share your collection | Open chat (including WIM whispers), then Shift + left-click the collection count |
 | Use the broker counter | Left-click: target · Right-click: atlas · Shift + left-click: tracker |
 

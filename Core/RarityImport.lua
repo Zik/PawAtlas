@@ -75,7 +75,7 @@ local function islandImport(db, id)
     return nil, math.max(number(history) or 0, legacyIslandHistory(entries[id]), legacyIslandHistory(entries["mount:" .. id]))
 end
 
-local function islandTotal(raw, source, delta, overlap)
+local function sharedAttemptTotal(raw, source, delta, overlap)
     return math.max(raw, source + math.max(0, delta - overlap))
 end
 
@@ -99,7 +99,22 @@ function atlas.withImportedIslandAttempts(mount, rawTotal)
     local entry, source = islandImport(importData(), mount.id)
     if not entry then return math.max(rawTotal or atlas.localIslandAttempts(mount), source) end
     local raw, delta = atlas.localIslandAttempts(mount, entry.baseline)
-    return islandTotal(raw, source, delta, number(entry.overlap) or 0)
+    return sharedAttemptTotal(raw, source, delta, number(entry.overlap) or 0)
+end
+
+local function riftImport(db, id)
+    local entry = db and type(db.riftHistory) == "table" and db.riftHistory[id]
+    if type(entry) == "table" and number(entry.source) and type(entry.baseline) == "table" then
+        return entry, entry.source
+    end
+    return nil, 0
+end
+
+function atlas.withImportedRiftAttempts(mount, rawTotal)
+    local entry, source = riftImport(importData(), mount.id)
+    if not entry then return rawTotal or atlas.localRiftAttempts(mount) end
+    local raw, delta = atlas.localRiftAttempts(mount, entry.baseline)
+    return sharedAttemptTotal(rawTotal or raw, source, delta, number(entry.overlap) or 0)
 end
 
 local function collectionID(definition)
@@ -215,6 +230,23 @@ function atlas.withImportedAttempts(mount, raw)
     return math.max(number(raw) or 0, imported + unmergedDelta(entry))
 end
 
+function atlas.bossImportOffset(id)
+    local entries = importedEntries()
+    if not entries then return 0 end
+    local mount = { id = id }
+    local raw
+    if atlas.usesKillAPI(mount) then
+        if not entries[id] then return 0 end
+        raw = atlas.rawKills(mount, true)
+    else
+        mount.id = "mount:" .. id
+        if not entries[mount.id] then return 0 end
+        raw = atlas.rawStageAttempts(mount.id)
+    end
+    raw = raw or 0
+    return atlas.withImportedAttempts(mount, raw) - raw
+end
+
 local function addImportedDelta(entry, guid, increase)
     if type(entry.deltaByGUID) ~= "table" then entry.deltaByGUID = {} end
     entry.deltaByGUID[guid] = (number(entry.deltaByGUID[guid]) or 0) + increase
@@ -278,16 +310,21 @@ function atlas.removeImportedCharacterDelta(guid)
     for _, entry in pairs(collections) do
         if type(entry) == "table" and type(entry.baseline) == "table" then entry.baseline[guid] = nil end
     end
-    local islands = db and type(db.islandHistory) == "table" and db.islandHistory or {}
-    for id, entry in pairs(islands) do
-        if isIslandMount(id) and type(entry) == "table" and type(entry.baseline) == "table" then
-            entry.baseline[guid] = nil
-            local overlap = number(entry.overlap) or 0
-            if overlap > 0 then
-                local _, delta = atlas.localIslandAttempts({ id = id }, entry.baseline)
-                entry.overlap = math.min(delta, overlap)
+    local function removeSharedBaseline(history, hasMount, localAttempts)
+        for id, entry in pairs(type(history) == "table" and history or {}) do
+            if hasMount(id) and type(entry) == "table" and type(entry.baseline) == "table" then
+                entry.baseline[guid] = nil
+                local overlap = number(entry.overlap) or 0
+                if overlap > 0 then
+                    local _, delta = localAttempts({ id = id }, entry.baseline)
+                    entry.overlap = math.min(delta, overlap)
+                end
             end
         end
+    end
+    if db then
+        removeSharedBaseline(db.islandHistory, isIslandMount, atlas.localIslandAttempts)
+        removeSharedBaseline(db.riftHistory, isTimeRiftMount, atlas.localRiftAttempts)
     end
 end
 
@@ -310,6 +347,10 @@ function atlas.rarityImportSummary()
     end
     for id in pairs(atlas.islandSalvageMounts or {}) do
         local _, source = islandImport(db, id)
+        if not seen[id] and source > 0 then count = count + 1 end
+    end
+    for id in pairs(atlas.timeRiftSources or {}) do
+        local _, source = riftImport(db, id)
         if not seen[id] and source > 0 then count = count + 1 end
     end
     return { status = db.status, count = db.count or count, skipped = db.skipped or 0,
@@ -422,6 +463,34 @@ local function matchesRewardCounter(source, definition)
     return false
 end
 
+local function matchesBossCounter(source, id, reward, spellMount, mount)
+    if not reward or reward.historical or reward.rarityIncompatible
+        or source.type ~= "MOUNT" or source.itemId ~= reward.item
+        or (source.spellId ~= nil and spellMount ~= mount) then return false end
+    if source.statisticId ~= nil then
+        -- Legacy raid mode IDs can differ even when both add-ons use the same statistics.
+        local statistics = idList(atlas.killStatistics[id])
+        return (source.method == "BOSS" or source.method == "NPC") and statistics and idList(source.statisticId) == statistics
+    end
+    local info = atlas.dropSourceInfo and atlas.dropSourceInfo[id]
+    local modes = info and info.difficulties or reward.difficulties
+    if type(source.instanceDifficulties) == "table" and modes then
+        for mode, enabled in pairs(source.instanceDifficulties) do
+            if enabled and not modes[mode] then return false end
+        end
+    end
+    if source.method == "ENCOUNTER" then
+        local chest = info and info.lootContainer
+        local encounters = idList(reward.encounters or (chest and chest.encounter))
+        return encounters and idList(source.encounters) == encounters
+    end
+    if source.method == "NPC" then
+        local npcs = idList(reward.npcs or (info and info.npc))
+        return npcs and idList(source.npcs) == npcs
+    end
+    return false
+end
+
 local function buildIndex(step)
     if atlas.ensureJournal then
         local _, ready = atlas.ensureJournal()
@@ -456,7 +525,9 @@ local function buildIndex(step)
     for id, definitions in pairs(atlas.attemptStages or {}) do
         if known[id] then
             local reward = definitions.reward
-            if isTimeRiftMount(id) and reward and identifier(reward.item) then byItem[reward.item] = known[id] end
+            if (isTimeRiftMount(id) or isBossLootCounter(id)) and reward and identifier(reward.item) then
+                byItem[reward.item] = known[id]
+            end
             local factions = atlas.rarityFactionRewardVariants(id)
             if factions then
                 for _, variant in ipairs(factions) do byItem[variant.item] = known[id] end
@@ -501,7 +572,7 @@ end
 
 local function collectCandidates(sources, known, bySpell, byItem, stagesByItem, stageOwners, relatedItems)
     local candidates, stageCandidates, foundAttempts, collections = {}, {}, {}, {}
-    local islandHistory = {}
+    local islandHistory, riftHistory = {}, {}
     local skipped, skipReasons, skipEntries = 0, {}, {}
     for _, source in ipairs(sources) do
         local incoming = type(source) == "table" and number(source.attempts)
@@ -534,12 +605,29 @@ local function collectCandidates(sources, known, bySpell, byItem, stagesByItem, 
             -- Rarity increments the same attempt total on ISLAND_COMPLETED and salvage use.
             local mixedIsland = incoming and mount and isIslandMount(mount.id) and reward
                 and source.type == "MOUNT" and source.method == "USE" and itemID == reward.item
+            local rift = mount and isTimeRiftMount(mount.id)
+            local bossCounter = mount and isBossLootCounter(mount.id)
             local reason
             if not mount then reason = relatedItems[itemID] and "unit_mismatch" or "unmapped"
             elseif mixedIsland then islandHistory[mount.id] = math.max(islandHistory[mount.id] or 0, incoming)
+            elseif rift then
+                local items = reward and idList(reward.items)
+                if incoming and items and source.type == "MOUNT" and source.method == "USE"
+                    and itemID == reward.item and idList(source.items) == items
+                    and (source.spellId == nil or spellMount == mount) then
+                    riftHistory[mount.id] = math.max(riftHistory[mount.id] or 0, incoming)
+                else reason = "incompatible" end
             elseif reviewedEncounter(reward) or reward and reward.unverifiedEligibility then
                 if not estimate then reason = "unverified" end
-            elseif methods[source.method] and isBossLootCounter(mount.id) then reason = "unit_mismatch"
+            elseif bossCounter then
+                if not incoming or not matchesBossCounter(source, mount.id, reward, spellMount, mount) then
+                    reason = "unit_mismatch"
+                elseif atlas.usesKillAPI(mount) then
+                    candidates[mount.id] = math.max(candidates[mount.id] or 0, incoming)
+                else
+                    stageCandidates[reward.key] = math.max(stageCandidates[reward.key] or 0, incoming)
+                    stageOwners[reward.key] = stageOwners[reward.key] or { [mount.id] = true }
+                end
             elseif incompatibleCounter(mount.id) then reason = "incompatible"
             elseif factions then
                 if not matchesFactionReward(source, factions, itemID, spellMount, mount) then reason = "unit_mismatch"
@@ -555,7 +643,7 @@ local function collectCandidates(sources, known, bySpell, byItem, stagesByItem, 
             elseif loot and loot.basis ~= "drop" and not matchesRewardCounter(source, reward) then reason = "unit_mismatch"
             elseif not incoming and not award then reason = "multiple_items" end
             local accepted = not reason
-            if accepted and not mixedIsland then
+            if accepted and not (mixedIsland or rift or (bossCounter and not estimate)) then
                 if factions then
                     -- Both Rarity records teach the same spell, but each has its
                     -- own creature and item. Copies of one record share a counter.
@@ -577,9 +665,9 @@ local function collectCandidates(sources, known, bySpell, byItem, stagesByItem, 
                     end
                 end
             end
-            local compatibleStageSource = not factions and not (mount and isTimeRiftMount(mount.id))
+            local compatibleStageSource = not factions and not rift and not bossCounter
             for key, entry in pairs(compatibleStageSource and stagesByItem[itemID] or {}) do
-                if not incompatibleCounter(key) and not (methods[source.method] and isBossLootCounter(key))
+                if not incompatibleCounter(key) and not isBossLootCounter(key)
                     and (source.type == "MOUNT" or (entry.role == "item" and source.type == "ITEM")) then
                     for _, variant in ipairs(entry.definition.variants or { entry.definition }) do
                         if (variant.method or entry.definition.method) == source.method then
@@ -608,7 +696,7 @@ local function collectCandidates(sources, known, bySpell, byItem, stagesByItem, 
             end
         end
     end
-    return candidates, stageCandidates, foundAttempts, collections, islandHistory, skipped, skipReasons, skipEntries
+    return candidates, stageCandidates, foundAttempts, collections, islandHistory, riftHistory, skipped, skipReasons, skipEntries
 end
 
 local function collectSources(groups)
@@ -634,11 +722,11 @@ local function collectImport(checkpoint)
     local groups = type(profile) == "table" and rawget(profile, "groups")
     if type(groups) ~= "table"
         or (type(rawget(groups, "mounts")) ~= "table" and type(rawget(groups, "items")) ~= "table") then return end
-    local candidates, stages, awards, collections, islandHistory, skipped, reasons, details =
+    local candidates, stages, awards, collections, islandHistory, riftHistory, skipped, reasons, details =
         collectCandidates(collectSources(groups), known, bySpell, byItem, stagesByItem, stageOwners, relatedItems)
     return { profile = name, profileData = profile, snapshots = collectStatistics(rawget(profile, "accountWideStatistics")),
         known = known, names = names, candidates = candidates, stages = stages, stageOwners = stageOwners, awards = awards,
-        collections = collections, islandHistory = islandHistory,
+        collections = collections, islandHistory = islandHistory, riftHistory = riftHistory,
         skipped = skipped, skipReasons = reasons, skipEntries = details }
 end
 
@@ -757,42 +845,49 @@ local function prepareImport(checkpoint)
     local imported, replacements, collections, islandHistory, acquisitions, unattributed = {}, {}, {}, {}, {}, 0
     plan.replacements, plan.collectionPatch, plan.islandPatch, plan.acquisitionPatch = replacements, collections, islandHistory, acquisitions
     plan.observations, plan.samples = {}, {}
-    local localInputs = { island = {}, reward = {}, collection = {}, stage = {} }
+    local localInputs = { island = {}, rift = {}, reward = {}, collection = {}, stage = {} }
     plan.localInputs = localInputs
 
     -- Read the local counters in the same frame and keep proposed writes
     -- separate from the account tables, even for shared and inherited counters.
     local statistics = planStatistics(plan, type(characters) == "table" and characters or {})
     plan.statistics = statistics
-    for id, incoming in pairs(plan.islandHistory) do
-        local entry, source = islandImport(db, id)
-        local raw, delta, baseline = atlas.localIslandAttempts(plan.known[id], entry and entry.baseline, not entry)
-        if entry then
-            entry = copyFields(entry)
-            entry.baseline = copyFields(entry.baseline)
-        else
-            entry = { source = source, baseline = baseline }
+    local function prepareSharedHistory(sources, savedImport, localAttempts, inputs, patch, changeKind)
+        for id, incoming in pairs(sources) do
+            local entry, source = savedImport(db, id)
+            local raw, delta, baseline = localAttempts(plan.known[id], entry and entry.baseline, not entry)
+            if entry then
+                entry = copyFields(entry)
+                entry.baseline = copyFields(entry.baseline)
+            else
+                entry = { source = source, baseline = baseline }
+            end
+            local overlap = number(entry.overlap) or 0
+            local previous = sharedAttemptTotal(raw, source, delta, overlap)
+            inputs[id] = { raw = raw, delta = delta }
+            if incoming > source then
+                -- Both add-ons can observe the same new attempts.
+                entry.overlap = math.min(delta, overlap + incoming - source)
+                entry.source = incoming
+            end
+            patch[id] = entry
+            local total = sharedAttemptTotal(raw, entry.source, delta, number(entry.overlap) or 0)
+            local kind = total > previous and changeKind or "coverage"
+            recordChange(imported, id, incoming > source, kind, previous, total)
         end
-        local overlap = number(entry.overlap) or 0
-        local previous = islandTotal(raw, source, delta, overlap)
-        localInputs.island[id] = { raw = raw, delta = delta }
-        if incoming > source then
-            -- Rarity can observe the same new expeditions and salvage openings as PawAtlas.
-            entry.overlap = math.min(delta, overlap + incoming - source)
-            entry.source = incoming
-        end
-        islandHistory[id] = entry
-        local total = islandTotal(raw, entry.source, delta, number(entry.overlap) or 0)
-        local kind = total > previous and "island" or "coverage"
-        recordChange(imported, id, incoming > source, kind, previous, total)
     end
+    plan.riftPatch = {}
+    prepareSharedHistory(plan.islandHistory, islandImport, atlas.localIslandAttempts, localInputs.island, islandHistory, "island")
+    prepareSharedHistory(plan.riftHistory, riftImport, atlas.localRiftAttempts, localInputs.rift, plan.riftPatch, "reward")
     for id, incoming in pairs(plan.candidates) do
         local mount = plan.known[id]
         local _, _, reward = incompatibleCounter(id)
         local estimate = reviewedEncounter(reward)
         local raw = estimate and atlas.rawStageAttempts(reward.key) or atlas.rawKills(mount, true)
         local observation
-        if not estimate and atlas.usesKillAPI(mount) then raw, observation = projectedStatistic(id, plan, raw) end
+        if not estimate and atlas.usesKillAPI(mount) and not isBossLootCounter(id) then
+            raw, observation = projectedStatistic(id, plan, raw)
+        end
         local previous, total, localCounts, coverage
         if type(incoming) == "table" then
             localCounts = factionLocalCounts(atlas.rarityFactionRewardVariants(id))
@@ -912,6 +1007,7 @@ local function commitImport(plan)
     if type(db.entries) ~= "table" then db.entries = {} end
     if type(db.collections) ~= "table" then db.collections = {} end
     if type(db.islandHistory) ~= "table" then db.islandHistory = {} end
+    if type(db.riftHistory) ~= "table" then db.riftHistory = {} end
     for id, observation in pairs(plan.observations) do
         if observation.increase > 0 and not plan.replacements[id] then
             atlas.recordImportedStatistic(id, observation.guid, observation.increase)
@@ -920,6 +1016,7 @@ local function commitImport(plan)
     for key, entry in pairs(plan.replacements) do db.entries[key] = entry end
     for id, entry in pairs(plan.collectionPatch) do db.collections[id] = entry end
     for id, entry in pairs(plan.islandPatch) do db.islandHistory[id] = entry end
+    for id, entry in pairs(plan.riftPatch) do db.riftHistory[id] = entry end
     db.time, db.profile, db.skipped, db.unattributed = result.time, result.profile, result.skipped, result.unattributed
     db.updated, db.unchanged = result.updated, result.unchanged
     db.status, db.count = result.status, result.count
@@ -980,9 +1077,10 @@ end
 
 local function planValues(plan)
     return { result = plan.result, candidates = plan.candidates, stages = plan.stages, awards = plan.awards,
-        collections = plan.collections, islands = plan.islandHistory, snapshots = plan.snapshots,
+        collections = plan.collections, islands = plan.islandHistory, rifts = plan.riftHistory, snapshots = plan.snapshots,
         replacements = plan.replacements, collectionPatch = plan.collectionPatch, islandPatch = plan.islandPatch,
-        acquisitionPatch = plan.acquisitionPatch, localInputs = plan.localInputs, observations = plan.observations }
+        riftPatch = plan.riftPatch, acquisitionPatch = plan.acquisitionPatch,
+        localInputs = plan.localInputs, observations = plan.observations }
 end
 
 local function runImport(onProgress, confirmation)

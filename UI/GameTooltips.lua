@@ -67,6 +67,16 @@ local function buildIndexes()
     for npcID, mounts in pairs(atlas.lootByNPC or {}) do
         for _, mount in ipairs(mounts) do link(npcLinks, npcID, mount.id, { legacy = mount }) end
     end
+    for mountID, route in pairs(atlas.anniversaryRoutes or {}) do
+        local function addBoss(entry)
+            if entry.kind == "loot" then
+                link(npcLinks, entry.npc, mountID, { anniversary = entry, spell = route.spell,
+                    rewardItem = route.item, faction = entry.faction or route.faction })
+            end
+        end
+        addBoss(route)
+        for _, entry in ipairs(route.alternatives or {}) do addBoss(entry) end
+    end
     for mountID, item in pairs(atlas.lootItems or {}) do
         addEntry(mountID, item, isPrerequisite(item) and "prerequisite" or "teaching")
     end
@@ -172,7 +182,7 @@ local function resolveTooltipSource(entries, npc, itemID, spell, direct)
     local best, specificity = nil, 0
     for i = entries and #entries or 0, 1, -1 do
         local source = entries[i]
-        local rank = (source.stage or source.faction) and 3 or source.spell and 2 or 1
+        local rank = source.anniversary and 4 or (source.stage or source.faction) and 3 or source.spell and 2 or 1
         -- Explicit routes take precedence over identity-only and legacy links.
         if rank > specificity then best, specificity = nil, rank end
         if rank == specificity and not best then
@@ -209,6 +219,10 @@ local function quantity(value)
 end
 
 local function attemptText(id, source)
+    if source.anniversary then
+        local attempts = atlas.anniversaryAttempts({ id = id }, source.anniversary.npc)
+        return " (" .. ui.safeText(L("Попыток: %s", tostring(attempts))) .. ")"
+    end
     local mount = atlas.mountByID(id)
     if source.role == "item" or source.role == "prerequisite" then
         local progress = atlas.itemAttemptProgress and atlas.itemAttemptProgress(mount or { id = id })
@@ -284,7 +298,8 @@ local function appendMounts(tooltip, data, ids, directID, npc, itemID)
         end
         local source = resolveTooltipSource(ids and ids[id], npc, itemID, spell, id == directID)
         if not source then return end
-        local row = { id = id, name = name, collected = collected, source = source }
+        local row = { id = id, name = name, collected = collected, source = source,
+            planRoute = source.anniversary and "anniversary" or nil }
         local active = atlas.isPlanned(row, planID)
         if onlyActive and not active then return end
         if collected == false then
@@ -336,6 +351,10 @@ local function onUnit(tooltip, data)
     if not readable(tooltip) or not tooltip or tooltip ~= _G.GameTooltip or not hasReadableData(tooltip, data) then return end
     if isForbidden(tooltip) then return end
     local guid = data.guid
+    if readable(guid) and guid == nil and tooltip.GetUnit and UnitGUID then
+        local _, unit = tooltip:GetUnit()
+        if readable(unit) and type(unit) == "string" then guid = UnitGUID(unit) end
+    end
     if not readable(guid) or type(guid) ~= "string" then return end
     local unitType, npc = guid:match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
     if unitType ~= "Creature" and unitType ~= "Vehicle" then return end

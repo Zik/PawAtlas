@@ -113,6 +113,47 @@ local function planRecord(db, profileID)
         and type(entry.plan) == "table" and type(entry.planOrder) == "table" then return entry end
 end
 
+local function anniversaryKey(id)
+    return id .. ":tanaris"
+end
+
+local function parsePlanKey(key)
+    if not readable(key) then return end
+    if type(key) == "string" then
+        local eventID = key:match("^(%d+):tanaris$")
+        local id = tonumber(eventID)
+        if number(id) and id > 0 and key == anniversaryKey(id) then return id, "anniversary" end
+    end
+    local id = tonumber(key)
+    if number(id) and id > 0 and id % 1 == 0 and tostring(id) == tostring(key) then return id end
+end
+
+local function anniversaryRoute(id)
+    return atlas.anniversaryRoutes and atlas.anniversaryRoutes[id]
+end
+
+local function anniversaryActive()
+    if atlas.anniversaryActive then return atlas.anniversaryActive() end
+end
+
+function atlas.planTargetKey(mount)
+    if mount.planRoute == "anniversary" then return anniversaryKey(mount.id) end
+    return mount.id
+end
+
+function atlas.planTargetMount(id, routeKind, baseMount)
+    if routeKind ~= "anniversary" then return baseMount or atlas.mountByID(id) end
+    local route = anniversaryRoute(id)
+    local base = route and (baseMount or atlas.mountByID(id) or atlas.resolveJournalMount(id))
+    if not base then return end
+    local mount = {}
+    for key, value in pairs(base) do mount[key] = value end
+    mount.planRoute, mount.planKey, mount.planRouteData = routeKind, anniversaryKey(id), route
+    mount.planFrequency, mount.planMap = route.frequency, route.map
+    mount.place, mount.englishPlace = route.place or base.place, route.englishPlace or base.englishPlace
+    return mount
+end
+
 function atlas.planProfiles()
     local result = { { id = personalPlanID, name = atlas.L("Личный план") } }
     local db = savedAccount()
@@ -248,7 +289,7 @@ end
 
 function atlas.isPlanned(mount, profileID)
     local record = planRecord(savedAccount(), profileID)
-    return record ~= nil and record.plan[tostring(mount.id)] == true
+    return record ~= nil and record.plan[tostring(atlas.planTargetKey(mount))] == true
 end
 
 local function removePlanTarget(record, key, removed)
@@ -273,22 +314,84 @@ local function notifyCompletion(changed)
     return changed
 end
 
-function atlas.transferPlanTarget(mountID, sourceID, targetID)
-    if not number(mountID) or mountID <= 0 or mountID % 1 ~= 0 or sourceID == targetID
+local function ensurePlanOrder(record, profileID)
+    if type(record.planOrder) == "table" then return record.planOrder end
+    local order = {}
+    for _, target in ipairs(atlas.planTargets(false, profileID)) do
+        order[#order + 1] = tostring(atlas.planTargetKey(target))
+    end
+    record.planOrder = order
+    return order
+end
+
+function atlas.expireAnniversaryTargets()
+    local active, occurrence = anniversaryActive()
+    local db = savedAccount()
+    if not db or active == nil then return false end
+    local previous = db.planAnniversaryOccurrence
+    local expired = active == false or occurrence and previous and occurrence ~= previous
+    if active == false then db.planAnniversaryOccurrence = nil
+    elseif occurrence then db.planAnniversaryOccurrence = occurrence end
+    local changed = false
+    eachPlan(db, function(record, removed)
+        if expired then
+            for key in pairs(record.plan) do
+                local _, route = parsePlanKey(key)
+                if route and removePlanTarget(record, key) then changed = true end
+            end
+        end
+        for id, route in pairs(atlas.anniversaryRoutes or {}) do
+            local key, eventKey = tostring(id), anniversaryKey(id)
+            if route.eventOnly and (record.plan[key] or record.plan[id]) then
+                if active == true then
+                    local wasPlanned = record.plan[eventKey]
+                    record.plan[eventKey] = true
+                    if not wasPlanned then
+                        for i, value in ipairs(record.planOrder or {}) do
+                            if tostring(value) == key then record.planOrder[i] = eventKey; break end
+                        end
+                    end
+                end
+                removePlanTarget(record, key, removed)
+                removePlanTarget(record, id, removed)
+                changed = true
+            end
+        end
+    end)
+    if expired then
+        for _, character in pairs(type(db.characters) == "table" and db.characters or {}) do
+            if type(character) == "table" and type(character.planStatus) == "table" then
+                for key in pairs(character.planStatus) do
+                    local _, route = parsePlanKey(key)
+                    if route then character.planStatus[key] = nil end
+                end
+            end
+        end
+    end
+    return notifyCompletion(changed)
+end
+
+function atlas.transferPlanTarget(mountKey, sourceID, targetID)
+    local mountID, route = parsePlanKey(mountKey)
+    if not mountID or sourceID == targetID
         or type(sourceID) ~= "string" or type(targetID) ~= "string" then return false end
+    if route and (not anniversaryRoute(mountID) or anniversaryActive() == false) then return false end
     local db = database()
     local source, target = planRecord(db, sourceID), planRecord(db, targetID)
-    local key = tostring(mountID)
-    if not source or not target or not (source.plan[key] or source.plan[mountID]) then return false end
+    local key = tostring(mountKey)
+    local legacy = not route and mountID or nil
+    if not source or not target or not (source.plan[key] or legacy and source.plan[legacy]) then return false end
 
-    if not (target.plan[key] or target.plan[mountID]) and type(target.planOrder) == "table" then
-        target.planOrder[#target.planOrder + 1] = key
+    if not (target.plan[key] or legacy and target.plan[legacy]) then
+        local order = route and ensurePlanOrder(target, targetID) or target.planOrder
+        if type(order) == "table" then order[#order + 1] = key end
     end
-    target.plan[key], target.plan[mountID] = true, nil
+    target.plan[key] = true
+    if legacy then target.plan[legacy] = nil end
     if targetID == personalPlanID then db.planRemoved[key] = nil end
-    local removed = sourceID == personalPlanID and db.planRemoved or nil
+    local removed = not route and sourceID == personalPlanID and db.planRemoved or nil
     removePlanTarget(source, key, removed)
-    removePlanTarget(source, mountID, removed)
+    if legacy then removePlanTarget(source, legacy, removed) end
     planChanged()
     if atlas.refreshDetails then atlas.refreshDetails() end
     return true
@@ -300,6 +403,7 @@ local function removeCompletedTargets(db, ids)
         for id in pairs(ids) do
             if removePlanTarget(record, tostring(id), removed) then changed = true end
             if removePlanTarget(record, id, removed) then changed = true end
+            if removePlanTarget(record, anniversaryKey(id), removed) then changed = true end
         end
     end)
     return notifyCompletion(changed)
@@ -366,8 +470,8 @@ planEvents:SetScript("OnEvent", function(self, event, isInitialLogin)
         end
         eachPlan(db, function(record)
             for key, enabled in pairs(record.plan) do
-                local id = tonumber(key)
-                if enabled and number(id) and id > 0 and id % 1 == 0 then pendingCollection[id] = true end
+                local id = parsePlanKey(key)
+                if enabled and id then pendingCollection[id] = true end
             end
         end)
         reconcileCollection(db)
@@ -384,6 +488,9 @@ end)
 
 function atlas.canAddMountToPlan(mount, choices)
     if not mount or not mount.indexed then return false end
+    local anniversary = anniversaryRoute(mount.id)
+    if mount.planRoute == "anniversary" then return anniversary ~= nil and anniversaryActive() == true end
+    if anniversary and anniversary.eventOnly then return false end
     for _, choice in ipairs(choices or atlas.mountSourceChoices(mount)) do
         local route = choice.classification
         if route.state == "current" and route.key and not route.requirement
@@ -392,26 +499,93 @@ function atlas.canAddMountToPlan(mount, choices)
     return false
 end
 
-function atlas.togglePlan(mount, profileID)
+local function restoreOrderIndex(order, receipt)
+    for i, value in ipairs(order) do
+        if tostring(value) == receipt.following then return i end
+    end
+    for i, value in ipairs(order) do
+        if tostring(value) == receipt.previous then return i + 1 end
+    end
+    return math.min(receipt.index, #order + 1)
+end
+
+local function changePlanTarget(mount, profileID, receipt)
     local personal = not profileID or profileID == personalPlanID
     local db = personal and database() or savedAccount()
-    local record, key = planRecord(db, profileID), tostring(mount.id)
-    if not record then return false end
-    local removed = personal and db.planRemoved or nil
-    local order = type(record.planOrder) == "table" and record.planOrder
+    local record, key = planRecord(db, profileID), tostring(atlas.planTargetKey(mount))
+    if not record or receipt and (receipt.record ~= record or record.plan[key]) then return false end
+    local anniversary = mount.planRoute == "anniversary"
+    local removed = personal and not anniversary and db.planRemoved or nil
     if record.plan[key] then
         removePlanTarget(record, key, removed)
     else
         local journal = C_MountJournal
         local owned = journal and journal.GetMountInfoByID and select(11, journal.GetMountInfoByID(mount.id))
-        if not readable(owned) or owned ~= false
-            or not atlas.canAddMountToPlan(atlas.resolveJournalMount(mount.id)) then return false end
+        local resolved = atlas.resolveJournalMount(mount.id)
+        if anniversary and resolved then
+            resolved = atlas.planTargetMount(mount.id, "anniversary", resolved)
+        end
+        if not readable(owned) or owned ~= false then return false end
+        if receipt then
+            if resolved and resolved.spell and receipt.spell and resolved.spell ~= receipt.spell then return false end
+            if anniversary and (not resolved or anniversaryActive() ~= true) then return false end
+        elseif not atlas.canAddMountToPlan(resolved) then return false end
+        local order = anniversary and ensurePlanOrder(record, profileID) or record.planOrder
         record.plan[key] = true
         if removed then removed[key] = nil end
-        if order then order[#order + 1] = key end
+        if type(order) == "table" then
+            if not receipt then order[#order + 1] = key
+            elseif receipt.ranked or order ~= receipt.orderAtRemoval then
+                table.insert(order, restoreOrderIndex(order, receipt), key)
+            end
+        end
     end
     planChanged()
     return record.plan[key] == true
+end
+
+function atlas.togglePlan(mount, profileID)
+    return changePlanTarget(mount, profileID)
+end
+
+function atlas.removePlannerTarget(mount, profileID)
+    local record = planRecord(savedAccount(), profileID)
+    local key = tostring(atlas.planTargetKey(mount))
+    if not record or not record.plan[key] then return end
+    local receipt = { record = record, mount = mount, spell = mount.spell, profileID = profileID, expires = GetTime() + 5 }
+    local order = record.planOrder
+    receipt.orderAtRemoval = order
+    if type(order) == "table" then
+        for i, value in ipairs(order) do
+            if tostring(value) == key then
+                receipt.index = i
+                receipt.ranked = true
+                receipt.previous = order[i - 1] and tostring(order[i - 1])
+                receipt.following = order[i + 1] and tostring(order[i + 1])
+                break
+            end
+        end
+    end
+    if not receipt.ranked then
+        local targets = atlas.planTargets(false, profileID)
+        receipt.index = #targets + 1
+        for i, target in ipairs(targets) do
+            if tostring(atlas.planTargetKey(target)) == key then
+                receipt.index = i
+                receipt.previous = targets[i - 1] and tostring(atlas.planTargetKey(targets[i - 1]))
+                receipt.following = targets[i + 1] and tostring(atlas.planTargetKey(targets[i + 1]))
+                break
+            end
+        end
+    end
+    changePlanTarget(mount, profileID)
+    return receipt
+end
+
+function atlas.undoPlannerRemoval(receipt)
+    if not receipt or receipt.used or GetTime() >= receipt.expires then return false end
+    receipt.used = true
+    return changePlanTarget(receipt.mount, receipt.profileID, receipt)
 end
 
 local function addJournalPlanTargets(plan, targets, seen)
@@ -462,8 +636,13 @@ function atlas.planTargets(includeJournal, profileID)
         end
     end
     for key, enabled in pairs(db.plan) do
-        local id = tonumber(key)
-        local mount = enabled and id and tostring(id) == key and atlas.mountByID(id)
+        local id, route = parsePlanKey(key)
+        local mount
+        if enabled and id and type(key) == "string" then
+            local base = atlas.mountByID(id)
+            if not route then mount = base
+            elseif base or includeJournal then mount = atlas.planTargetMount(id, route, base) end
+        end
         if mount then
             targets[#targets + 1], seen[key] = mount, true
         end
@@ -471,13 +650,15 @@ function atlas.planTargets(includeJournal, profileID)
     -- Supply native names before the catalog opens without inserting a partial batch.
     local pending = includeJournal and addJournalPlanTargets(db.plan, targets, seen) or false
     table.sort(targets, function(a, b)
-        local ai, bi = ranks[tostring(a.id)] or math.huge, ranks[tostring(b.id)] or math.huge
+        local aKey, bKey = tostring(atlas.planTargetKey(a)), tostring(atlas.planTargetKey(b))
+        local ai, bi = ranks[aKey] or math.huge, ranks[bKey] or math.huge
         if ai ~= bi then return ai < bi end
         local ap, bp = a.place or "", b.place or ""
         if ap ~= bp then return ap < bp end
         local an, bn = a.name or "", b.name or ""
         if an ~= bn then return an < bn end
-        return a.id < b.id
+        if a.id ~= b.id then return a.id < b.id end
+        return aKey < bKey
     end)
     return targets, pending
 end
@@ -491,13 +672,15 @@ function atlas.planShareData(profileID)
     if not record then return ids, name end
     local function append(value)
         local id = tonumber(value)
+        local route = id and anniversaryRoute(id)
         if number(id) and id > 0 and id <= 2147483647 and id % 1 == 0 and not seen[id]
+            and not (route and route.eventOnly)
             and (record.plan[tostring(id)] or record.plan[id]) then
             ids[#ids + 1], seen[id] = id, true
         end
     end
     for _, id in ipairs(type(record.planOrder) == "table" and record.planOrder or {}) do append(id) end
-    for _, mount in ipairs(atlas.planTargets(true, profileID)) do append(mount.id) end
+    for _, mount in ipairs(atlas.planTargets(true, profileID)) do append(atlas.planTargetKey(mount)) end
     local unresolved = {}
     for key, enabled in pairs(record.plan) do
         local id = tonumber(key)
@@ -516,7 +699,7 @@ function atlas.movePlanTarget(mountID, anchorID, after, profileID)
 
     local targets, sourceIndex, anchorIndex = atlas.planTargets(false, profileID)
     for i, mount in ipairs(targets) do
-        local key = tostring(mount.id)
+        local key = tostring(atlas.planTargetKey(mount))
         if key == source then sourceIndex = i end
         if key == anchor then anchorIndex = i end
     end
@@ -532,7 +715,7 @@ function atlas.movePlanTarget(mountID, anchorID, after, profileID)
     if type(db.planOrder) == "table" then
         for _, id in ipairs(db.planOrder) do append(tostring(id)) end
     end
-    for _, mount in ipairs(targets) do append(tostring(mount.id)) end
+    for _, mount in ipairs(targets) do append(tostring(atlas.planTargetKey(mount))) end
     local unresolved = {}
     for key, enabled in pairs(db.plan) do
         if type(key) == "string" and enabled and key ~= source and not seen[key] then
@@ -589,9 +772,33 @@ local function opportunitySource(mount)
     end
 end
 
+local function anniversaryOpportunityGroups(mount, guid)
+    local route = anniversaryRoute(mount.id)
+    if not route or anniversaryActive() ~= true then return end
+    local groups, quests, unknownFaction, wrongFaction = {}, {}, false, false
+    local function add(source)
+        if source.kind ~= "loot" or source.frequency ~= "daily" or not number(source.quest) or source.quest <= 0
+            or not number(source.npc) or source.npc <= 0 or quests[source.quest] then return end
+        local requiredFaction = source.faction or route.faction
+        if requiredFaction then
+            local faction = atlas.characterFaction and atlas.characterFaction(guid)
+            if not faction then unknownFaction = true
+            elseif faction ~= requiredFaction then wrongFaction = true end
+            if faction ~= requiredFaction then return end
+        end
+        quests[source.quest] = true
+        groups[#groups + 1] = { key = "anniversary:" .. source.quest, npcs = { source.npc }, lootQuestID = source.quest }
+    end
+    add(route)
+    for _, source in ipairs(route.alternatives or {}) do add(source) end
+    if #groups > 0 then return groups, "daily", unknownFaction end
+    return nil, nil, unknownFaction, nil, wrongFaction and not unknownFaction
+end
+
 -- Tracking writes one mark per eligible NPC, except sources whose daily loot
 -- is explicitly shared. Coordinates and duplicate spawn points are not attempts.
 local function opportunityGroups(mount, guid)
+    if mount.planRoute == "anniversary" then return anniversaryOpportunityGroups(mount, guid) end
     -- A raid location alone does not impose a weekly lock on trash drops or
     -- prerequisites. NPC opportunities require reviewed reset metadata.
     if accountLootSources[mount.id] then return end
@@ -666,7 +873,7 @@ local function savedOpportunity(status, group, frequency, single)
     end
     -- A legacy attempt without an NPC key is conclusive only for one NPC group.
     if single and (not status.frequency or status.frequency == frequency) and not status.opportunities
-        and status.state == "attempt" and not group.key:match("^stage:") then
+        and status.state == "attempt" and group.key:match("^npc:") then
         return status
     end
 end
@@ -689,7 +896,7 @@ local function currentOpportunities(mount, now, questCache, previous)
         local value = type(attempts) == "table" and attempts[group.key]
         -- Explicit alias/shared metadata can be added after an older character
         -- already recorded a member under its NPC key. One group still counts once.
-        if not group.key:match("^stage:") then
+        if group.key:match("^npc:") then
             for _, npc in ipairs(group.npcs) do
                 local previous = type(attempts) == "table" and attempts["npc:" .. npc .. ":" .. frequency]
                 if number(previous) and (not number(value) or previous > value) then value = previous end
@@ -736,6 +943,7 @@ end
 -- This is a snapshot of loot locks, not a promise that a character satisfies
 -- every level, faction, quest, difficulty or summoning requirement.
 local function snapshot(mount, now, questCache, planned, previous)
+    if mount.planRoute == "anniversary" then return currentOpportunities(mount, now, questCache, previous) end
     if atlas.bossLockout then
         local state, expires, difficultyStates = atlas.bossLockout(mount)
         if state then return { state = state, expires = expires, updated = now, difficultyStates = difficultyStates } end
@@ -777,7 +985,7 @@ function atlas.capturePlanSnapshot(ready)
         end
     end
     local function capture(key, mount)
-        if mount and not accountLootSources[mount.id] then
+        if mount and (mount.planRoute == "anniversary" or not accountLootSources[mount.id]) then
             local previous = record.planStatus[key]
             local nextStatus = snapshot(mount, now, questCache, planned[key], previous)
             if nextStatus and (nextStatus.opportunities or nextStatus.state ~= "unknown" or type(previous) ~= "table"
@@ -788,17 +996,22 @@ function atlas.capturePlanSnapshot(ready)
     end
     for key, mount in pairs(snapshotSources) do capture(key, mount) end
     for key in pairs(planned) do
-        if not snapshotSources[key] then capture(key, atlas.mountByID(tonumber(key))) end
+        local id, route = parsePlanKey(key)
+        if id and not route and not snapshotSources[key] then capture(key, atlas.mountByID(id)) end
+    end
+    if anniversaryActive() == true then
+        for id in pairs(atlas.anniversaryRoutes or {}) do capture(anniversaryKey(id), { id = id, planRoute = "anniversary" }) end
     end
 end
 
 function atlas.planOpportunityProgress(mount, guid)
-    local groups, frequency, unknownFaction, requiredCovenant = opportunityGroups(mount, guid)
-    if not groups then return nil, unknownFaction end
+    local groups, frequency, unknownFaction, requiredCovenant, wrongFaction = opportunityGroups(mount, guid)
+    if not groups then return nil, unknownFaction, wrongFaction end
     local db, current, now = database(), playerGUID(), GetServerTime()
     guid = guid or current
     local record = guid and type(db.characters) == "table" and db.characters[guid]
-    local status = type(record) == "table" and type(record.planStatus) == "table" and record.planStatus[tostring(mount.id)]
+    local status = type(record) == "table" and type(record.planStatus) == "table"
+        and record.planStatus[tostring(atlas.planTargetKey(mount))]
     -- The current character can be inspected in the catalog without adding a
     -- target to the plan. Offline characters only have their saved snapshots.
     if guid and guid == current and not (atlas.isCharacterSuppressed and atlas.isCharacterSuppressed(guid)) then
@@ -833,12 +1046,17 @@ function atlas.refreshPlanSnapshot()
 end
 
 function atlas.planCharacterStatus(mount, guid)
-    if accountLootSources[mount.id] then return atlas.accountLootLockout(mount) end
-    if atlas.isBossLockoutEligibilityUnverified and atlas.isBossLockoutEligibilityUnverified(mount) then return "unknown" end
+    local anniversary = mount.planRoute == "anniversary"
+    if not anniversary then
+        if accountLootSources[mount.id] then return atlas.accountLootLockout(mount) end
+        if atlas.isBossLockoutEligibilityUnverified and atlas.isBossLockoutEligibilityUnverified(mount) then return "unknown" end
+    end
     local db = database()
+    guid = guid or playerGUID()
     local record = type(db.characters) == "table" and db.characters[guid]
-    if type(record) == "table" and atlas.lootFrequency(mount) == "repeatable" then return "available" end
-    local progress, unknownFaction = atlas.planOpportunityProgress(mount, guid)
+    if not anniversary and type(record) == "table" and atlas.lootFrequency(mount) == "repeatable" then return "available" end
+    local progress, unknownFaction, wrongFaction = atlas.planOpportunityProgress(mount, guid)
+    if wrongFaction then return "ineligible" end
     if unknownFaction then return "unknown" end
     if progress then
         local state = progress.completedAttempts == progress.totalAttempts and "attempt"
@@ -847,6 +1065,7 @@ function atlas.planCharacterStatus(mount, guid)
             or progress.stale and "stale" or "unknown"
         return state, progress.updated, progress.expires, progress
     end
+    if anniversary then return "unknown" end
     local status = type(record) == "table" and type(record.planStatus) == "table" and record.planStatus[tostring(mount.id)]
     if type(status) ~= "table" then return "unknown" end
     if status.state == "unknown" then return "unknown", status.updated end
@@ -857,25 +1076,35 @@ end
 function atlas.planSummary(mount)
     local counts = { done = 0, available = 0, unknown = 0, total = 0,
         completedAttempts = 0, totalAttempts = 0, unknownAttempts = 0, availableAttempts = 0 }
-    if accountLootSources[mount.id] then
+    if mount.planRoute ~= "anniversary" and accountLootSources[mount.id] then
         counts.total, counts.totalAttempts = 1, 1
         if atlas.accountLootLockout(mount) == "attempt" then counts.done, counts.completedAttempts = 1, 1
         else counts.unknown, counts.unknownAttempts = 1, 1 end
         return counts
     end
+    local withoutAttempts = 0
     for _, character in ipairs(atlas.accountCharacters()) do
         local state, _, expires, progress = atlas.planCharacterStatus(mount, character.guid)
-        if expires and (state == "boss" or state == "attempt" or state == "partial")
-            and (not counts.expires or expires < counts.expires) then counts.expires = expires end
-        counts.total = counts.total + 1
-        if state == "boss" or state == "attempt" then counts.done = counts.done + 1
-        elseif state == "available" or (progress and progress.availableAttempts > 0) then counts.available = counts.available + 1
-        else counts.unknown = counts.unknown + 1 end
-        if progress then
-            for _, field in ipairs({ "completedAttempts", "totalAttempts", "unknownAttempts", "availableAttempts" }) do
-                counts[field] = counts[field] + progress[field]
+        if state ~= "ineligible" then
+            if expires and (state == "boss" or state == "attempt" or state == "partial")
+                and (not counts.expires or expires < counts.expires) then counts.expires = expires end
+            counts.total = counts.total + 1
+            if state == "boss" or state == "attempt" then counts.done = counts.done + 1
+            elseif state == "available" or (progress and progress.availableAttempts > 0) then counts.available = counts.available + 1
+            else counts.unknown = counts.unknown + 1 end
+            if progress then
+                for _, field in ipairs({ "completedAttempts", "totalAttempts", "unknownAttempts", "availableAttempts" }) do
+                    counts[field] = counts[field] + progress[field]
+                end
+            elseif mount.planRoute == "anniversary" then
+                withoutAttempts = withoutAttempts + 1
             end
         end
+    end
+    -- Include characters whose faction is unknown when showing a total of daily attempts.
+    if counts.totalAttempts > 0 then
+        counts.totalAttempts = counts.totalAttempts + withoutAttempts
+        counts.unknownAttempts = counts.unknownAttempts + withoutAttempts
     end
     return counts
 end

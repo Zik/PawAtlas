@@ -65,8 +65,8 @@ local function excludedBySource(id, spell, source)
         local liveSource = (source or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|n", " ")
             :match("^%s*(.-)%s*$")
         if liveSource == "" or liveSource == "Старинное" or liveSource == "Legacy" then return true end
-        -- The old 2186 placeholder has only a Trading Post category heading.
-        if id == 2186 and (not spell or spell == 448845)
+        -- A Trading Post heading alone gives no acquisition route for these unused records.
+        if (id == 2186 or id == 2200 or id == 2202) and (not spell or spell == atlas.unreleasedMounts[id])
             and (liveSource == "Торговая лавка" or liveSource == "Trading Post") then return true end
     end
 end
@@ -502,6 +502,7 @@ local function sourcePanels(mount, source, kind)
         group.sourcePlaceKind, group.isRaid = placeKind, placeKind == "Рейд"
         group.sourceMap = matchingInfo and matchingInfo.map
         group.sourceMaps = matchingInfo and matchingInfo.maps
+        group.journalInstance = matchingInfo and matchingInfo.journalInstance
         group.hasSourcePanels, group.difficultyLocalOnly = true, #groups > 1 or separateDifficulties
         group.trackingCompatible = (not separateDifficulties or group.difficulties ~= nil)
             and (#groups == 1 or sourceKind == "Босс")

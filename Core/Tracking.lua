@@ -16,7 +16,10 @@ local pendingAttemptRefresh
 local bonusRollPrompts, activeBonusRoll = {}, nil
 local worldCreatureEvidence, nextWorldCreaturePrune = {}, 0
 local npcLootQuestIndex = {}
+local anniversaryLootByQuest, anniversaryLootByNPC = {}, {}
+local anniversarySamples, anniversaryGUID = {}, nil
 local rewardObjects, rewardCorpses, raidChestNames = {}, {}, {}
+local rewardVictories, rewardVictoryMounts, legacyRaidCorpseRoutes = {}, {}, {}
 local completionMounts = { ACHIEVEMENT_EARNED = {}, QUEST_TURNED_IN = {} }
 local enteredWorld
 -- BfA expedition Map.db2 IDs tracked by Rarity: Collector's Edition.
@@ -330,6 +333,12 @@ function atlas.isCharacterSuppressed(guid)
     return suppressedCharacters[guid] == true
 end
 
+local function accountCharacterPins(account)
+    local settings = account and account.settings
+    local pins = type(settings) == "table" and settings.plannerPinnedCharacters
+    if type(pins) == "table" then return pins end
+end
+
 function atlas.removeAccountCharacter(guid)
     if type(guid) ~= "string" or type(MountAtlasAccountDB) ~= "table"
         or type(MountAtlasAccountDB.characters) ~= "table" then return false end
@@ -337,6 +346,14 @@ function atlas.removeAccountCharacter(guid)
     if not character then return false end
     if atlas.preserveStageDailyLocks then atlas.preserveStageDailyLocks(character) end
     MountAtlasAccountDB.characters[guid] = nil
+    local pins = accountCharacterPins(MountAtlasAccountDB)
+    if pins then pins[guid] = nil end
+    local order = MountAtlasAccountDB.characterOrder
+    if type(order) == "table" then
+        for i = #order, 1, -1 do
+            if order[i] == guid then table.remove(order, i) end
+        end
+    end
     if atlas.removeImportedCharacterDelta then atlas.removeImportedCharacterDelta(guid) end
     -- Current-character reads happen during UI refresh; wait for a new login
     -- before allowing them to recreate an explicitly removed record.
@@ -561,21 +578,88 @@ function atlas.setWarbandCharacterHidden(guid, hidden)
     return true
 end
 
-function atlas.accountCharacters(includeHidden)
-    local characters = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.characters
+local function orderedAccountCharacters(includeHidden, ignorePins)
+    local account = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB
+    local characters = account and account.characters
+    local order = account and account.characterOrder
+    local pins = accountCharacterPins(account)
+    local positions = {}
+    if type(order) == "table" then
+        for i, guid in ipairs(order) do
+            if type(guid) == "string" and not positions[guid] then positions[guid] = i end
+        end
+    end
     local result = {}
     for guid, record in pairs(type(characters) == "table" and characters or {}) do
         if type(record) == "table" and (includeHidden or record.hiddenFromWarband ~= true) then
             result[#result + 1] = { guid = guid, name = record.name or "—", realm = record.realm or "—",
-                level = record.level, class = record.class, warModeDesired = record.warModeDesired }
+                level = record.level, class = record.class, warModeDesired = record.warModeDesired,
+                pinned = pins ~= nil and pins[guid] == true }
         end
     end
     table.sort(result, function(a, b)
+        if not ignorePins and a.pinned ~= b.pinned then return a.pinned end
+        local first, second = positions[a.guid], positions[b.guid]
+        if first ~= second then return (first or math.huge) < (second or math.huge) end
         if a.realm ~= b.realm then return a.realm < b.realm end
         if a.name ~= b.name then return a.name < b.name end
         return tostring(a.guid) < tostring(b.guid)
     end)
     return result
+end
+
+function atlas.accountCharacters(includeHidden)
+    return orderedAccountCharacters(includeHidden)
+end
+
+local function refreshCharacterOrder()
+    if atlas.refreshAccountSettings then atlas.refreshAccountSettings() end
+    if atlas.refreshDetails then atlas.refreshDetails() end
+end
+
+function atlas.setAccountCharacterPinned(guid, pinned)
+    if not warbandCharacter(guid) or type(pinned) ~= "boolean" then return false end
+    local account = MountAtlasAccountDB
+    local pins = accountCharacterPins(account)
+    if (pins ~= nil and pins[guid] == true) == pinned then return false end
+    if not pins then
+        if type(account.settings) ~= "table" then account.settings = {} end
+        pins = {}
+        account.settings.plannerPinnedCharacters = pins
+    end
+    pins[guid] = pinned and true or nil
+    refreshCharacterOrder()
+    return true
+end
+
+function atlas.moveAccountCharacter(guid, anchorGUID, after)
+    if not warbandCharacter(guid) or not warbandCharacter(anchorGUID) or guid == anchorGUID then return false end
+    local account = MountAtlasAccountDB
+    local pins = accountCharacterPins(account)
+    local pinned = pins ~= nil and pins[guid] == true
+    if pinned ~= (pins ~= nil and pins[anchorGUID] == true) then return false end
+
+    local order, group, slots = {}, {}, {}
+    local sourceIndex, anchorIndex
+    for i, character in ipairs(orderedAccountCharacters(true, true)) do
+        local id = character.guid
+        order[i] = id
+        if character.pinned == pinned then
+            group[#group + 1], slots[#slots + 1] = id, i
+            if id == guid then sourceIndex = #group end
+            if id == anchorGUID then anchorIndex = #group end
+        end
+    end
+    if not sourceIndex or not anchorIndex or sourceIndex == anchorIndex + (after and 1 or -1) then return false end
+
+    table.remove(group, sourceIndex)
+    if sourceIndex < anchorIndex then anchorIndex = anchorIndex - 1 end
+    table.insert(group, anchorIndex + (after and 1 or 0), guid)
+    -- Keep the other group's slots while writing the shared manual order.
+    for i, id in ipairs(group) do order[slots[i]] = id end
+    account.characterOrder = order
+    refreshCharacterOrder()
+    return true
 end
 
 local scanGeneration = 0
@@ -692,6 +776,8 @@ function atlas.clearAttemptStatistics()
     for _, character in pairs(type(account.characters) == "table" and account.characters or {}) do
         if type(character) == "table" then
             character.kills, character.statistics, character.stageAttempts = {}, {}, {}
+            character.anniversaryAttempts = nil
+            character.pendingBossRewards = nil
             character.collectionItems = nil
             character.factionRewardAttempts = nil
             character.islandExpeditionCompletions = nil
@@ -740,6 +826,15 @@ local function savedCount(field, key, additionalField)
         end
     end
     return found and total or nil
+end
+
+local function anniversaryAttemptKey(id, npc)
+    return id .. ":" .. npc
+end
+
+function atlas.anniversaryAttempts(mount, npc)
+    if not mount or not validNumber(mount.id) or not validNumber(npc) then return 0 end
+    return savedCount("anniversaryAttempts", anniversaryAttemptKey(mount.id, npc)) or 0
 end
 
 function atlas.savedStatisticAttempts(id)
@@ -919,6 +1014,94 @@ local function lootQuestComplete(quest)
     return modeBoolean(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted, quest)
 end
 
+local function inOpenWorld()
+    if IsInInstance then return modeBoolean(IsInInstance) == false end
+    local _, kind = GetInstanceInfo()
+    return readable(kind) and kind == "none"
+end
+
+local function anniversaryLootMap()
+    if not C_Map or not C_Map.GetBestMapForUnit then return end
+    local map = C_Map.GetBestMapForUnit("player")
+    for _ = 1, 5 do
+        if not validNumber(map) or map <= 0 then return end
+        if map == 71 then return map end
+        local info = C_Map.GetMapInfo and C_Map.GetMapInfo(map)
+        local parent = readableTable(info) and info.parentMapID
+        if not validNumber(parent) or parent == map then return end
+        map = parent
+    end
+end
+
+local function anniversaryEligibleRewards(boss)
+    local rewards = {}
+    local getter = C_MountJournal and C_MountJournal.GetMountInfoByID
+    if not getter then return rewards end
+    local faction = atlas.characterFaction()
+    for id, reward in pairs(boss.rewards) do
+        if not reward.faction or reward.faction == faction then
+            local ok, _, spell, _, _, _, _, _, _, _, _, owned = pcall(getter, id)
+            if ok and readable(spell) and spell == reward.spell and readable(owned) and owned == false then
+                rewards[id] = true
+            end
+        end
+    end
+    return rewards
+end
+
+local function saveAnniversaryLoot(boss, rewards, now, expires)
+    local character = characterCounts()
+    if not character then return end
+    local locks = character.anniversaryLootLocks
+    if type(locks) ~= "table" then locks = {}; character.anniversaryLootLocks = locks end
+    if active(locks[boss.quest], now) then return end
+    locks[boss.quest] = expires
+    if not next(rewards) then return end
+    local attempts = character.anniversaryAttempts
+    if type(attempts) ~= "table" then attempts = {}; character.anniversaryAttempts = attempts end
+    for id in pairs(rewards) do
+        local key = anniversaryAttemptKey(id, boss.npc)
+        attempts[key] = (validNumber(attempts[key]) and math.floor(attempts[key]) or 0) + 1
+    end
+    for id in pairs(rewards) do
+        atlas.notifyAnniversaryAttempt(id, boss)
+    end
+    return true
+end
+
+local function sampleAnniversaryLoot(credit, npc)
+    if not next(anniversaryLootByQuest) then return end
+    local guid = activeCharacterGUID()
+    if not enteredWorld or not guid or not atlas.anniversaryActive or atlas.anniversaryActive() ~= true
+        or not inOpenWorld() or not anniversaryLootMap() then
+        anniversarySamples, anniversaryGUID = {}, nil
+        return
+    end
+    if anniversaryGUID ~= guid then anniversarySamples, anniversaryGUID = {}, guid end
+    local expires, now = resetAt("daily"), GetServerTime()
+    if not active(expires, now) then return end
+    local changed
+    for quest, boss in pairs(anniversaryLootByQuest) do
+        if not npc or boss.npc == npc then
+            local complete, before = lootQuestComplete(quest), anniversarySamples[quest]
+            if not before or not active(before.expires, now) then before = nil end
+            if complete == false and (not before or not before.completed) then
+                -- Read collection eligibility before the reward. Learning the
+                -- mount from this very kill must still count the successful roll.
+                anniversarySamples[quest] = { expires = expires, rewards = anniversaryEligibleRewards(boss) }
+            elseif complete == true and (credit or not before) then
+                anniversarySamples[quest] = { expires = expires, completed = true }
+                if before and not before.completed and saveAnniversaryLoot(boss, before.rewards, now, expires) then changed = true end
+            end
+        end
+    end
+    if changed then atlas.queueAttemptRefresh(true) end
+end
+
+function atlas.refreshAnniversaryAttemptBaseline()
+    sampleAnniversaryLoot(false)
+end
+
 local function creatureOpportunityAvailable(mount, npc, guid, fromKill)
     local quests = atlas.npcLootQuests and atlas.npcLootQuests[mount.id]
     local quest = quests and quests[npc]
@@ -950,6 +1133,7 @@ local function recordLoot(fallbackGUID, fromKill)
     local function recordCorpse(guid)
         -- Vehicles can award the same creature loot (for example Felsiege).
         local npc = creatureID(guid)
+        if npc and anniversaryLootByNPC[npc] then sampleAnniversaryLoot(true, npc); return end
         if not npc or active(MountAtlasDB.lastLoot[guid], now) then return end
         local statisticKey = "stat:" .. guid
         local alreadyConfirmed = active(MountAtlasDB.lastLoot[statisticKey], now)
@@ -1003,19 +1187,13 @@ function atlas.recordCreatureLoot(guid)
     recordLoot(guid)
 end
 
-local function inOpenWorld()
-    if IsInInstance then return modeBoolean(IsInInstance) == false end
-    local _, kind = GetInstanceInfo()
-    return readable(kind) and kind == "none"
-end
-
 local function unitGUID(unit)
     local guid = UnitGUID and UnitGUID(unit)
     if readable(guid) and type(guid) == "string" and guid ~= "" then return guid end
 end
 
 local function tracksCreatureKill(npc)
-    return npc and (atlas.lootByNPC[npc] or npcStatistics[npc]
+    return npc and not anniversaryLootByNPC[npc] and (atlas.lootByNPC[npc] or npcStatistics[npc]
         or (atlas.hasCreatureKillStage and atlas.hasCreatureKillStage(npc)))
 end
 
@@ -1100,6 +1278,7 @@ end
 local function onPartyKill(attacker, guid)
     local npc = creatureID(guid)
     if not npc then return end
+    if anniversaryLootByNPC[npc] then sampleAnniversaryLoot(true, npc); return end
     if not inOpenWorld() then
         confirmCreatureStatistics(npcStatistics[npc])
         return
@@ -1284,18 +1463,253 @@ local function recordCompletion(event, id)
     end
 end
 
+local function rewardRaidKey(map, mode)
+    return atlas.raidLootLockKey and atlas.raidLootLockKey(map, mode) or ("difficulty:" .. mode)
+end
+
+local function rewardLootKey(id, map, mode, raid, guid)
+    return "bossloot:" .. id .. ":" .. (raid and rewardRaidKey(map, mode) or (mode .. ":" .. guid))
+end
+
+local function rewardVictoryKey(id, map, mode, raid)
+    return "bossvictory:" .. id .. ":" .. (raid and rewardRaidKey(map, mode) or (map .. ":" .. mode))
+end
+
+local function strictRaidSave(map, mode)
+    -- Mythic raids bind the character to one specific instance.
+    if mode ~= 16 or not GetNumSavedInstances or not GetSavedInstanceInfo then return end
+    local count = GetNumSavedInstances()
+    if not validNumber(count) then return end
+    local save
+    for index = 1, count do
+        local _, id, reset, difficulty, locked, _, high, raid, _, _, _, _, _, instance = GetSavedInstanceInfo(index)
+        if validNumber(instance) and instance == map and validNumber(difficulty) and difficulty == mode
+            and readable(raid) and raid == true and readable(locked) and locked == true
+            and validNumber(id) and id > 0 and validNumber(reset) and reset > 0 then
+            local key = (validNumber(high) and high or 0) .. ":" .. id
+            if save and save ~= key then return end
+            save = key
+        end
+    end
+    return save
+end
+
+local function pendingRewardKey(id, map, mode, save)
+    if save then return id .. ":" .. map .. ":" .. mode .. ":" .. save end
+    return id
+end
+
+local function restorePendingBossRewards(character, reloadingUI)
+    local pending = character and character.pendingBossRewards
+    if type(pending) ~= "table" then return end
+    local time = GetServerTime()
+    for key, pair in pairs(pending) do
+        if type(pair) ~= "table" or not active(pair.expires, time) or (type(key) ~= "string" and not reloadingUI) then
+            pending[key] = nil
+        end
+    end
+end
+
+local function savedDungeonExpiry(map, mode, time)
+    if not GetNumSavedInstances or not GetSavedInstanceInfo then return end
+    local count = GetNumSavedInstances()
+    if not validNumber(count) then return end
+    for index = 1, count do
+        local _, _, seconds, difficulty, locked, extended, _, raid, _, _, _, _, _, instance = GetSavedInstanceInfo(index)
+        if validNumber(instance) and instance == map and validNumber(difficulty) and difficulty == mode
+            and validNumber(seconds) and seconds > 0 and readable(raid) and raid == false
+            and ((readable(locked) and locked == true) or (readable(extended) and extended == true)) then
+            return time + seconds
+        end
+    end
+end
+
+local function rewardLockExpiry(map, mode, raid, time, previous)
+    if raid then return resetAt("weekly") or time + 604800 end
+    if mode == 23 then
+        -- Baseline Mythic uses a daily reset during Midnight Season 2.
+        -- https://worldofwarcraft.blizzard.com/en-us/news/24294369/
+        return savedDungeonExpiry(map, mode, time) or previous or resetAt("daily") or time + 86400
+    end
+    return previous or time + 604800
+end
+
+local function restoreRaidCorpseLocks(character)
+    local seen = character and character.stageLootGUIDs
+    if type(seen) ~= "table" then return end
+    local additions, time = {}, GetServerTime()
+    for key, expiry in pairs(seen) do
+        if type(key) == "string" and active(expiry, time) then
+            local id, mode, kind = key:match("^bossloot:(%d+):(%d+):(%a+)-")
+            local route = legacyRaidCorpseRoutes[tonumber(id)]
+            mode = tonumber(mode)
+            if route and (kind == "Creature" or kind == "Vehicle") and route.modes[mode] then
+                local canonical = rewardLootKey(tonumber(id), route.map, mode, true)
+                additions[canonical] = math.max(additions[canonical] or 0, active(seen[canonical], time) and seen[canonical] or 0, expiry)
+            end
+        end
+    end
+    for key, expiry in pairs(additions) do seen[key] = expiry end
+end
+
+function atlas.tracksBossVictory(id, encounter, difficulty)
+    if not encounter then return rewardVictoryMounts[id] == true end
+    if not validNumber(encounter) or not validNumber(difficulty) then return false end
+    local map = select(8, GetInstanceInfo())
+    for _, route in ipairs(rewardVictories[encounter] or {}) do
+        if route.id == id and validNumber(map) and map == route.map and route.modes[difficulty] then return true end
+    end
+    return false
+end
+
+local function notifyRewardLoot(id)
+    if atlas.killStatistics[id] then
+        if atlas.notifyKillStatistic then atlas.notifyKillStatistic(id, true) end
+    elseif atlas.notifyBossLootStage then
+        atlas.notifyBossLootStage(id)
+    end
+end
+
+local function countRewardAttempt(id, character, credited, covered)
+    if atlas.killStatistics[id] then
+        local key = "bossloot:" .. id
+        local count = character.stageAttempts[key]
+        character.stageAttempts[key] = (validNumber(count) and math.floor(count) or 0) + 1
+        if not covered and atlas.recordImportedStatistic then atlas.recordImportedStatistic(id, UnitGUID("player"), 1) end
+        credited[id] = true
+        return true
+    end
+    return atlas.recordBossLootStage and atlas.recordBossLootStage(id, character, credited, true, covered)
+end
+
+-- Persist the two signals across a UI reload. Only a matched pair changes the
+-- local total. The imported share may have advanced while the chest was pending.
+local function observeBossReward(character, route, mode, save, time, lootKey, credited)
+    local id, map, raid = route.id, route.map, route.raidChest
+    local seen = character.stageLootGUIDs
+    local victoryKey = rewardVictoryKey(id, map, mode, raid)
+    local lockKey = raid and rewardLootKey(id, map, mode, true) or (victoryKey .. ":loot")
+    if type(character.pendingBossRewards) ~= "table" then character.pendingBossRewards = {} end
+    local pending = character.pendingBossRewards
+    local key = pendingRewardKey(id, map, mode, save)
+    local pair = pending[key]
+    if type(pair) ~= "table" or pair.map ~= map or pair.mode ~= mode or not active(pair.expires, time) then pair = nil end
+    local unbound
+    if save then
+        local candidate = pending[id]
+        if type(candidate) == "table" and candidate.map == map and candidate.mode == mode then
+            pending[id] = nil
+            if active(candidate.expires, time) then unbound = candidate end
+        end
+    end
+    if active(seen[lockKey], time) or (lootKey and active(seen[lootKey], time)) then return end
+    if pair and unbound and not pair.complete then
+        pair.victory = pair.victory or unbound.victory
+        pair.loot = pair.loot or unbound.loot
+        pair.expires = math.min(pair.expires, unbound.expires)
+        if validNumber(unbound.importOffset) then
+            pair.importOffset = validNumber(pair.importOffset) and math.min(pair.importOffset, unbound.importOffset) or unbound.importOffset
+        end
+    else
+        pair = pair or unbound
+    end
+    if not pair then
+        pair = { map = map, mode = mode, expires = rewardLockExpiry(map, mode, raid, time),
+            importOffset = atlas.bossImportOffset and atlas.bossImportOffset(id) or 0 }
+    end
+    pending[key] = pair
+    if pair.complete then return end
+    -- A missing loot key just binds the signals already observed in this visit.
+    if lootKey then pair.loot = lootKey
+    elseif lootKey == false then pair.victory = true end
+    -- An active victory marker from an older save already contributed to raw.
+    local alreadyCounted = active(seen[victoryKey], time)
+    if not pair.loot or not (pair.victory or alreadyCounted) then return end
+    local covered = validNumber(pair.importOffset) and atlas.bossImportOffset and atlas.bossImportOffset(id) > pair.importOffset
+    if not alreadyCounted and not countRewardAttempt(id, character, credited, covered) then return end
+    seen[pair.loot] = resetAt("weekly") or time + 604800
+    if raid or mode == 23 then seen[lockKey] = pair.expires end
+    seen[victoryKey] = nil
+    pair.complete = true
+    notifyRewardLoot(id)
+end
+
+local function bindPendingBossRewards()
+    local _, kind, mode, _, _, _, _, map = GetInstanceInfo()
+    if not readable(kind) or kind ~= "raid" or not validNumber(map) or not validNumber(mode) then return end
+    local save = strictRaidSave(map, mode)
+    if not save then return end
+    local character = characterCounts()
+    local pending = character and character.pendingBossRewards
+    if type(pending) ~= "table" then return end
+    local time, ids, credited = GetServerTime(), {}, {}
+    for id, pair in pairs(pending) do
+        if type(id) == "number" and type(pair) == "table" and pair.map == map and pair.mode == mode and active(pair.expires, time) then
+            ids[#ids + 1] = id
+        end
+    end
+    for _, id in ipairs(ids) do
+        observeBossReward(character, { id = id, map = map, raidChest = true }, mode, save, time, nil, credited)
+    end
+    if next(credited) then
+        if atlas.recordBrokerAttempt then atlas.recordBrokerAttempt(credited) end
+        atlas.queueAttemptRefresh(true)
+    end
+end
+
+local function recordRewardVictory(encounter, difficulty, starting)
+    if not validNumber(encounter) or not validNumber(difficulty) then return end
+    local routes = rewardVictories[encounter]
+    if not routes then return end
+    local map = select(8, GetInstanceInfo())
+    if not validNumber(map) then return end
+    local save = strictRaidSave(map, difficulty)
+    local character, credited, time = nil, {}, GetServerTime()
+    for _, route in ipairs(routes) do
+        if map == route.map and route.modes[difficulty] then
+            character = character or characterCounts()
+            if not character then return end
+            if type(character.stageAttempts) ~= "table" then character.stageAttempts = {} end
+            if type(character.stageLootGUIDs) ~= "table" then character.stageLootGUIDs = {} end
+            if starting then
+                if type(character.pendingBossRewards) == "table" then
+                    local pending = character.pendingBossRewards
+                    pending[pendingRewardKey(route.id, map, difficulty, save)] = nil
+                    pending[route.id] = nil
+                end
+                if not route.raidChest and difficulty ~= 23 then
+                    local key = rewardVictoryKey(route.id, map, difficulty, false)
+                    character.stageLootGUIDs[key], character.stageLootGUIDs[key .. ":loot"] = nil, nil
+                end
+            else
+                observeBossReward(character, route, difficulty, save, time, false, credited)
+            end
+        end
+    end
+    if next(credited) then
+        if atlas.recordBrokerAttempt then atlas.recordBrokerAttempt(credited) end
+        atlas.queueAttemptRefresh(true)
+    end
+end
+
 local function onEvent(event, ...)
     if event == "ENCOUNTER_END" then
         local encounter, _, difficulty, _, success, units = ...
         if readable(success) and success == 1 then
             confirmBossStatistics(encounter, difficulty, units)
+            recordRewardVictory(encounter, difficulty)
             countEncounter(encounter, difficulty)
             requestLockoutsAfterKill()
         end
     elseif event == "BOSS_KILL" then
-        confirmBossStatistics((...))
-        countEncounter((...), select(3, GetInstanceInfo()))
+        local encounter, difficulty = ..., select(3, GetInstanceInfo())
+        confirmBossStatistics(encounter)
+        recordRewardVictory(encounter, difficulty)
+        countEncounter(encounter, difficulty)
         requestLockoutsAfterKill()
+    elseif event == "ENCOUNTER_START" then
+        local encounter, _, difficulty = ...
+        recordRewardVictory(encounter, difficulty, true)
     elseif event == "PARTY_KILL" then
         onPartyKill(...)
     elseif event == "UNIT_DIED" then
@@ -1304,9 +1718,20 @@ local function onEvent(event, ...)
         local unit = ...
         if readable(unit) and unit == "pet" and inOpenWorld() then observePetTarget() end
     elseif event == "NAME_PLATE_UNIT_ADDED" or event == "NAME_PLATE_UNIT_REMOVED" then
-        if inOpenWorld() then observeCreature(...) end
+        local unit = ...
+        if readable(unit) and type(unit) == "string" and inOpenWorld() then
+            local npc = creatureID(unitGUID(unit))
+            if npc and anniversaryLootByNPC[npc] then sampleAnniversaryLoot(false, npc)
+            else observeCreature(unit) end
+        end
     elseif event == "PLAYER_TARGET_CHANGED" then
-        if inOpenWorld() then observeCreature("target") end
+        if inOpenWorld() then
+            local npc = creatureID(unitGUID("target"))
+            if npc and anniversaryLootByNPC[npc] then sampleAnniversaryLoot(false, npc)
+            else observeCreature("target") end
+        end
+    elseif event == "ZONE_CHANGED" or event == "ZONE_CHANGED_NEW_AREA" or event == "ZONE_CHANGED_INDOORS" then
+        sampleAnniversaryLoot(false)
     elseif event == "SPELL_CONFIRMATION_PROMPT" then
         rememberBonusRollPrompt(...)
     elseif event == "SPELL_CONFIRMATION_TIMEOUT" then
@@ -1332,6 +1757,7 @@ local function onEvent(event, ...)
         local _, fromItem = ...
         if readable(fromItem) and not fromItem then recordLoot() end
     elseif event == "PLAYER_REGEN_DISABLED" then
+        sampleAnniversaryLoot(false)
         -- Establish the current character's baseline before the first fight.
         -- A first login can reveal old kills already included in an import.
         if not observeStatisticGrowth then
@@ -1342,6 +1768,12 @@ local function onEvent(event, ...)
         queueStatisticRetries()
     elseif event == "PLAYER_ENTERING_WORLD" then
         enteredWorld = true
+        anniversarySamples, anniversaryGUID = {}, nil
+        sampleAnniversaryLoot(false)
+        local _, reloadingUI = ...
+        local character = characterCounts()
+        restorePendingBossRewards(character, reloadingUI)
+        restoreRaidCorpseLocks(character)
         worldCreatureEvidence, nextWorldCreaturePrune = {}, 0
         if inOpenWorld() then observeCreature("target") end
         if atlas.bonusRollSources then restoreBonusRollPrompts(...) end
@@ -1366,6 +1798,7 @@ local function onEvent(event, ...)
         refresh()
     elseif event == "UPDATE_INSTANCE_INFO" then
         lockoutsReady = true
+        bindPendingBossRewards()
         refresh()
     elseif event == "CRITERIA_UPDATE" then
         queueStatisticScan(.25, inCombat())
@@ -1373,15 +1806,18 @@ local function onEvent(event, ...)
         local id, alreadyEarned = ...
         if readable(alreadyEarned) and alreadyEarned ~= true then recordCompletion(event, id) end
     elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_TURNED_IN" then
+        sampleAnniversaryLoot(true)
         if event == "QUEST_TURNED_IN" then recordCompletion(event, (...)) end
         if not questRefreshPending then
             questRefreshPending = true
             C_Timer.After(.1, function()
                 questRefreshPending = false
+                sampleAnniversaryLoot(true)
                 refresh()
             end)
         end
     elseif event == "PLAYER_LOGOUT" then
+        sampleAnniversaryLoot(true)
         syncStatistics()
         if atlas.capturePlanSnapshot then atlas.capturePlanSnapshot(lockoutsReady) end
     end
@@ -1403,14 +1839,15 @@ end
 
 local function indexRewardLoot()
     rewardObjects, rewardCorpses, raidChestNames = {}, {}, {}
+    rewardVictories, rewardVictoryMounts, legacyRaidCorpseRoutes = {}, {}, {}
     for id, info in pairs(atlas.dropSourceInfo or {}) do
         local chest = info.lootContainer
         local challenge = atlas.challengeLootContainers and atlas.challengeLootContainers[id]
         local reward = atlas.attemptStages and atlas.attemptStages[id] and atlas.attemptStages[id].reward
         if reward and not reward.unverifiedEligibility and (chest or challenge) then
+            local raid = info.placeKind == "Рейд"
             if chest then
                 local modes = chest.difficulties or info.difficulties
-                local raid = info.placeKind == "Рейд"
                 for _, object in ipairs(chest.objectIDs) do
                     indexRewardSource(rewardObjects, object, id, chest.instanceMap, modes, raid)
                 end
@@ -1424,7 +1861,8 @@ local function indexRewardLoot()
                     for mode, enabled in pairs(info.difficulties) do
                         if enabled and not chest.difficulties[mode] then corpseModes[mode] = true end
                     end
-                    indexRewardSource(rewardCorpses, info.npc, id, chest.instanceMap, corpseModes)
+                    indexRewardSource(rewardCorpses, info.npc, id, chest.instanceMap, corpseModes, raid)
+                    if raid then legacyRaidCorpseRoutes[id] = { map = chest.instanceMap, modes = corpseModes } end
                 end
             end
             local challengeIDs = chest and chest.challengeObjectIDs or challenge and challenge.objectIDs
@@ -1432,9 +1870,39 @@ local function indexRewardLoot()
                 local map = chest and chest.instanceMap or challenge.instanceMap
                 for _, object in ipairs(challengeIDs) do indexRewardSource(rewardObjects, object, id, map, { [8] = true }) end
             end
-            if challenge and not chest and atlas.killStatistics[id] then
+            if challenge and not chest then
                 for _, npc in ipairs(challenge.npcs or reward.npcs or { info.npc }) do
                     indexRewardSource(rewardCorpses, npc, id, challenge.instanceMap, info.difficulties)
+                end
+            end
+            if reward.method ~= "BOSS_CHEST" and not reward.historical then
+                local modes, encounters = {}, {}
+                local map = chest and chest.instanceMap or challenge.instanceMap
+                for mode, enabled in pairs(info.difficulties or reward.difficulties or {}) do
+                    if enabled and mode ~= 8 and (not reward.difficulties or reward.difficulties[mode]) then
+                        modes[mode] = true
+                    end
+                end
+                if chest then encounters[chest.encounter] = modes
+                else
+                    for _, encounter in ipairs(reward.encounters or {}) do encounters[encounter] = modes end
+                    for _, stat in ipairs(atlas.killStatistics[id] or {}) do
+                        for _, source in ipairs((atlas.killStatisticSources or {})[stat] or {}) do
+                            if source.encounter and source.map == map and source.difficulties then
+                                local sourceModes = encounters[source.encounter] or {}
+                                for mode in pairs(modes) do
+                                    if source.difficulties[mode] then sourceModes[mode] = true end
+                                end
+                                encounters[source.encounter] = sourceModes
+                            end
+                        end
+                    end
+                end
+                for encounter, encounterModes in pairs(encounters) do
+                    if next(encounterModes) then
+                        indexRewardSource(rewardVictories, encounter, id, map, encounterModes, raid)
+                        rewardVictoryMounts[id] = true
+                    end
                 end
             end
         end
@@ -1442,35 +1910,25 @@ local function indexRewardLoot()
 end
 
 function atlas.recordBossRewardLoot(character, objects, creatures, time, openingName)
-    local credited, mode, map, raidKey
+    local credited, mode, map, save
     local function credit(rows, guid)
         if not credited then
             local _, _, difficulty, _, _, _, _, instance = GetInstanceInfo()
             if not validNumber(difficulty) or not validNumber(instance) then return end
-            credited, mode, map = {}, difficulty, instance
+            credited, mode, map, save = {}, difficulty, instance, strictRaidSave(instance, difficulty)
         end
         for _, route in ipairs(rows) do
             local id = route.id
             if map == route.map and route.modes and route.modes[mode] then
                 -- An exact successful opening cast and a later loot GUID refer to
                 -- the same weekly raid reward. Keystone chests require a spawn GUID.
-                if route.raidChest and not raidKey then
-                    raidKey = atlas.raidLootLockKey and atlas.raidLootLockKey(map, mode) or ("difficulty:" .. mode)
-                end
-                local key = "bossloot:" .. id .. ":" .. (route.raidChest and raidKey or (mode .. ":" .. guid))
-                if not active(character.stageLootGUIDs[key], time) then
-                    if atlas.killStatistics[id] then
-                        local counter = "bossloot:" .. id
-                        character.stageAttempts[counter] = (character.stageAttempts[counter] or 0) + 1
-                        if atlas.recordImportedStatistic then atlas.recordImportedStatistic(id, UnitGUID("player"), 1) end
-                        if atlas.notifyKillStatistic then atlas.notifyKillStatistic(id, true) end
-                        credited[id] = true
-                    elseif atlas.recordBossLootStage then
-                        credited[id] = atlas.recordBossLootStage(id, character, credited) or credited[id]
-                    end
-                    if credited[id] then
-                        character.stageLootGUIDs[key] = resetAt("weekly") or time + 604800
-                    end
+                local seen = character.stageLootGUIDs
+                local key = rewardLootKey(id, map, mode, route.raidChest, guid)
+                if mode ~= 8 and rewardVictoryMounts[id] then
+                    observeBossReward(character, route, mode, save, time, key, credited)
+                elseif not active(seen[key], time) and countRewardAttempt(id, character, credited) then
+                    seen[key] = resetAt("weekly") or time + 604800
+                    notifyRewardLoot(id)
                 end
             end
         end
@@ -1484,8 +1942,28 @@ function atlas.recordBossRewardLoot(character, objects, creatures, time, opening
     end
 end
 
+local function indexAnniversaryLoot()
+    anniversaryLootByQuest, anniversaryLootByNPC = {}, {}
+    for id, route in pairs(atlas.anniversaryRoutes or {}) do
+        local function add(source)
+            local npc, quest = source.npc, source.quest
+            if source.kind ~= "loot" or source.map ~= 71 or source.frequency ~= "daily"
+                or not validNumber(npc) or npc <= 0 or not validNumber(quest) or quest <= 0 then return end
+            local boss = anniversaryLootByQuest[quest]
+            if not boss then
+                boss = { npc = npc, quest = quest, rewards = {} }
+                anniversaryLootByQuest[quest], anniversaryLootByNPC[npc] = boss, boss
+            end
+            if boss.npc == npc then boss.rewards[id] = { spell = route.spell, faction = source.faction or route.faction } end
+        end
+        add(route)
+        for _, source in ipairs(route.alternatives or {}) do add(source) end
+    end
+end
+
 function atlas.initializeTracking()
     indexRewardLoot()
+    indexAnniversaryLoot()
     if type(MountAtlasDB) ~= "table" then MountAtlasDB = {} end
     for _, key in ipairs({ "kills", "visits", "lastLoot", "lastAttempts", "plan", "minimap" }) do
         if type(MountAtlasDB[key]) ~= "table" then MountAtlasDB[key] = {} end
@@ -1525,7 +2003,7 @@ function atlas.initializeTracking()
             end
         end
     end
-    characterCounts()
+    restoreRaidCorpseLocks(characterCounts())
     for stat, sources in pairs(atlas.killStatisticSources or {}) do
         for _, source in ipairs(sources) do
             indexStatisticSource(npcStatistics, source.npc, stat, source)
@@ -1546,10 +2024,15 @@ function atlas.initializeTracking()
     end
     if atlas.planTargets then atlas.planTargets() end
     indexCompletions()
-    for _, name in ipairs({ "ENCOUNTER_END", "BOSS_KILL", "LOOT_READY", "LOOT_OPENED", "PLAYER_ENTERING_WORLD",
+    for _, name in ipairs({ "ENCOUNTER_START", "ENCOUNTER_END", "BOSS_KILL", "LOOT_READY", "LOOT_OPENED", "PLAYER_ENTERING_WORLD",
         "PLAYER_LOGOUT", "UPDATE_INSTANCE_INFO", "CRITERIA_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
         "ACHIEVEMENT_EARNED", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "ISLAND_COMPLETED" }) do
         atlas:RegisterEvent(name, onEvent)
+    end
+    if next(anniversaryLootByQuest) then
+        for _, name in ipairs({ "ZONE_CHANGED", "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED_INDOORS" }) do
+            atlas:RegisterEvent(name, onEvent)
+        end
     end
     for _, name in ipairs({ "PARTY_KILL", "UNIT_DIED", "UNIT_TARGET", "UNIT_THREAT_SITUATION_UPDATE",
         "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_TARGET_CHANGED" }) do

@@ -359,7 +359,7 @@ function atlas.makeNotificationSettings(parent)
     local refreshAcquisitionEditor = makeChatMessageEditor(chatPage, 217, "MountAtlasCollectionChatFormat",
         "mountCollectionMessageFormat", atlas.defaultMountCollectionMessageFormat, function(template)
             local mount = atlas.mounts and atlas.mounts[1]
-            local name = mount and atlas.displayName(mount.name) or L("Маунт")
+            local name = mount and atlas.displayMountName(mount) or L("Маунт")
             return atlas.formatMountCollectionMessage(name, 25, 1 - .999 ^ 25, .001, template)
         end)
     local refreshCollection = makeCollectionNotificationSettings(collectionPage)
@@ -460,10 +460,16 @@ local function makeToast()
     frame:EnableMouse(true)
     frame:RegisterForDrag("LeftButton")
     frame:SetScript("OnDragStart", function(self)
-        if positionUnlocked and self.preview then self.dragging = true; self:StartMoving() end
+        if positionUnlocked and self.preview then
+            self.dragging = true
+            self:StartMoving()
+        end
     end)
     frame:SetScript("OnDragStop", stopMoving)
-    frame:SetScript("OnHide", function(self) stopMoving(self); self.hovered = false end)
+    frame:SetScript("OnHide", function(self)
+        stopMoving(self)
+        self.hovered = false
+    end)
     frame:SetScript("OnEnter", function(self)
         self.hovered = true
         self.age = .25
@@ -474,12 +480,17 @@ local function makeToast()
         self.age = .25
     end)
     frame:SetScript("OnMouseUp", function(self, button)
-        if button == "RightButton" then
-            stopMoving(self)
-            self:SetScript("OnUpdate", nil)
-            self:Hide()
-            nextReward()
+        if self.preview then
+            if button ~= "RightButton" then return end
+        elseif button == "RightButton" then
+            local mountID = self.reward.mountID
+            if not (mountID and atlas.openMountCard and atlas.openMountCard(mountID)) then return end
+        elseif button ~= "LeftButton" then
+            return
         end
+        self:SetScript("OnUpdate", nil)
+        self:Hide()
+        nextReward()
     end)
     ui.rewardFrame(frame, 0, -12, 480, 124)
     local foreground = CreateFrame("Frame", nil, frame)
@@ -702,7 +713,10 @@ local function received(id, retry, fromLoot)
         notifications[id] = true
         MountAtlasAccountDB.mountLootNotifications = notifications
     end
-    pending[#pending + 1] = { name = name, icon = icon, attempts = acquired and (acquired.totalAttempts or acquired.attempts) }
+    pending[#pending + 1] = {
+        mountID = id, name = name, icon = icon,
+        attempts = acquired and (acquired.totalAttempts or acquired.attempts),
+    }
     nextReward()
 end
 

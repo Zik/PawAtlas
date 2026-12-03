@@ -1,5 +1,21 @@
 local _, atlas = ...
 
+-- Drops shared by multiple creatures, zones, or instances.
+-- Battle for Azeroth zone drops: Rarity CE's BattleForAzeroth.lua.
+-- Nesting Swarmite spawn: https://www.wowhead.com/npc=239581
+local zoneCreatures = { text = "Существа в локации", englishText = "Creatures in the zone" }
+atlas.zoneDropNotes = {
+    -- https://worldofwarcraft.blizzard.com/en-us/news/19913791/623-patch-preview
+    [133543] = { route = "event", text = "Может выпасть с любого босса подземелья в режиме путешествия во времени.",
+        englishText = "Can drop from any Timewalking dungeon boss." },
+    [163576] = zoneCreatures,
+    [163575] = zoneCreatures,
+    [163574] = zoneCreatures,
+    [163573] = zoneCreatures,
+    [223265] = { text = "Проверяй кучи мусора в жутких видениях {zone:2403:Оргриммара} и {zone:2404:Штормграда}. Если появится {npcID:239581:Гнездящийся роевик}, победи его и забери добычу.",
+        englishText = "Search the trash piles in the revisited Horrific Visions of {zone:2403:Orgrimmar} and {zone:2404:Stormwind}. If the {npcID:239581:Nesting Swarmite} appears, defeat it and loot it." },
+}
+
 -- Retail salvage vendors and prices: https://www.wowhead.com/npc=161091 and
 -- https://www.wowhead.com/npc=161067. Their assortment rotates weekly.
 -- The vendor uses the CurrencyTypes entry: https://www.wowhead.com/currency=1710
@@ -673,7 +689,10 @@ atlas.sharedLootLockouts = { [1437] = "theaterOfPain", [1229] = "arachnoidHarves
 -- The faction allowed to attack each rare, not the NPC's own allegiance.
 -- https://www.wowhead.com/npc=257199/hardin-steellock
 -- https://www.wowhead.com/npc=257231/garchak-skullcleave
-atlas.npcSourceFactions = { [257199] = "Horde", [257231] = "Alliance" }
+atlas.npcSourceFactions = {
+    [213665] = "Alliance", [218738] = "Horde", -- Daetan Swiftplume, Noblegarden
+    [257199] = "Horde", [257231] = "Alliance",
+}
 
 -- Ancient Salamanther (1619): Rarity provides no reset/loot quest, and reports
 -- of additional same-day mount drops conflict with a strict daily limit.
@@ -1660,6 +1679,7 @@ atlas.mountRewardItems = {
     [3061] = { { item = 276803, npcs = { 263456, 258920, 256631, 261142, 264854, 268090, 265262, 258916, 257906, 261109, 268049, 265237, 255088, 258254, 255087, 257863, 255927 }, basis = "drop", rarityReward = true, name = "Рубиновый скользмей", englishName = "Ruby Writhe" } },
     [3066] = { { item = 276926, basis = "drop", name = "Падший роевик", englishName = "Corrupted Swarmer" } },
     [3137] = { { item = 282414, basis = "drop", name = "Спороносный грибной долгоног", englishName = "Sporebearer Fungal Strider" } },
+    [3172] = { { item = 287092, basis = "drop", name = "Елкоприводный карамельный аппарат Зимаррргла", englishName = "Winterrrgl's Pine-Powered Candy Cane Contraption" } },
 }
 atlas.mountCovenantSources = {
     [1355] = 3,
@@ -1843,7 +1863,7 @@ atlas.legacySources = {
     [2235] = { state = "unavailable", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://www.warcraftmounts.com/mount.php?mountid=1818", "https://www.warcraftmounts.com/mount.php?mountid=1735" }, source = "Недоступно для получения", spell = 454682, reviewed = "2026-11-07", period = "Акция годовой подписки, начавшаяся в 2024 году.", englishPeriod = "Annual subscription promotion introduced in 2024.", conditions = "Оформить подходящую подписку на 12 месяцев или иметь действующую годовую подписку в период акции.", englishConditions = "Purchase the eligible 12-month subscription, or hold a qualifying recurring annual subscription during the offer.", historyReferences = { "https://www.warcraftmounts.com/mount.php?mountid=1818", "https://www.warcraftmounts.com/mount.php?mountid=1735" }, historyKey = "promotion" },
     [2240] = { state = "unavailable", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://worldofwarcraft.blizzard.com/en-us/news/24166265" }, source = "Недоступно для получения", spell = 457656, reviewed = "2026-11-07", period = "Plunderstorm: январь–февраль 2025 года, до выхода обновления 11.1.", englishPeriod = "Plunderstorm: January–February 2025, until patch 11.1 launched.", conditions = "Покупка за добычу в магазине наград Plunderstorm.", englishConditions = "Purchase with Plunder from the Plunderstore.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/24166265" }, historyKey = "purchase" },
     [2259] = { state = "unavailable", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://www.warcraftmounts.com/mount.php?mountid=1818", "https://www.warcraftmounts.com/mount.php?mountid=1735" }, source = "Недоступно для получения", spell = 463025, reviewed = "2026-11-07", period = "Акция годовой подписки, начавшаяся в 2024 году.", englishPeriod = "Annual subscription promotion introduced in 2024.", conditions = "Оформить подходящую подписку на 12 месяцев или иметь действующую годовую подписку в период акции.", englishConditions = "Purchase the eligible 12-month subscription, or hold a qualifying recurring annual subscription during the offer.", historyReferences = { "https://www.warcraftmounts.com/mount.php?mountid=1818", "https://www.warcraftmounts.com/mount.php?mountid=1735" }, historyKey = "promotion" },
-    [2261] = { state = "conditional", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://www.wowhead.com/guide/collections/the-war-within/mounts" }, spell = 463133, reviewed = "2026-11-07", period = "Юбилей WoW: впервые в 2024 году; награда возвращалась в 2025 году.", englishPeriod = "WoW anniversary: first offered in 2024; the reward returned in 2025.", conditions = "Выполнить восемь юбилейных достижений для A Cool Twenty Years во время события.", englishConditions = "Complete the eight anniversary achievements for A Cool Twenty Years during the event.", historyReferences = { "https://www.wowhead.com/guide/collections/the-war-within/mounts" } },
+    [2261] = { state = "conditional", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://news.blizzard.com/en-us/article/24316098/join-the-world-of-warcraft-22nd-anniversary-celebration", "https://www.icy-veins.com/wow/coldflame-tempest-mount-guide" }, spell = 463133, reviewed = "2026-12-01", period = "Во время празднования годовщины WoW в Танарисе.", englishPeriod = "During the WoW anniversary celebration in Tanaris.", conditions = "Выполнить восемь критериев достижения «Славные двадцать лет» во время события.", englishConditions = "Complete the eight anniversary achievements for A Cool Twenty Years during the event.", historyReferences = { "https://news.blizzard.com/en-us/article/24316098/join-the-world-of-warcraft-22nd-anniversary-celebration", "https://www.icy-veins.com/wow/coldflame-tempest-mount-guide" } },
     [2265] = { state = "unknown", reviewReason = "returningShopOffer", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://www.warcraftmounts.com/mount.php?mountid=1819" }, spell = 465235, reviewed = "2026-11-07" },
     [2298] = { state = "unavailable", source = "Недоступно для получения", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/mounts/pvp/unavailable.yml" }, spell = 466144, reviewed = "2026-11-07", period = "The War Within: 2-й сезон арены.", englishPeriod = "The War Within: Arena Season 2.", conditions = "50 побед в рейтинговой арене 3 на 3 на ранге «Элита» в указанном сезоне.", englishConditions = "Win 50 rated 3v3 Arena games at Elite rank during that season.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-gb/news/24215413" }, historyKey = "pvp" },
     [2304] = { state = "unavailable", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://www.warcraftmounts.com/mount.php?mountid=1820", "https://www.warcraftmounts.com/mount.php?mountid=1821", "https://www.warcraftmounts.com/mount.php?mountid=1822", "https://www.warcraftmounts.com/mount.php?mountid=1823" }, source = "Недоступно для получения", spell = 466811, reviewed = "2026-11-07", period = "Магазинный набор к 30-летию Warcraft, 2024–2025 годы.", englishPeriod = "Warcraft 30th Anniversary shop bundle, 2024–2025.", conditions = "Купить Warcraft 30th Anniversary Mount Bundle.", englishConditions = "Purchase the Warcraft 30th Anniversary Mount Bundle.", historyReferences = { "https://www.warcraftmounts.com/mount.php?mountid=1820", "https://www.warcraftmounts.com/mount.php?mountid=1821", "https://www.warcraftmounts.com/mount.php?mountid=1822", "https://www.warcraftmounts.com/mount.php?mountid=1823" }, historyKey = "purchase" },
@@ -1971,7 +1991,7 @@ for _, drake in ipairs({
     atlas.raidLootRewards[drake.mount] = {
         spell = drake.spell, item = drake.item, difficultyID = drake.difficultyID, scope = "raid", quantity = 1, groupRate = 1,
         boss = "Сартарион", englishBoss = "Sartharion", place = "Обсидиановое святилище", englishPlace = "The Obsidian Sanctum",
-        map = 155, npc = 28860, sourceKind = "Босс", placeKind = "Рейд",
+        map = 155, npc = 28860, sourceKind = "Босс", placeKind = "Рейд", size = drake.size,
         condition = ("Победи Сартариона в режиме на %d игроков, оставив в живых всех трёх сумеречных драконов к началу боя. Выпадает один маунт на рейд."):format(drake.size),
         englishCondition = ("Defeat Sartharion in %d-player mode with all three twilight drakes alive at the start of the fight. One mount drops for the raid."):format(drake.size),
         references = {
@@ -1987,6 +2007,20 @@ atlas.historicalRewardRoutes = {
 atlas.vendorAlternatives = {
     [293] = { { spell = 62048, item = 186469, npc = 158061, map = 71, x = 0.626, y = 0.504, name = "Историк Ма'ди", englishName = "Historian Ma'di", place = "Пещеры Времени", englishPlace = "Caverns of Time", currency = 1166, currencyName = "Искаженный временем знак", englishCurrencyName = "Timewarped Badge", amount = 5000, holiday = 1808, references = { "https://news.blizzard.com/en-gb/article/24316098/join-the-world-of-warcraft-22nd-anniversary-celebration", "https://www.wowhead.com/guide/world-of-warcraft-anniversary-event-guide", "https://github.com/ATTWoWAddon/AllTheThings/blob/97074dc7e6ac/.contrib/.db/standard/21%20-%20Holidays/WoW%20Anniversary.lua" } } },
     [1798] = { { spell = 420097, item = 208572, npc = 158061, map = 71, x = 0.626, y = 0.504, name = "Историк Ма'ди", englishName = "Historian Ma'di", place = "Пещеры Времени", englishPlace = "Caverns of Time", currency = 1166, currencyName = "Искаженный временем знак", englishCurrencyName = "Timewarped Badge", amount = 5000, holiday = 1808, references = { "https://news.blizzard.com/en-gb/article/24316098/join-the-world-of-warcraft-22nd-anniversary-celebration", "https://www.wowhead.com/guide/world-of-warcraft-anniversary-event-guide", "https://github.com/ATTWoWAddon/AllTheThings/blob/97074dc7e6ac/.contrib/.db/standard/21%20-%20Holidays/WoW%20Anniversary.lua" } } },
+}
+-- Retail 12.1.7 Talebound store (Blizzard rewards article 24317867).
+-- Currency 3361; accept these overrides only for the live Talebound journal source.
+atlas.taleboundOffers = {
+    [2187] = { spell = 448849, item = 223284, name = "Отзвуки мифов", englishName = "Talebound", place = "Мертвословье", englishPlace = "Quillgrave", currency = 3361, amount = 3000, currencyName = "Мифическое серебро", englishCurrencyName = "Bound Silver", native = { "Отзвуки мифов", "Talebound" } },
+    [2481] = { spell = 1217340, item = 235554, name = "Отзвуки мифов", englishName = "Talebound", place = "Мертвословье", englishPlace = "Quillgrave", currency = 3361, amount = 3000, currencyName = "Мифическое серебро", englishCurrencyName = "Bound Silver", native = { "Отзвуки мифов", "Talebound" } },
+    [2494] = { spell = 1218014, item = 235659, name = "Отзвуки мифов", englishName = "Talebound", place = "Мертвословье", englishPlace = "Quillgrave", currency = 3361, amount = 3000, currencyName = "Мифическое серебро", englishCurrencyName = "Bound Silver", native = { "Отзвуки мифов", "Talebound" } },
+    [2521] = { spell = 1226531, item = 238900, name = "Отзвуки мифов", englishName = "Talebound", place = "Мертвословье", englishPlace = "Quillgrave", currency = 3361, amount = 2000, currencyName = "Мифическое серебро", englishCurrencyName = "Bound Silver", native = { "Отзвуки мифов", "Talebound" } },
+    [2581] = { spell = 1235820, item = 243597, name = "Отзвуки мифов", englishName = "Talebound", place = "Мертвословье", englishPlace = "Quillgrave", currency = 3361, amount = 3000, currencyName = "Мифическое серебро", englishCurrencyName = "Bound Silver", native = { "Отзвуки мифов", "Talebound" } },
+    [2927] = { spell = 1282274, item = 268362, name = "Отзвуки мифов", englishName = "Talebound", place = "Мертвословье", englishPlace = "Quillgrave", currency = 3361, amount = 2000, currencyName = "Мифическое серебро", englishCurrencyName = "Bound Silver", native = { "Отзвуки мифов", "Talebound" } },
+    [3000] = { spell = 1296315, item = 275255, name = "Отзвуки мифов", englishName = "Talebound", place = "Мертвословье", englishPlace = "Quillgrave", currency = 3361, amount = 4000, currencyName = "Мифическое серебро", englishCurrencyName = "Bound Silver", native = { "Отзвуки мифов", "Talebound" } },
+    [3134] = { spell = 1313280, item = 282271, name = "Отзвуки мифов", englishName = "Talebound", place = "Мертвословье", englishPlace = "Quillgrave", currency = 3361, amount = 2000, currencyName = "Мифическое серебро", englishCurrencyName = "Bound Silver", native = { "Отзвуки мифов", "Talebound" } },
+    [3135] = { spell = 1313284, item = 282272, name = "Отзвуки мифов", englishName = "Talebound", place = "Мертвословье", englishPlace = "Quillgrave", currency = 3361, amount = 2000, currencyName = "Мифическое серебро", englishCurrencyName = "Bound Silver", native = { "Отзвуки мифов", "Talebound" } },
+    [3136] = { spell = 1313363, item = 282278, name = "Отзвуки мифов", englishName = "Talebound", place = "Мертвословье", englishPlace = "Quillgrave", currency = 3361, amount = 2000, currencyName = "Мифическое серебро", englishCurrencyName = "Bound Silver", native = { "Отзвуки мифов", "Talebound" } },
 }
 -- END acquisition route metadata
 
@@ -2013,6 +2047,13 @@ atlas.attemptStages[2749] = {
 }
 atlas.lootItems[2749] = { item = 255826, basis = "ingredient", required = 500,
     name = "Загадочные осколки небес", englishName = "Mysterious Skyshards" }
+-- Permanent outdoor spawn in Kun-Lai Summit, NPC 60491.
+-- https://www.wowhead.com/npc=60491/sha-of-anger
+atlas.navigationPoints[473] = {
+    { map = 379, x = .5381, y = .6515, npc = 60491, boss = "Ша Злости", englishBoss = "Sha of Anger",
+        place = "Вершина Кунь-Лай", englishPlace = "Kun-Lai Summit" },
+}
+
 -- Initial encounter in the Vision of Stormwind and final assembly in Dornogal.
 -- https://warcraft-secrets.com/guides/voidfire-deathcycle
 -- https://www.wowhead.com/npc=242602/voidfire-deathcycle
@@ -2028,9 +2069,9 @@ atlas.navigationPoints[1948] = {
 -- https://github.com/ATTWoWAddon/AllTheThings/blob/bab4c3ddab11ddec2143d3c589b29c51c9e0c4a2/.contrib/.db/standard/02%20-%20Outdoor%20Zones/16%20Quel%27Thalas/Harandar/Quests.lua#L656-L702
 -- https://www.wowhead.com/item=255826/mysterious-skyshards
 atlas.navigationPoints[2749] = {
-    { map = 2413, x = .678, y = .275, npc = 242358, quest = 90467, boss = "Кури", englishBoss = "Kuri", place = "Харандар", englishPlace = "Harandar",
+    { map = 2413, x = .678, y = .275, npc = 242358, npcName = "Кури", englishNpcName = "Kuri", quest = 90467, boss = "Кури", englishBoss = "Kuri", place = "Харандар", englishPlace = "Harandar",
         condition = "Начало цепочки: «Легенды о небе»", englishCondition = "Start of the questline: Tales of the Sky" },
-    { map = 2413, x = .6615, y = .2547, npc = 242358, item = 255826, boss = "Кури", englishBoss = "Kuri", place = "Харандар", englishPlace = "Harandar",
+    { map = 2413, x = .6615, y = .2547, npc = 242358, npcName = "Кури", englishNpcName = "Kuri", item = 255826, boss = "Кури", englishBoss = "Kuri", place = "Харандар", englishPlace = "Harandar",
         condition = "Подношение: 500 загадочных осколков небес", englishCondition = "Offering: 500 Mysterious Skyshards" },
 }
 

@@ -185,6 +185,66 @@ local function primaryAcquisitionSource(mount, choice, view)
         and view == mount.sourceGroups[1]
 end
 
+local function hasTeachingItem(mount, itemID)
+    for _, item in ipairs((atlas.mountRewardItems or {})[mount.id] or {}) do
+        if item.item == itemID then return true end
+    end
+end
+
+local function covenantSourceChoice(mount, covenant, kind, map, place, lines, vendor)
+    local L, en = atlas.L, atlas.getLocale() == "enUS"
+    local covenants = en and { "Kyrian", "Venthyr", "Night Fae", "Necrolord" }
+        or { "Кирии", "Вентиры", "Ночной народец", "Некролорды" }
+    local fields = { L("Ковенант") .. ": " .. covenants[covenant] }
+    for _, line in ipairs(lines) do fields[#fields + 1] = line end
+    local raw = table.concat(fields, "\n")
+    if vendor then vendor.conditions = raw end
+    return { covenantVariant = covenant, vendor = vendor, category = vendor and "vendor" or "loot",
+        compact = not vendor, view = { id = mount.id, spell = mount.spell, kind = kind,
+            place = place, sourceMap = map, journalSourceRaw = raw,
+            trackingCompatible = false, difficultyLocalOnly = true } }
+end
+
+local function conservatoryChoice(mount, entry)
+    local L, en = atlas.L, atlas.getLocale() == "enUS"
+    local spirit = ("{item:%d:%s}"):format(entry.spirit, en and entry.englishSpiritName or entry.spiritName)
+    local grain = en and "{item:176832:Wildseed Root Grain}" or "{item:176832:Зерно дикого корня}"
+    return covenantSourceChoice(mount, 3, "Сокровище", 1662, en and "Queen's Conservatory" or "Королевский зимний сад", {
+        L("Добыча") .. ": " .. (en and "Queen's Conservatory Cache" or "Тайник королевского зимнего сада"),
+        (en and "Tier %d: Use %s ×%d, then plant %s or a higher-quality spirit of the same type."
+            or "%d-й уровень: Используй %s ×%d, затем посади %s или духа того же вида более высокого качества."):format(
+                entry.tier or 5, grain, entry.grains or 4, spirit),
+    })
+end
+
+local function singleCovenantSourceChoice(mount)
+    local entry = (atlas.singleCovenantMountSources or {})[mount.id]
+    if not entry or entry.spell ~= mount.spell or not hasTeachingItem(mount, entry.item) then return end
+    local native = atlas.normalizeSource(mount.journalSourceRaw)
+    local matches
+    for _, expected in ipairs(entry.replacesSource) do
+        if native == atlas.normalizeSource(expected) then matches = true; break end
+    end
+    if not matches then return end
+    if entry.spirit then return conservatoryChoice(mount, entry) end
+
+    local en = atlas.getLocale() == "enUS"
+    local target = en and entry.englishBoss or entry.boss
+    local loot = (en and entry.englishLoot or entry.loot) or target
+    local condition = en and entry.englishCondition or entry.condition
+    local rewardLine = en and entry.englishRewardLine or entry.rewardLine
+    local lines = rewardLine and { condition, rewardLine } or { atlas.L("Добыча") .. ": " .. loot, condition }
+    local choice = covenantSourceChoice(mount, entry.covenant, entry.kind or "Сокровище", entry.map,
+        en and entry.englishPlace or entry.place, lines)
+    choice.view.boss = target
+    choice.view.portraitNpc = entry.portraitNpc
+    choice.view.trackingCompatible = entry.trackingCompatible == true
+    if entry.guaranteed then
+        choice.guaranteedReward = { method = "covenant", item = entry.item, condition = condition }
+    end
+    return choice
+end
+
 -- Only replace the journal's four feature-only entries, and keep the rest
 -- of the catalogue (including updated journal sources) on the native path.
 function atlas.covenantVariantChoices(mount)
@@ -197,25 +257,9 @@ function atlas.covenantVariantChoices(mount)
         if not feature or not (feature:match("^Особенность ковенанта: ") or feature:match("^Covenant Feature: "))
             or not (covenant:match("^Ковенант: ") or covenant:match("^Covenant: ")) then return end
     end
-    local knownItem
-    for _, item in ipairs((atlas.mountRewardItems or {})[mount.id] or {}) do
-        if item.item == entry.item then knownItem = true; break end
-    end
-    if not knownItem then return end
+    if not hasTeachingItem(mount, entry.item) then return end
 
     local L, en = atlas.L, atlas.getLocale() == "enUS"
-    local covenants = en and { "Kyrian", "Venthyr", "Night Fae", "Necrolord" }
-        or { "Кирии", "Вентиры", "Ночной народец", "Некролорды" }
-    local function choice(covenant, kind, map, place, lines, vendor)
-        local fields = { L("Ковенант") .. ": " .. covenants[covenant] }
-        for _, line in ipairs(lines) do fields[#fields + 1] = line end
-        local raw = table.concat(fields, "\n")
-        if vendor then vendor.conditions = raw end
-        return { covenantVariant = covenant, vendor = vendor, category = vendor and "vendor" or "loot",
-            compact = not vendor, view = { id = mount.id, spell = mount.spell, kind = kind,
-                place = place, sourceMap = map, journalSourceRaw = raw,
-                trackingCompatible = false, difficultyLocalOnly = true } }
-    end
     local function offer(covenant, condition, feature)
         local data = atlas.covenantVariantVendors[covenant]
         if data.reputation then
@@ -230,34 +274,27 @@ function atlas.covenantVariantChoices(mount)
                 place = en and alt.englishPlace or alt.place } }
         end
         local price = ("%s: %d |Hcurrency:1813|h[%s]|h"):format(L("Цена"), data.anima, en and "Reservoir Anima" or "Запасенная анима")
-        return choice(covenant, "Торговец", vendor.map, vendor.place, { feature, condition, price }, vendor)
+        return covenantSourceChoice(mount, covenant, "Торговец", vendor.map, vendor.place, { feature, condition, price }, vendor)
     end
     local path = en and "Path of Ascension" or "Путь Перерождения"
     local kyrian = entry.achievement and offer(1, ("%s: |Hachievement:%d|h[%s]|h"):format(
         L("Достижение"), entry.achievement, atlas.dataName(entry)), path)
-        or choice(1, "Добыча", 1707, en and "Elysian Hold" or "Элизийская цитадель", {
+        or covenantSourceChoice(mount, 1, "Добыча", 1707, en and "Elysian Hold" or "Элизийская цитадель", {
             en and "Path of Ascension: defeat Azaruux on Wisdom difficulty."
                 or "Путь Перерождения: победи Азаруукса на сложности «Мудрость».",
         })
     local venthyr
     if entry.chests then
-        venthyr = choice(2, "Сокровище", 1644, en and "Ember Court" or "Пепельный двор", {
+        venthyr = covenantSourceChoice(mount, 2, "Сокровище", 1644, en and "Ember Court" or "Пепельный двор", {
             L("Добыча") .. ": " .. entry.chests[1][en and 3 or 2] .. "; " .. entry.chests[2][en and 3 or 2],
         })
     else
         venthyr = offer(2, nil,
             en and "The Ember Court" or "Пепельный двор")
     end
-    local spirit = ("{item:%d:%s}"):format(entry.spirit, en and entry.englishSpiritName or entry.spiritName)
-    local grain = en and "{item:176832:Wildseed Root Grain}" or "{item:176832:Зерно дикого корня}"
-    local fae = choice(3, "Сокровище", 1662, en and "Queen's Conservatory" or "Королевский зимний сад", {
-        L("Добыча") .. ": " .. (en and "Queen's Conservatory Cache" or "Тайник королевского зимнего сада"),
-        (en and "Tier 5: plant %s or a higher-quality spirit of the same type and use %s ×4."
-            or "5-й уровень: посади %s или духа того же вида покачественнее и используй %s ×4."):format(spirit, grain),
-    })
     local necrolord = offer(4, nil,
         en and "Abominable Stitching" or "Фабрика поганищ")
-    return { venthyr, fae, kyrian, necrolord }
+    return { venthyr, conservatoryChoice(mount, entry), kyrian, necrolord }
 end
 
 function atlas.questChainForSource(mount, choice)
@@ -284,33 +321,46 @@ function atlas.questChainTitle(chain, id)
     end
 end
 
+local function questBoolean(getter, id)
+    if not getter then return end
+    local ok, done = pcall(getter, id)
+    if ok and not (issecretvalue and issecretvalue(done)) and type(done) == "boolean" then return done end
+end
+
 function atlas.characterQuestCompleted(id)
-    local done = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted and C_QuestLog.IsQuestFlaggedCompleted(id)
-    if not (issecretvalue and issecretvalue(done)) and type(done) == "boolean" then return done end
+    return questBoolean(C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted, id)
+end
+
+local function questCompleted(id, account)
+    return (account and questBoolean(C_QuestLog and C_QuestLog.IsQuestFlaggedCompletedOnAccount, id))
+        or atlas.characterQuestCompleted(id)
+end
+
+function atlas.cardQuestCompleted(quest, account)
+    return questCompleted(quest.weeklyFlag or quest.finalQuest or quest.id, quest.account or account)
 end
 
 function atlas.questChainProgress(chain, showSteps)
     local quests = chain.quests or { chain.finalQuest }
     local log, complete, total = C_QuestLog, 0, #quests
-    local active, nextQuest, finalCompleted
+    local active, nextQuest, finalCompleted, unknown
     local states = showSteps and {}
     for _, id in ipairs(quests) do
         local done = atlas.characterQuestCompleted(id)
-        local accepted = log and log.IsOnQuest and log.IsOnQuest(id)
-        if issecretvalue and issecretvalue(accepted) then accepted = nil end
-        if chain.stageTitle and id == chain.finalQuest then
-            total = total - 1
-            finalCompleted = done == true
-        elseif done == true then
+        local accepted = questBoolean(log and log.IsOnQuest, id)
+        if id == chain.finalQuest then finalCompleted = done == true end
+        if done == true then
             complete = complete + 1
+        elseif done == nil then
+            unknown = true
         end
         if accepted == true then active = active or id end
         if done == false then nextQuest = nextQuest or id end
         if states then states[id] = done == true and "complete" or accepted == true and "active"
             or done == false and "incomplete" or nil end
     end
-    if finalCompleted then complete, active, nextQuest = total, nil, nil end
-    return complete, total, active, nextQuest, states, finalCompleted
+    if finalCompleted then active, nextQuest = nil, nil end
+    return complete, total, active, nextQuest, states, finalCompleted, not unknown
 end
 
 local function merchantHasQuestReward(mount, reward, vendor)
@@ -409,6 +459,57 @@ function atlas.questRouteGuide(mount, choice)
         and primaryAcquisitionSource(mount, choice, choice.view or mount) then return guide end
 end
 
+function atlas.acquisitionNote(mount, choice)
+    local note = atlas.acquisitionNotes[mount.id]
+    local route = choice and choice.classification
+    if not note or note.spell ~= mount.spell or not route or route.state ~= "current"
+        or route.key ~= note.route or route.requirement or choice.contextOnly or choice.separateSource
+        or choice.blackMarket or choice.calendarEntry or choice.verifiedDrop
+        or not primaryAcquisitionSource(mount, choice, choice.view or mount) then return end
+    return note
+end
+
+function atlas.zoneDropNote(mount, choice)
+    local route = choice and choice.classification
+    if not route or route.state ~= "current" or route.requirement
+        or choice.separateSource or choice.contextOnly or choice.verifiedDrop
+        or not primaryAcquisitionSource(mount, choice, choice.view or mount) then return end
+    local stage = (atlas.attemptStages[mount.id] or {}).reward
+    local note = stage and atlas.zoneDropNotes[stage.item]
+    if note and route.key == (note.route or "loot") then return note end
+end
+
+local function playerQuestFaction()
+    local faction = UnitFactionGroup and UnitFactionGroup("player")
+    if not (issecretvalue and issecretvalue(faction)) and (faction == "Alliance" or faction == "Horde") then return faction end
+end
+
+function atlas.questMatchesPlayerFaction(quest, requireKnown)
+    if not quest.faction then return true end
+    local faction = playerQuestFaction()
+    return quest.faction == faction or not requireKnown and not faction
+end
+
+local function playerQuestAttribute(getter)
+    if not getter then return end
+    local ok, _, _, id = pcall(getter, "player")
+    if ok and perksNumber(id) and id > 0 then return id end
+end
+
+local function questMatchesPlayer(quest, requireKnown)
+    if not atlas.questMatchesPlayerFaction(quest, requireKnown) then return false end
+    if quest.race then
+        local race = playerQuestAttribute(UnitRace)
+        if race and race ~= quest.race or requireKnown and not race then return false end
+    end
+    if quest.class or quest.excludedClass then
+        local class = playerQuestAttribute(UnitClass)
+        if not class then return not requireKnown end
+        return (not quest.class or class == quest.class) and class ~= quest.excludedClass
+    end
+    return true
+end
+
 function atlas.directQuestReward(mount, choice)
     if not choice or choice.vendor or choice.contextOnly or choice.separateSource or choice.questChain
         or mount.unavailable or mount.availability then return end
@@ -418,7 +519,7 @@ function atlas.directQuestReward(mount, choice)
     if not reward or choice.questReward ~= reward and not primaryAcquisitionSource(mount, choice, choice.view or mount) then return end
     local applicable
     for index, quest in ipairs(reward.quests) do
-        if atlas.questMatchesPlayerFaction(quest) then
+        if questMatchesPlayer(quest) then
             if applicable then applicable[#applicable + 1] = quest end
         elseif not applicable then
             applicable = {}
@@ -428,19 +529,26 @@ function atlas.directQuestReward(mount, choice)
     -- Keep a faction-exclusive mount documented when inspecting it on the other faction.
     if not applicable or #applicable == 0 then return reward end
     return { spell = reward.spell, quests = applicable, prerequisites = reward.prerequisites,
-        progressQuests = reward.progressQuests, starter = reward.starter }
+        progressQuests = reward.progressQuests, starter = reward.starter, covenant = reward.covenant }
 end
 
-function atlas.questMatchesPlayerFaction(quest)
-    local faction = UnitFactionGroup and UnitFactionGroup("player")
-    return not quest.faction or faction ~= "Alliance" and faction ~= "Horde" or quest.faction == faction
+function atlas.questRewardFaction(mount)
+    -- Use all reward quests, before filtering alternatives for the current character.
+    local reward = questMountReward(mount)
+    local first = reward and reward.quests[1]
+    local faction = first and first.faction
+    if faction ~= "Alliance" and faction ~= "Horde" then return end
+    for i = 2, #reward.quests do
+        if reward.quests[i].faction ~= faction then return end
+    end
+    return faction
 end
 
 function atlas.questRewardItem(mount, reward, source)
     if not reward or reward.spell ~= mount.spell then return end
     local item, details
     for _, quest in ipairs(reward.quests) do
-        if atlas.questMatchesPlayerFaction(quest) then
+        if questMatchesPlayer(quest) then
             if not quest.item or item and item ~= quest.item then return end
             item = quest.item
             if quest.rewardItem and quest.rewardItem.item == item then details = quest.rewardItem end
@@ -459,120 +567,319 @@ function atlas.questRewardItem(mount, reward, source)
         quality = details and details.quality or (atlas.mountQuality or {})[mount.id] }
 end
 
-local function completedQuestSteps(steps)
+function atlas.questProgressStepCompleted(step, account)
+    if type(step) == "number" then return questCompleted(step, account) end
+    if step.id then return atlas.cardQuestCompleted(step, account) end
+    local known = true
+    for _, alternative in ipairs(step) do
+        local done = atlas.questProgressStepCompleted(alternative, account)
+        if done == true then return true end
+        if done == nil then known = false end
+    end
+    if known then return false end
+end
+
+local function completedQuestSteps(steps, account)
     local completed = 0
     for _, step in ipairs(steps) do
-        local done
-        if type(step) == "number" then
-            done = atlas.characterQuestCompleted(step)
-        elseif step.id then
-            done = atlas.characterQuestCompleted(step.id)
-        else
-            -- Alternative quest IDs represent one checkpoint.
-            done = false
-            for _, id in ipairs(step) do
-                local variant = atlas.characterQuestCompleted(id)
-                if variant == true then done = true break end
-                if variant == nil then done = nil end
-            end
-        end
+        local done = atlas.questProgressStepCompleted(step, account)
         if done == nil then return end
         if done then completed = completed + 1 end
     end
     return completed
 end
 
+local finalQuestOnly = {}
 function atlas.questRewardProgressSteps(reward)
     if not reward then return end
     if #reward.quests == 1 then
         local quest = reward.quests[1]
-        if atlas.questMatchesPlayerFaction(quest) then
-            return quest.progressQuests or reward.progressQuests or reward.prerequisites
+        if questMatchesPlayer(quest) and not quest.hideQuestProgress then
+            return quest.progressQuests or reward.progressQuests or reward.prerequisites or finalQuestOnly
         end
     else
         return reward.progressQuests or reward.prerequisites
     end
 end
 
-function atlas.questRewardChainProgress(reward, steps)
-    if not steps or #steps == 0 then return end
-    local total, knownFinal, eligible = #steps + 1, true, false
+local function questMatchesCovenant(reward)
+    if not reward.covenant then return true end
+    local getter = C_Covenants and C_Covenants.GetActiveCovenantID
+    if not getter then return false end
+    local ok, active = pcall(getter)
+    return ok and perksNumber(active) and active == reward.covenant
+end
+
+-- Only tracked milestones belong in the progress window. Preparation and
+-- alternative routes remain part of the full walkthrough.
+local questProgressViews = {}
+local function questLayoutID(section)
+    -- A faction-specific presentation still occupies the same checkpoint.
+    local step = section.completionStep
+    local first = type(step) == "table" and step[1]
+    return type(first) == "table" and first.id or first or section.progressQuest.id
+end
+
+local function markParallelQuestSections(sections)
+    for joinIndex, join in ipairs(sections) do
+        local group = questLayoutID(join)
+        local branches = atlas.questParallelBranches and atlas.questParallelBranches[group]
+        if branches then
+            local layout = {}
+            for lane, entries in ipairs(branches) do
+                for _, entry in ipairs(entries) do
+                    if type(entry) == "number" then
+                        layout[#layout + 1] = { id = entry, lane = lane }
+                    else
+                        for _, id in ipairs(entry) do
+                            layout[#layout + 1] = { id = id, lane = lane, peers = entry[1] }
+                        end
+                    end
+                end
+            end
+            local first = joinIndex - #layout
+            if first >= 1 then
+                local byID, ordered = {}, {}
+                for index = first, joinIndex - 1 do byID[questLayoutID(sections[index])] = sections[index] end
+                for _, slot in ipairs(layout) do
+                    local source = byID[slot.id]
+                    if not source then break end
+                    -- Preserve sections shared with the detailed scroll.
+                    local copy = {}
+                    for key, value in pairs(source) do copy[key] = value end
+                    copy.parallelGroup, copy.parallelLane, copy.parallelPeers = group, slot.lane, slot.peers
+                    ordered[#ordered + 1] = copy
+                    byID[slot.id] = nil
+                end
+                if #ordered == #layout then
+                    for i, section in ipairs(ordered) do sections[first + i - 1] = section end
+                end
+            end
+        end
+    end
+end
+function atlas.questProgressGuide(mount, reward)
+    local guide = atlas.mountGuides and atlas.mountGuides[mount.id]
+    if not reward or reward.spell ~= mount.spell or not questMatchesCovenant(reward) then return end
+    if guide and guide.spell ~= mount.spell then return end
+    local steps = atlas.questRewardProgressSteps(reward)
+    if not steps then return end
+    local finals, finalIDs = {}, {}
     for _, quest in ipairs(reward.quests) do
-        if atlas.questMatchesPlayerFaction(quest) then
+        if questMatchesPlayer(quest, true) then
+            finals[#finals + 1], finalIDs[#finalIDs + 1] = quest, quest.id
+        end
+    end
+    local quest = finals[1]
+    if not quest then return end
+    local faction = playerQuestFaction()
+    local variantKey = (faction or "") .. ":" .. table.concat(finalIDs, ":")
+    local cached = questProgressViews[quest]
+    if cached and cached.steps == steps and cached.variantKey == variantKey then return cached.view end
+    local function remember(view)
+        questProgressViews[quest] = { steps = steps, variantKey = variantKey, view = view }
+        return view
+    end
+    local byID, sections = {}, {}
+    for _, section in ipairs(guide and (guide.progressSections or guide.sections) or {}) do
+        if section.progressQuest then byID[section.progressQuest.id] = section end
+        if section.completionFlag and section.completionFlag.id == quest.id then
+            byID[quest.id] = { title = quest.name, englishTitle = quest.englishName, progressQuest = {
+                id = quest.id, account = quest.account, point = section.completionFlag.point,
+            } }
+        end
+    end
+    local isQuestChain = quest.progressIsQuestChain or steps == reward.prerequisites or #steps == 0
+    local function questSection(step)
+        local record = type(step) == "table" and step or { id = step }
+        if byID[record.id] then return byID[record.id] end
+        if not isQuestChain then return end
+        return { title = record.name, englishTitle = record.englishName, progressQuest = record }
+    end
+    local function checkpointSection(step)
+        if type(step) == "number" or step.id then return questSection(step) end
+        local alternatives = {}
+        for _, variant in ipairs(step) do
+            if type(variant) == "number" or not faction or not variant.faction or variant.faction == faction then
+                local section = questSection(variant)
+                if not section then return end
+                alternatives[#alternatives + 1] = section
+            end
+        end
+        local first = alternatives[1]
+        -- Completion can come from either faction even when the row follows the current character.
+        return first and { title = first.title, englishTitle = first.englishTitle, progressQuest = first.progressQuest,
+            progressAlternatives = #alternatives > 1 and alternatives or nil, completionStep = step }
+    end
+    for _, step in ipairs(steps) do
+        local section = checkpointSection(step)
+        if not section then return end
+        sections[#sections + 1] = section
+    end
+    local finalQuest = #finals == 1 and quest or finals
+    local final = checkpointSection(finalQuest)
+    if not final then return end
+    sections[#sections + 1] = final
+    markParallelQuestSections(sections)
+    return remember({ entry = "questProgress", spell = mount.spell, sections = sections, points = guide and guide.points })
+end
+
+-- Show the most advanced route to the toy, keeping the actual quest flags independent.
+function atlas.guideRouteProgress(view)
+    local counts = {}
+    for _, section in ipairs(view.sections) do
+        local branch = section.branch
+        local count = counts[branch] or { done = 0, total = 0 }
+        counts[branch] = count
+        count.total = count.total + 1
+        local done = atlas.cardQuestCompleted(section.progressQuest)
+        if done then count.done = count.done + 1 end
+        if done == nil then count.unknown = true end
+    end
+    local best = 1
+    for i = 2, #counts do
+        local a, b = counts[i], counts[best]
+        if a.done * b.total > b.done * a.total then best = i end
+    end
+    local count = counts[best]
+    local owned = PlayerHasToy and PlayerHasToy(view.toy.item) == true
+    return not count.unknown and count.done or nil, count.total, best, owned
+end
+
+function atlas.questRewardChainProgress(reward, steps)
+    if not reward or not steps or not questMatchesCovenant(reward) then return end
+    local total, knownFinal, eligible = #steps + 1, true, false
+    local finalDone = false
+    for _, quest in ipairs(reward.quests) do
+        if questMatchesPlayer(quest, true) then
             eligible = true
-            local done = atlas.characterQuestCompleted(quest.id)
-            if done == true then return total, total end
+            local done = atlas.cardQuestCompleted(quest)
+            if done == true then finalDone = true end
             if done == nil then knownFinal = false end
         end
     end
-    if eligible and knownFinal then
+    if eligible and (knownFinal or finalDone) then
         local completed = completedQuestSteps(steps)
-        if completed ~= nil then return completed, total end
+        if completed ~= nil then return completed + (finalDone and 1 or 0), total end
     end
 end
 
-function atlas.periodicQuestProgress(mount, choice)
+local function periodicQuestSource(mount, choice)
     if not mount or not choice or mount.unavailable or mount.availability or choice.vendor or choice.blackMarket
         or choice.tradingPost or choice.contextOnly or choice.separateSource or choice.verifiedDrop or choice.grant then return end
     local data = (atlas.periodicQuestChains or {})[mount.id]
-    local done = C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted
-    if not data or data.spell ~= mount.spell or not done then return end
+    if not data or data.spell ~= mount.spell then return end
     local view = choice.view or mount
     local route = choice.classification or atlas.classifyMountSource(mount, choice)
     if route.state ~= "current" or route.requirement or not primaryAcquisitionSource(mount, choice, view) then return end
 
-    local faction = UnitFactionGroup and UnitFactionGroup("player")
+    local faction = playerQuestFaction()
     if data.faction and data.faction ~= faction then return end
     local steps = data.variants and data.variants[faction] or not data.variants and data
     if not steps then return end
-    local frequency = atlas.questFrequencies[mount.id]
     if data.chain then
         local chain = choice.questChain
-        if not chain or chain ~= atlas.questAcquisitionChain(mount) then return end
-        local complete, total, _, _, states, finalCompleted = atlas.questChainProgress(chain, true)
-        if not finalCompleted then
-            for _, id in ipairs(chain.quests) do
-                if not states[id] and (not chain.stageTitle or id ~= chain.finalQuest) then return end
-            end
-        end
-        return complete, total, frequency
+        if chain and chain == atlas.questAcquisitionChain(mount) then return data, chain end
+        return
     end
     if data.npc then
         if not view.sourceRequirements or view.sourceRequirements.npc ~= data.npc then return end
     else
         local reward = atlas.directQuestReward(mount, choice)
         if not reward then return end
-        local matched
         for _, quest in ipairs(reward.quests) do
-            if quest.id == steps.finalQuest then matched = true break end
-        end
-        if not matched then return end
-    end
-
-    local total = data.required or #steps.quests
-    if atlas.characterQuestCompleted(steps.finalQuest) == true then return total, total, frequency end
-
-    if data.objectiveQuest then
-        if not GetQuestObjectiveInfo then return end
-        local _, _, _, count, required = GetQuestObjectiveInfo(data.objectiveQuest, 0, false)
-        if (issecretvalue and (issecretvalue(count) or issecretvalue(required))) then return end
-        if required == total and type(count) == "number" and count >= 0 and count <= total then
-            return count, total, frequency
+            if quest.id == steps.finalQuest then return data, steps, quest end
         end
         return
     end
-    if data.item then
-        local active = C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(steps.finalQuest)
-        if (issecretvalue and issecretvalue(active)) or active ~= true then return end
-        local count = C_Item and C_Item.GetItemCount and C_Item.GetItemCount(data.item, true, false, false, false)
-        if not (issecretvalue and issecretvalue(count)) and type(count) == "number" and count >= 0 then
-            return math.min(count, total), total, frequency
-        end
+    return data, steps
+end
+
+function atlas.periodicQuestProgress(mount, choice)
+    if not C_QuestLog or not C_QuestLog.IsQuestFlaggedCompleted then return end
+    local data, steps = periodicQuestSource(mount, choice)
+    if not data then return end
+    local frequency = atlas.questFrequencies[mount.id]
+    if data.chain then
+        local complete, total, _, _, _, _, known = atlas.questChainProgress(steps)
+        if known then return complete, total, frequency end
         return
     end
-
-    local complete = completedQuestSteps(steps.quests)
+    local total = #steps.quests
+    local complete = completedQuestSteps(steps.quests, data.account)
     if complete ~= nil then return complete, total, frequency end
+end
+
+function atlas.progressGuideSectionCompleted(section)
+    if section.countComplete then return section.countComplete() end
+    local step = section.completionStep or section.progressQuest or section.completionFlag
+    return step and atlas.questProgressStepCompleted(step, section.account)
+end
+
+local function progressQuestSection(record, alternatives)
+    return { title = record.name, englishTitle = record.englishName, progressQuest = record, completionStep = alternatives }
+end
+
+local function chainProgressSections(chain)
+    local sections = {}
+    for _, id in ipairs(chain.quests or { chain.finalQuest }) do
+        local title = id == chain.finalQuest and chain or chain.stageTitle
+        sections[#sections + 1] = progressQuestSection({ id = id, name = title and title.name,
+            englishName = title and title.englishName })
+    end
+    return sections
+end
+
+local function periodicQuestSection(id, alternatives, account)
+    if not alternatives then return progressQuestSection({ id = id }) end
+    -- These alternatives occupy one checkpoint even after a faction change.
+    -- A checked checkpoint should open its completed quest, even on another faction.
+    local log = C_QuestLog
+    local faction = playerQuestFaction()
+    local preferred = alternatives[faction == "Horde" and 2 or 1]
+    local other = alternatives[faction == "Horde" and 1 or 2]
+    local onQuest = log and log.IsOnQuest
+    if questCompleted(preferred, account) ~= true and (questCompleted(other, account) == true
+        or questBoolean(onQuest, preferred) ~= true and questBoolean(onQuest, other) == true) then
+        preferred = other
+    end
+    return progressQuestSection({ id = preferred }, alternatives)
+end
+
+function atlas.periodicProgressGuide(mount, choice)
+    if not mount or not choice or mount.unavailable or mount.availability then return end
+    local data, steps, reward = periodicQuestSource(mount, choice)
+    local chain = data and data.chain and steps or not data and choice.chainGrant and choice.questChain
+    if not data and not chain then return end
+
+    local sections = {}
+    if chain then
+        sections = chainProgressSections(chain)
+    else
+        for _, step in ipairs(steps.quests) do
+            local section = step == steps.finalQuest and reward and progressQuestSection(reward)
+                or periodicQuestSection(step, type(step) == "table" and step, data.account)
+            section.account = data.account
+            sections[#sections + 1] = section
+        end
+    end
+    local guide = atlas.mountGuides and atlas.mountGuides[mount.id]
+    if guide and guide.spell == mount.spell and guide.progressSections then
+        local byID = {}
+        for _, section in ipairs(guide.progressSections) do
+            if section.progressQuest then byID[section.progressQuest.id] = section end
+        end
+        for _, section in ipairs(sections) do
+            local details = byID[section.progressQuest.id]
+            if details then
+                section.title, section.englishTitle = details.title, details.englishTitle
+                section.progressQuest = details.progressQuest
+            end
+        end
+    end
+    markParallelQuestSections(sections)
+    return { entry = "questProgress", spell = mount.spell, sections = sections,
+        points = guide and guide.spell == mount.spell and guide.points or nil }
 end
 
 function atlas.questNavigationReward(mount, choice)
@@ -587,8 +894,8 @@ function atlas.questNavigationReward(mount, choice)
         local title = id == chain.finalQuest and chain or chain.stageTitle
         return { id = id, name = title.name, englishName = title.englishName, givers = { chain.npc } }
     end
-    local completed, count, active, nextQuest = atlas.questChainProgress(chain)
-    if completed == count then return { quests = { stage(chain.finalQuest) } } end
+    local completed, _, active, nextQuest, _, finalCompleted = atlas.questChainProgress(chain)
+    if finalCompleted then return { quests = { stage(chain.finalQuest) } } end
     if active or completed > 0 and nextQuest then return { quests = { stage(active or nextQuest) } } end
     return { quests = { stage(chain.firstQuest), stage(chain.finalQuest) } }
 end
@@ -598,21 +905,30 @@ end
 function atlas.questRewardTarget(reward, point)
     if not reward then return end
     local names = atlas.questGiverNames or {}
+    local function giverName(npc)
+        local fallback = atlas.dataName(names[npc])
+        local formatted = fallback and atlas.displayName and atlas.displayName(fallback, "target") or fallback
+        local name = atlas.sourceNpcLabel and atlas.sourceNpcLabel(npc, formatted) or formatted
+        return fallback or name, name
+    end
     if point then
         if not point.questNavigation then return end
-        local name = atlas.dataName(names[point.npc])
-        if name then return { boss = name, npc = point.npc, quest = point.quest, questName = point.questName,
+        local raw, name = giverName(point.npc)
+        if name then return { boss = raw, targetLabel = name, npc = point.npc, quest = point.quest, questName = point.questName,
             condition = point.condition, place = point.place } end
         return
     end
-    local seen, captions, first = {}, {}, nil
+    local seen, rawNames, captions, first = {}, {}, {}, nil
     for _, quest in ipairs(reward.quests) do
-        if atlas.questMatchesPlayerFaction(quest) then
+        if questMatchesPlayer(quest) then
             for _, npc in ipairs(quest.givers or {}) do
-                local name = atlas.dataName(names[npc])
-                if name and not seen[npc] then
-                    seen[npc], first = true, first or npc
-                    captions[#captions + 1] = name
+                if not seen[npc] then
+                    seen[npc] = true
+                    local raw, name = giverName(npc)
+                    if name then
+                        first = first or npc
+                        rawNames[#rawNames + 1], captions[#captions + 1] = raw, name
+                    end
                 end
             end
         end
@@ -620,7 +936,8 @@ function atlas.questRewardTarget(reward, point)
     if first then
         local quest = #reward.quests == 1 and reward.quests[1]
         local title = quest and atlas.dataName(quest)
-        return { boss = table.concat(captions, " · "), npc = #captions == 1 and first or nil,
+        return { boss = table.concat(rawNames, " · "), targetLabel = table.concat(captions, " · "),
+            npc = #captions == 1 and first or nil,
             quest = quest and quest.id, questName = title, condition = title and atlas.L("Задание") .. ": "
                 .. (atlas.sourceQuestReference(quest.id, title) or title) }
     end
@@ -631,15 +948,15 @@ function atlas.questRewardWaypoints(mount, choice, existing)
         or choice and (choice.blackMarket or choice.tradingPost) then return end
     local reward = atlas.questNavigationReward(mount, choice)
     if not reward then return end
-    local faction = UnitFactionGroup and UnitFactionGroup("player")
+    local faction = playerQuestFaction()
     local points = {}
     for _, quest in ipairs(reward.quests) do
         local name = atlas.dataName(quest)
         local interaction = atlas.questInteractionWaypoints and atlas.questInteractionWaypoints[quest.id]
         local verified = interaction or atlas.questGiverWaypoints and atlas.questGiverWaypoints[quest.id]
         for _, coordinate in ipairs(verified or {}) do
-            local place = atlas.mapName(coordinate.map)
-            if (not quest.faction or quest.faction == faction) and (not coordinate.faction or coordinate.faction == faction) then
+            if questMatchesPlayer(quest, true) and (not coordinate.faction or coordinate.faction == faction) then
+                local place = atlas.sourcePlaceLabel and atlas.sourcePlaceLabel(coordinate.map) or atlas.mapName(coordinate.map)
                 local x, y = coordinate.x, coordinate.y
                 for _, point in ipairs(existing or {}) do
                     if point.quest == quest.id and point.npc == coordinate.npc and point.map == coordinate.map
@@ -942,6 +1259,8 @@ end
 
 function atlas.sourceCardQuest(mount, choice)
     local route = choice and choice.classification
+    local note = atlas.acquisitionNote(mount, choice)
+    if note and note.quest then return note.quest end
     if mount.weeklyRewardQuests and route and route.key == "loot" and route.state == "current"
         and not (route.requirement or choice.contextOnly or choice.separateSource or choice.verifiedDrop) then
         local faction = UnitFactionGroup and UnitFactionGroup("player")
@@ -969,6 +1288,15 @@ function atlas.sourceGuaranteedReward(mount, choice)
     local availability = view.availability or mount.availability
     if mount.unavailable or view.unavailable or availability and availability.state ~= "available"
         or choice.contextOnly or view.contextOnly then return end
+    if choice.guaranteedReward then return choice.guaranteedReward end
+
+    local note = (atlas.acquisitionNotes or {})[mount.id]
+    if note and note.finalRewardItem and atlas.acquisitionNote(mount, choice)
+        and (not choice.vendor or note.vendorNPC == (choice.vendor.npc or
+            (choice.vendor.waypoints and choice.vendor.waypoints[1] or {}).npc)) then
+        return { method = "completion", item = note.finalRewardItem,
+            condition = atlas.L("Награда за выполнение всех условий этого источника.") }
+    end
 
     local vendor = choice.vendor
     if vendor then
@@ -997,8 +1325,8 @@ function atlas.sourceGuaranteedReward(mount, choice)
         return
     end
     if route.key == "achievement" and atlas.sourceAchievementReward then
-        local item = atlas.sourceAchievementReward(mount, view)
-        if item then return { method = "achievement", item = item } end
+        local item, directUnlock = atlas.sourceAchievementReward(mount, view)
+        if item or directUnlock then return { method = "achievement", item = item } end
     end
     if route.key == "quest" then
         local reward = atlas.directQuestReward(mount, choice)
@@ -1035,6 +1363,20 @@ function atlas.raidLootGuaranteeForSource(mount, choice)
     if boss == atlas.searchKey(reward.boss) or boss == atlas.searchKey(reward.englishBoss) then return reward end
 end
 
+function atlas.raidLootGuaranteeCondition(reward)
+    if not reward then return end
+    local english = atlas.getLocale() == "enUS"
+    local fallback = english and reward.englishCondition or reward.condition
+    if reward.npc ~= 28860 or not reward.size or not atlas.sourceNpcLabel then return fallback end
+    local fallbackName = english and reward.englishBoss or reward.boss
+    local name = atlas.sourceNpcLabel(reward.npc, fallbackName)
+    if not name or name == fallbackName then return fallback end
+    if english then
+        return ("Defeat %s in %d-player mode with all three twilight drakes alive at the start of the fight. One mount drops for the raid."):format(name, reward.size)
+    end
+    return ("Босс — %s. Победи его в режиме на %d игроков, оставив в живых всех трёх сумеречных драконов к началу боя. Выпадает один маунт на рейд."):format(name, reward.size)
+end
+
 -- A current journal/live calendar offer is its own route, including when the
 -- same item has a redemption code or another acquisition source.
 function atlas.extraTradingPostSource(mount)
@@ -1064,8 +1406,11 @@ function atlas.addVerifiedDropSource(mount, choices, hasVendor, hasDrop)
                 sourcePlaceKind = placeKind,
                 sourceMap = entry.map or route.map, conditions = condition,
                 difficultyLocalOnly = true, trackingCompatible = true, hasSourcePanels = true,
-                journalSourceRaw = "Источник: " .. boss .. "\nМесто: " .. place .. (condition and "\n" .. condition or ""),
             }
+            local english = atlas.getLocale() == "enUS"
+            local targetName = english and view.englishBoss or boss
+            local placeName = english and view.englishPlace or place
+            view.journalSourceRaw = "Источник: " .. targetName .. "\nМесто: " .. placeName .. (condition and "\n" .. condition or "")
             local choice = { view = view, separated = true, scopedPoints = true, verifiedDrop = true,
                 attemptStage = route.counterKey, tabOverride = route.counterKey and placeKind == "Гарнизон" and "garrison" or nil }
             if playerFaction and faction == playerFaction then table.insert(choices, first, choice)
@@ -1178,6 +1523,58 @@ local function classifySourceChoices(mount, choices)
     end
     return choices
 end
+
+-- Calendar routes are composed for the open card. Catalog filters keep using the journal sources.
+function atlas.calendarCardChoices(mount, choices, eventSelected)
+    local route = atlas.anniversaryRoutes and atlas.anniversaryRoutes[mount.id]
+    if not route or route.spell ~= mount.spell then return choices end
+    if not eventSelected or not atlas.anniversaryActive() then
+        if not route.eventOnly then return choices end
+        local holiday = atlas.eventReminderHolidays[1808]
+        local name = atlas.getLocale() == "enUS" and holiday.englishName or holiday.name
+        local view = { id = mount.id, spell = mount.spell, kind = "Событие", sourceKind = "Событие",
+            trackingCompatible = false, noJournalEncounter = true, decoratedSource = name }
+        return { { view = view, compact = true, contextOnly = true, calendarOverview = true,
+            classification = sourceResult({}, "event") } }
+    end
+    local target = atlas.planTargetMount(mount.id, "anniversary", mount)
+    local result = {}
+    local function add(entry)
+        local pvp = entry.kind == "pvp"
+        local kind = pvp and "PvP" or "Босс"
+        local view = { id = mount.id, spell = mount.spell, kind = kind, sourceKind = kind,
+            eventSource = entry, npc = entry.npc, boss = entry.boss or entry.name, englishBoss = entry.englishBoss or entry.englishName,
+            faction = entry.faction or route.faction,
+            sourceMap = entry.map, place = entry.place, englishPlace = entry.englishPlace,
+            sourcePlaceKind = pvp and "Поле боя" or "Открытый мир", difficultyLocalOnly = true,
+            hasSourcePanels = true, trackingCompatible = false, noJournalEncounter = true }
+        local choice = { view = view, category = pvp and "other" or "loot", verifiedDrop = not pvp,
+            planTarget = target, planRoute = "anniversary", calendarEntry = entry,
+            classification = pvp and sourceResult({}, "pvp") or sourceResult({}, "loot", "Босс", "Boss"),
+            waypoints = pvp and {} or { entry } }
+        if pvp then
+            local english = atlas.getLocale() == "enUS"
+            local currency = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(entry.currency)
+            local name = currency and currency.name or atlas.L("Искаженный временем знак")
+            choice.requirementText = ("|Hquest:%d|h[%s]|h · %s ×%d"):format(entry.quest,
+                english and entry.englishName or entry.name, name, entry.required)
+        end
+        result[#result + 1] = choice
+    end
+    add(route)
+    for _, entry in ipairs(route.alternatives or {}) do add(entry) end
+    for _, choice in ipairs(choices) do
+        if choice.vendor and choice.vendor.holiday == 1808 then
+            local offer = {}
+            for key, value in pairs(choice) do offer[key] = value end
+            offer.planRoute, offer.planTarget = "anniversary", target
+            result[#result + 1] = offer
+        elseif choice.blackMarket then
+            result[#result + 1] = choice
+        end
+    end
+    return result
+end
 local function tradingPostChoice(mount, offer)
     return {
         category = "vendor", compact = true, tradingPost = offer,
@@ -1201,7 +1598,8 @@ function atlas.mountSourceChoices(mount)
         if blackMarket then choices[#choices + 1] = blackMarket end
         return classifySourceChoices(mount, choices)
     end
-    local covenantChoices = atlas.covenantVariantChoices(mount)
+    local covenantSource = singleCovenantSourceChoice(mount)
+    local covenantChoices = covenantSource and { covenantSource } or atlas.covenantVariantChoices(mount)
     if covenantChoices then
         if blackMarket then covenantChoices[#covenantChoices + 1] = blackMarket end
         return classifySourceChoices(mount, covenantChoices)
@@ -1245,7 +1643,13 @@ function atlas.mountSourceChoices(mount)
             for _, choice in ipairs(choices) do
                 local vendor = choice.vendor
                 if vendor and (atlas.searchKey(vendor.name) == atlas.searchKey(offer.name)
-                    or atlas.searchKey(vendor.name) == atlas.searchKey(offer.englishName)) then existing = true; break end
+                    or atlas.searchKey(vendor.name) == atlas.searchKey(offer.englishName)) then
+                    local seasonalVendor = {}
+                    for key, value in pairs(vendor) do seasonalVendor[key] = value end
+                    seasonalVendor.holiday = offer.holiday
+                    choice.vendor, existing = seasonalVendor, true
+                    break
+                end
             end
             if not existing then
                 local currency = english and offer.englishCurrencyName or offer.currencyName
@@ -1639,6 +2043,17 @@ local function matchesEncounterTarget(id, name, wanted)
     end
 end
 
+function atlas.bossTargetLabel(view, fallback)
+    local container = view and view.lootContainer
+    local encounter = view and view.journalEncounter or container and container.journalEncounter
+    if encounter and EJ_GetEncounterInfo then
+        local name, _, _, _, link = EJ_GetEncounterInfo(encounter)
+        -- An encounter may be resolved through an individual member of a council.
+        if matchesEncounterTarget(encounter, name, sourceTargetNames(view)) then return name, link end
+    end
+    return fallback
+end
+
 local function matchesReviewedBossRoute(view, route, wanted)
     if route.map and route.map ~= view.sourceMap or not sourceTargetKey(view.place) then return end
     local place = sourceTargetKey(atlas.sourceDifficultySuffix(view.place) or view.place)
@@ -1844,8 +2259,10 @@ end
 function atlas.sourcePortrait(mount, view, point)
     if not view then return end
     local subject = point or view
-    local npc = sourceNpc(subject)
-    if not npc and not point then npc = reviewedSourceNpc(mount, view, true) end
+    local npc = positiveIntegerID(subject.portraitNpc) and subject.portraitNpc or sourceNpc(subject)
+    if not npc and not point then
+        npc = view.sourceRequirements and sourceNpc(view.sourceRequirements) or reviewedSourceNpc(mount, view, true)
+    end
     -- The Darkshore creature joins the player as this mount.
     -- https://www.wowhead.com/npc=148790/frightened-kodo
     local kodo = mount and mount.id == 1201 and mount.spell == 288499 and primaryAcquisitionSource(mount, nil, view)
@@ -1880,24 +2297,28 @@ function atlas.openPlace(mount)
 end
 
 local classNames = {
-    [1] = { "Воин", "Warrior" }, [2] = { "Паладин", "Paladin" }, [3] = { "Охотник", "Hunter" },
-    [4] = { "Разбойник", "Rogue" }, [5] = { "Жрец", "Priest" }, [6] = { "Рыцарь смерти", "Death Knight" },
-    [7] = { "Шаман", "Shaman" }, [8] = { "Маг", "Mage" }, [9] = { "Чернокнижник", "Warlock" },
-    [10] = { "Монах", "Monk" }, [11] = { "Друид", "Druid" }, [12] = { "Охотник на демонов", "Demon Hunter" },
-    [13] = { "Пробудитель", "Evoker" },
+    [1] = { "Воин", "Warrior", "WARRIOR" }, [2] = { "Паладин", "Paladin", "PALADIN" },
+    [3] = { "Охотник", "Hunter", "HUNTER" }, [4] = { "Разбойник", "Rogue", "ROGUE" },
+    [5] = { "Жрец", "Priest", "PRIEST" }, [6] = { "Рыцарь смерти", "Death Knight", "DEATHKNIGHT" },
+    [7] = { "Шаман", "Shaman", "SHAMAN" }, [8] = { "Маг", "Mage", "MAGE" },
+    [9] = { "Чернокнижник", "Warlock", "WARLOCK" }, [10] = { "Монах", "Monk", "MONK" },
+    [11] = { "Друид", "Druid", "DRUID" }, [12] = { "Охотник на демонов", "Demon Hunter", "DEMONHUNTER" },
+    [13] = { "Пробудитель", "Evoker", "EVOKER" },
 }
 
 function atlas.mountClassName(mount)
     local id = mount and atlas.mountClassRequirements and atlas.mountClassRequirements[mount.id]
     if not id then return end
     local locale = atlas.getLocale()
+    local names = classNames[id]
     if not GetLocale or GetLocale() == locale then
         local info = C_CreatureInfo and C_CreatureInfo.GetClassInfo and C_CreatureInfo.GetClassInfo(id)
         local name = info and info.className or (GetClassInfo and GetClassInfo(id))
-        if not (issecretvalue and issecretvalue(name)) and type(name) == "string" and name ~= "" then return name end
+        if not (issecretvalue and issecretvalue(name)) and type(name) == "string" and name ~= "" then
+            return name, names and names[3] or info and info.classFile
+        end
     end
-    local names = classNames[id]
-    return names and names[locale == "enUS" and 2 or 1]
+    if names then return names[locale == "enUS" and 2 or 1], names[3] end
 end
 
 local function validUiMapID(id)
@@ -1915,6 +2336,7 @@ local uiMaps = atlas.sourceUiMaps or {}
 local reviewedMapNames = {
     [24] = { "Обитель Света", "Sanctum of Light" }, -- ATT SANCTUM_OF_LIGHT = LIGHTS_HOPE_CHAPEL.
     [141] = { "Око Вечности", "Eye of Eternity" },
+    [319] = { "Храм Ан'Киража", "Temple of Ahn'Qiraj" }, -- JournalInstance 744, UiMap 319.
     [334] = { "Око (Крепость Бурь)", "The Eye, Tempest Keep", "Крепость Бурь · Око", "Tempest Keep · The Eye" },
     [500] = { 'Потасовочная "У Бизмо"', "Bizmo's Brawlpub" }, -- ATT DEEPRUN_TRAM_BIZMOS_BRAWLPUB.
     [794] = { "Возвращение в Каражан", "Return to Karazhan" },
@@ -2026,13 +2448,25 @@ end
 function atlas.mapName(id)
     local info = nativeMapInfo(id)
     if not info then return end
+    local name = info.name
+    if not (issecretvalue and issecretvalue(name)) and type(name) == "string" and name ~= "" then return name end
     local row = uiMaps[id]
-    return row and row[atlas.getLocale() == "enUS" and 2 or 1] or info.name
+    return row and row[atlas.getLocale() == "enUS" and 2 or 1]
 end
 
 function atlas.instanceEntrancePoints(view)
     local instance = view.journalInstance
     local kind = view.sourcePlaceKind or view.kind
+    if not instance and (kind == "Рейд" or kind == "Подземелье") then
+        local floorInstances = atlas.instanceEntranceBySourceMap or {}
+        for _, map in ipairs(sourceMaps(view)) do
+            local known = floorInstances[map]
+            if known then
+                if instance and instance ~= known then return end
+                instance = known
+            end
+        end
+    end
     local fallback
     if kind == "Вылазка" then
         fallback = atlas.delveEntranceWaypoints and atlas.delveEntranceWaypoints[view.sourceMap]
@@ -2075,7 +2509,9 @@ function atlas.instanceEntrancePoints(view)
     end
 
     local points, nativeCounts, seenPoints = {}, {}, {}
-    local title = instance and EJ_GetInstanceInfo and EJ_GetInstanceInfo(instance) or view.place
+    local english = atlas.getLocale() == "enUS"
+    local title = instance and EJ_GetInstanceInfo and EJ_GetInstanceInfo(instance)
+    if not sourceTargetKey(title) then title = english and view.englishPlace or view.place end
     local function addPoint(map, x, y)
         local point = { map = map, x = x, y = y, boss = title, place = atlas.mapName(map), entrance = true,
             condition = atlas.L("Вход") }
@@ -2210,7 +2646,19 @@ function atlas.bulkWaypointUnavailableText()
     return atlas.L(atlas.tomTomAvailable() and "Для нескольких меток выбери TomTom" or "Для нескольких меток нужен TomTom")
 end
 
-function atlas.addSourceWaypoints(points)
+local function waypointTitle(mount, point)
+    local event = atlas.eventPointSource and atlas.eventPointSource(mount, point)
+    local name = event and atlas.eventSourceBoss(event)
+    if name then return name end
+    local label = point.englishBoss and atlas.getLocale() == "enUS" and point.englishBoss or point.boss or point.name
+    local fallback = atlas.displayName(label, "target")
+    if point.questNavigation and atlas.sourceNpcLabel then
+        return atlas.sourceNpcLabel(point.npc, fallback) or fallback
+    end
+    return atlas.pointTargetLabel and atlas.pointTargetLabel(point, fallback) or fallback
+end
+
+function atlas.addSourceWaypoints(points, mount)
     if not atlas.hasTomTomWaypoints() then return 0 end
     local count, seen = 0, {}
     for _, point in ipairs(points) do
@@ -2218,7 +2666,7 @@ function atlas.addSourceWaypoints(points)
             local key = ("%d:%.17g:%.17g"):format(point.map, point.x, point.y)
             if not seen[key] then
                 seen[key] = true
-                local title = atlas.displayName(point.englishBoss and atlas.getLocale() == "enUS" and point.englishBoss or point.boss or point.name, "target")
+                local title = waypointTitle(mount, point)
                 local exists = TomTom.WaypointExists and TomTom:WaypointExists(point.map, point.x, point.y, title)
                 if not exists and TomTom:AddWaypoint(point.map, point.x, point.y,
                     { title = title, persistent = false, crazy = false, silent = true }) then
@@ -2243,7 +2691,7 @@ function atlas.openSource(mount, point)
 
     if point and point.navigation == false then return end
     if not atlas.hasSourceCoordinates(point) then return atlas.L("Точная точка неизвестна.") end
-    local boss = atlas.displayName(point.englishBoss and atlas.getLocale() == "enUS" and point.englishBoss or point.boss or point.name, "target")
+    local boss = waypointTitle(mount, point)
     local destination = ("%s · %.1f, %.1f"):format(boss, point.x * 100, point.y * 100)
     if atlas.hasTomTomWaypoints() then
         local uid = TomTom:AddWaypoint(point.map, point.x, point.y,
@@ -2260,5 +2708,10 @@ function atlas.openSource(mount, point)
         if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
         return atlas.L("Метка карты · %s", destination)
     end
-    return atlas.L("Ориентир · %s · %s", atlas.displayName(point.place), destination)
+    if mount.inlineWaypoint then atlas.openMap(point.map) end
+    local event = atlas.eventPointSource and atlas.eventPointSource(mount, point)
+    local place = event and atlas.eventSourcePlace(event)
+        or atlas.sourcePlaceLabel and atlas.sourcePlaceLabel(point.map, point.place, point.englishPlace)
+        or atlas.displayName(atlas.getLocale() == "enUS" and point.englishPlace or point.place)
+    return atlas.L("Ориентир · %s · %s", place, destination)
 end

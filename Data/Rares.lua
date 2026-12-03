@@ -6,7 +6,7 @@ atlas.rares = {
     { id = 561, name = "Грозовой ониксовый облачный змей", english = "Thundering Onyx Cloud Serpent", expansion = "MistsOfPandaria", odds = 100, npcs = { 73167 }, locations = {
         { boss = "Холон", englishBoss = "Huolon", place = "Вневременный остров", englishPlace = "Timeless Isle", map = 554, npc = 73167, x = 0.678, y = 0.59 },
     } },
-    { id = 2176, name = "Алунира", english = "Alunira", expansion = "TheWarWithin", npcs = { 219281 }, note = "Создай грозовой сосуд и сними щит Алуниры.", locations = {
+    { id = 2176, name = "Алунира", english = "Alunira", expansion = "TheWarWithin", npcs = { 219281 }, note = "Создай {item:224026:Вместилище бури} и используй его, чтобы снять щит. Цель — {npcID:219281:Алунира}.", locations = {
         { boss = "Алунира", englishBoss = "Alunira", place = "Остров Дорн", englishPlace = "Isle of Dorn", map = 2248, npc = 219281 },
     } },
     { id = 2760, name = "Аманийский острокоготь", english = "Amani Sharptalon", expansion = "Midnight", odds = 500, npcs = { 242023, 242024, 242025, 242026, 242027, 242028, 242031, 242032, 242033, 242034, 242035, 245691, 245692, 245975, 247976 }, locations = {
@@ -26,7 +26,7 @@ atlas.rares = {
         { boss = "Старейшина Дубовый Коготь", englishBoss = "Elder Oaktalon", place = "Зул'Аман", englishPlace = "Zul'Aman", map = 2437, npc = 242026 },
         { boss = "Гниющий гремучник", englishBoss = "The Decaying Diamondback", place = "Зул'Аман", englishPlace = "Zul'Aman", map = 2437, npc = 245691 },
     } },
-    { id = 1434, name = "Аурелид звездных глубин", english = "Deepstar Aurelid", expansion = "Shadowlands", odds = 100, npcs = { 180978 }, note = "Для призвавшего Хирукона игрока действуют отдельные условия добычи.", locations = {
+    { id = 1434, name = "Аурелид звездных глубин", english = "Deepstar Aurelid", expansion = "Shadowlands", odds = 100, npcs = { 180978 }, note = "Для игрока, который призвал босса, действуют отдельные условия добычи. Босс — {npcID:180978:Гирукон}.", locations = {
         { boss = "Гирукон", englishBoss = "Hirukon", place = "Зерет Мортис", englishPlace = "Zereth Mortis", map = 1970, npc = 180978, x = 0.52, y = 0.75 },
     } },
     { id = 1506, name = "Багровый кристаллошкур", english = "Crimson Shardhide", expansion = "Shadowlands", odds = 100, npcs = { 179684 }, locations = {
@@ -41,7 +41,7 @@ atlas.rares = {
     { id = 1370, name = "Бронированный костекопытный таурал", english = "Armored Bonehoof Tauralus", expansion = "Shadowlands", odds = 100, npcs = { 168147 }, locations = {
         { boss = "Сабриэль Косторуб", englishBoss = "Sabriel the Bonecleaver", place = "Малдраксус", englishPlace = "Maldraxxus", map = 1536, npc = 168147, x = 0.5067, y = 0.4737, condition = "Некролорды" },
     } },
-    { id = 622, name = "Бронированный шипастый кабан", english = "Armored Razorback", expansion = "WarlordsOfDraenor", odds = 30, npcs = { 95044, 95053, 95054, 95056 }, note = "Открой клетку, которую роняют чемпионы Танаанских джунглей.", locations = {
+    { id = 622, name = "Бронированный шипастый кабан", english = "Armored Razorback", expansion = "WarlordsOfDraenor", odds = 30, npcs = { 95044, 95053, 95054, 95056 }, note = "Чемпионы в зоне {zone:534} роняют {item:128025:Громыхающая железная клетка}. Открой клетку.", locations = {
         { boss = "Отмщение", englishBoss = "Vengeance", place = "Танаанские джунгли", englishPlace = "Tanaan Jungle", map = 534, npc = 95054, x = 0.326, y = 0.738 },
         { boss = "Пушка Смерти", englishBoss = "Doomroller", place = "Танаанские джунгли", englishPlace = "Tanaan Jungle", map = 534, npc = 95056, x = 0.47, y = 0.526 },
         { boss = "Коготь Смерти", englishBoss = "Deathtalon", place = "Танаанские джунгли", englishPlace = "Tanaan Jungle", map = 534, npc = 95053, x = 0.232, y = 0.404 },
@@ -125,7 +125,7 @@ atlas.rares = {
         { boss = "Ти'ор", englishBoss = "Ti'or", place = "Малдраксус", englishPlace = "Maldraxxus", map = 1536, npc = 162874, x = 0.5067, y = 0.4737 },
         { boss = "Ксантут Чумная", englishBoss = "Xantuth the Blighted", place = "Малдраксус", englishPlace = "Maldraxxus", map = 1536, npc = 162872, x = 0.5067, y = 0.4737 },
     } },
-    { id = 265, name = "Затерянный во времени протодракон", english = "Time-Lost Proto-Drake", expansion = "WrathOfTheLichKing", odds = 1, npcs = { 32491 }, note = "Гарантированная добыча с Затерянного во времени протодракона.", locations = {
+    { id = 265, name = "Затерянный во времени протодракон", english = "Time-Lost Proto-Drake", expansion = "WrathOfTheLichKing", odds = 1, npcs = { 32491 }, note = "Источник гарантированной добычи — {npcID:32491:Затерянный во времени протодракон}.", locations = {
         { boss = "Затерянный во времени протодракон", englishBoss = "Time-Lost Proto-Drake", place = "Грозовая гряда", englishPlace = "The Storm Peaks", map = 120, npc = 32491 },
     } },
     { id = 955, name = "Злобное отродье", english = "Vile Fiend", expansion = "Legion", odds = 30, npcs = { 127288 }, locations = {
@@ -244,7 +244,7 @@ atlas.rares = {
     { id = 1379, name = "Летун из Гиблотопи", english = "Endmire Flyer", expansion = "Shadowlands", odds = 100, npcs = { 166521 }, locations = {
         { boss = "Фаму Бесконечный", englishBoss = "Famu the Infinite", place = "Ревендрет", englishPlace = "Revendreth", map = 1525, npc = 166521, x = 0.62, y = 0.47 },
     } },
-    { id = 643, name = "Лютоклык клана Песни Войны", english = "Warsong Direfang", expansion = "WarlordsOfDraenor", odds = 30, npcs = { 95044, 95053, 95054, 95056 }, note = "Открой клетку, которую роняют чемпионы Танаанских джунглей.", locations = {
+    { id = 643, name = "Лютоклык клана Песни Войны", english = "Warsong Direfang", expansion = "WarlordsOfDraenor", odds = 30, npcs = { 95044, 95053, 95054, 95056 }, note = "Чемпионы в зоне {zone:534} роняют {item:128025:Громыхающая железная клетка}. Открой клетку.", locations = {
         { boss = "Отмщение", englishBoss = "Vengeance", place = "Танаанские джунгли", englishPlace = "Tanaan Jungle", map = 534, npc = 95054, x = 0.326, y = 0.738 },
         { boss = "Пушка Смерти", englishBoss = "Doomroller", place = "Танаанские джунгли", englishPlace = "Tanaan Jungle", map = 534, npc = 95056, x = 0.47, y = 0.526 },
         { boss = "Коготь Смерти", englishBoss = "Deathtalon", place = "Танаанские джунгли", englishPlace = "Tanaan Jungle", map = 534, npc = 95053, x = 0.232, y = 0.404 },
@@ -253,12 +253,12 @@ atlas.rares = {
     { id = 1185, name = "Лютокрыл племени Сухокожих", english = "Witherbark Direwing", expansion = "BattleForAzeroth", odds = 33, npcs = { 142692 }, locations = {
         { boss = "Нимар Душегуб", englishBoss = "Nimar the Slayer", place = "Нагорье Арати", englishPlace = "Arathi Highlands", map = 14, npc = 142692, x = 0.6748, y = 0.6058 },
     } },
-    { id = 975, name = "Манаскат сияющей Скверны", english = "Felglow Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = "Шанс из яйца", note = "С рарки падает яйцо. Шанс указан за открытие созревшего яйца.", locations = {
+    { id = 975, name = "Манаскат сияющей Скверны", english = "Felglow Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = "Шанс из яйца", note = "С рарки падает {item:153190:Отмеченное Скверной яйцо}. Шанс указан за открытие {item:153191:Треснувшее отмеченное Скверной яйцо}.", locations = {
         { boss = "Варга", englishBoss = "Varga", place = "Пустоши Анторуса", englishPlace = "Antoran Wastes", map = 885, npc = 126208, x = 0.6432, y = 0.4862 },
         { boss = "Нароу", englishBoss = "Naroua", place = "Крокуун", englishPlace = "Krokuun", map = 830, npc = 126419, x = 0.705, y = 0.337 },
         { boss = "Сабуул", englishBoss = "Sabuul", place = "Эредат", englishPlace = "Eredath", map = 882, npc = 126898, x = 0.4355, y = 0.4919 },
     } },
-    { id = 976, name = "Мерцающий манаскат", english = "Scintillating Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = "Шанс из яйца", note = "С рарки падает яйцо. Шанс указан за открытие созревшего яйца.", locations = {
+    { id = 976, name = "Мерцающий манаскат", english = "Scintillating Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = "Шанс из яйца", note = "С рарки падает {item:153190:Отмеченное Скверной яйцо}. Шанс указан за открытие {item:153191:Треснувшее отмеченное Скверной яйцо}.", locations = {
         { boss = "Варга", englishBoss = "Varga", place = "Пустоши Анторуса", englishPlace = "Antoran Wastes", map = 885, npc = 126208, x = 0.6432, y = 0.4862 },
         { boss = "Нароу", englishBoss = "Naroua", place = "Крокуун", englishPlace = "Krokuun", map = 830, npc = 126419, x = 0.705, y = 0.337 },
         { boss = "Сабуул", englishBoss = "Sabuul", place = "Эредат", englishPlace = "Eredath", map = 882, npc = 126898, x = 0.4355, y = 0.4919 },
@@ -326,7 +326,7 @@ atlas.rares = {
     { id = 2603, name = "Последний обед Стаарбса", english = "Sthaarbs's Last Lunch", expansion = "TheWarWithin", odds = 10, npcs = { 234845 }, locations = {
         { boss = "Стаарбс", englishBoss = "Sthaarbs", place = "К'ареш", englishPlace = "K'aresh", map = 2371, npc = 234845 },
     } },
-    { id = 974, name = "Пурпурный манаскат", english = "Vibrant Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = "Шанс из яйца", note = "С рарки падает яйцо. Шанс указан за открытие созревшего яйца.", locations = {
+    { id = 974, name = "Пурпурный манаскат", english = "Vibrant Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = "Шанс из яйца", note = "С рарки падает {item:153190:Отмеченное Скверной яйцо}. Шанс указан за открытие {item:153191:Треснувшее отмеченное Скверной яйцо}.", locations = {
         { boss = "Варга", englishBoss = "Varga", place = "Пустоши Анторуса", englishPlace = "Antoran Wastes", map = 885, npc = 126208, x = 0.6432, y = 0.4862 },
         { boss = "Нароу", englishBoss = "Naroua", place = "Крокуун", englishPlace = "Krokuun", map = 830, npc = 126419, x = 0.705, y = 0.337 },
         { boss = "Сабуул", englishBoss = "Sabuul", place = "Эредат", englishPlace = "Eredath", map = 882, npc = 126898, x = 0.4355, y = 0.4919 },
@@ -363,7 +363,7 @@ atlas.rares = {
     { id = 1248, name = "Свалочный скиталец", english = "Junkheap Drifter", expansion = "BattleForAzeroth", odds = 200, npcs = { 152182 }, locations = {
         { boss = "Ржавое Перо", englishBoss = "Rustfeather", place = "Остров Мехагон", englishPlace = "Mechagon Island", map = 1462, npc = 152182, x = 0.658, y = 0.796 },
     } },
-    { id = 400, name = "Серый ездовой верблюд", english = "Grey Riding Camel", expansion = "Cataclysm", odds = 1, npcs = { 50245 }, note = "Гарантированная добыча с Дормуса. Для доступа нужна фигурка верблюда.", locations = {
+    { id = 400, name = "Серый ездовой верблюд", english = "Grey Riding Camel", expansion = "Cataclysm", odds = 1, npcs = { 50245 }, note = "Источник гарантированной добычи — {npcID:50245:Дормус Погонщик Верблюдов}. Путь к нему открывает настоящая {npcID:50409:Странная фигурка верблюда}.", locations = {
         { boss = "Дормус Погонщик Верблюдов", englishBoss = "Dormus the Camel-Hoarder", place = "Фералас", englishPlace = "Feralas", map = 69, npc = 50245, navigation = false },
     } },
     { id = 1328, name = "Синьлао", english = "Xinlao", expansion = "BattleForAzeroth", odds = 33, npcs = { 157466 }, locations = {
@@ -372,7 +372,7 @@ atlas.rares = {
     { id = 973, name = "Сияющий манаскат", english = "Lambent Mana Ray", expansion = "Legion", odds = 30, npcs = { 126867 }, locations = {
         { boss = "Ядовитый небесный скат", englishBoss = "Venomtail Skyfin", place = "Эредат", englishPlace = "Eredath", map = 882, npc = 126867, x = 0.3401, y = 0.4783 },
     } },
-    { id = 2605, name = "Скакун Инария", english = "Inarius' Charger", expansion = "TheWarWithin", odds = 50, npcs = { 205490 }, note = "Источник доступен во время события «Алчный посланник».", locations = {
+    { id = 2605, name = "Скакун Инария", english = "Inarius' Charger", expansion = "TheWarWithin", odds = 50, npcs = { 205490 }, note = "Источник доступен во время события «Алчный посланец».", locations = {
         { boss = "Алчный гоблин", englishBoss = "Treasure Goblin", place = "Штормград", englishPlace = "Stormwind City", map = 84, npc = 205490 },
         { boss = "Алчный гоблин", englishBoss = "Treasure Goblin", place = "Оргриммар", englishPlace = "Orgrimmar", map = 85, npc = 205490 },
         { boss = "Алчный гоблин", englishBoss = "Treasure Goblin", place = "Тальдразус", englishPlace = "Thaldraszus", map = 2025, npc = 205490 },
@@ -382,7 +382,7 @@ atlas.rares = {
         { boss = "Алчный гоблин", englishBoss = "Treasure Goblin", place = "Берега Пробуждения", englishPlace = "The Waking Shores", map = 2022, npc = 205490 },
         { boss = "Алчный гоблин", englishBoss = "Treasure Goblin", place = "Нижняя Шахта", englishPlace = "Undermine", map = 2407, npc = 205490 },
     } },
-    { id = 439, name = "Скакун Тираэля", english = "Tyrael's Charger", expansion = "Cataclysm", odds = 100, npcs = { 205490 }, note = "Источник доступен во время события «Алчный посланник».", locations = {
+    { id = 439, name = "Скакун Тираэля", english = "Tyrael's Charger", expansion = "Cataclysm", odds = 100, npcs = { 205490 }, note = "Источник доступен во время события «Алчный посланец».", locations = {
         { boss = "Алчный гоблин", englishBoss = "Treasure Goblin", place = "Штормград", englishPlace = "Stormwind City", map = 84, npc = 205490 },
         { boss = "Алчный гоблин", englishBoss = "Treasure Goblin", place = "Оргриммар", englishPlace = "Orgrimmar", map = 85, npc = 205490 },
         { boss = "Алчный гоблин", englishBoss = "Treasure Goblin", place = "Тальдразус", englishPlace = "Thaldraszus", map = 2025, npc = 205490 },
@@ -408,7 +408,7 @@ atlas.rares = {
     { id = 1180, name = "Стремительный ящер-альбинос", english = "Swift Albino Raptor", expansion = "BattleForAzeroth", odds = 33, npcs = { 142709 }, locations = {
         { boss = "Укротитель Кама", englishBoss = "Beastrider Kama", place = "Нагорье Арати", englishPlace = "Arathi Highlands", map = 14, npc = 142709, x = 0.6706, y = 0.6589 },
     } },
-    { id = 906, name = "Темный манаскат", english = "Darkspore Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = "Шанс из яйца", note = "С рарки падает яйцо. Шанс указан за открытие созревшего яйца.", locations = {
+    { id = 906, name = "Темный манаскат", english = "Darkspore Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = "Шанс из яйца", note = "С рарки падает {item:153190:Отмеченное Скверной яйцо}. Шанс указан за открытие {item:153191:Треснувшее отмеченное Скверной яйцо}.", locations = {
         { boss = "Варга", englishBoss = "Varga", place = "Пустоши Анторуса", englishPlace = "Antoran Wastes", map = 885, npc = 126208, x = 0.6432, y = 0.4862 },
         { boss = "Нароу", englishBoss = "Naroua", place = "Крокуун", englishPlace = "Krokuun", map = 830, npc = 126419, x = 0.705, y = 0.337 },
         { boss = "Сабуул", englishBoss = "Sabuul", place = "Эредат", englishPlace = "Eredath", map = 882, npc = 126898, x = 0.4355, y = 0.4919 },
@@ -436,7 +436,7 @@ atlas.rares = {
         { boss = "Вассти, Вознесенная Праматерь", englishBoss = "Vassti, the Exalted Broodmother", place = "Спиральный остров", englishPlace = "The Coiled Isle", map = 2512, npc = 257863 },
         { boss = "Ядовитый копейщик Ори'касси", englishBoss = "Venom Lancer Ori'kassi", place = "Спиральный остров", englishPlace = "The Coiled Isle", map = 2512, npc = 255927 },
     } },
-    { id = 611, name = "Тундровый ледяной копытень", english = "Tundra Icehoof", expansion = "WarlordsOfDraenor", odds = 30, npcs = { 95044, 95053, 95054, 95056 }, note = "Открой клетку, которую роняют чемпионы Танаанских джунглей.", locations = {
+    { id = 611, name = "Тундровый ледяной копытень", english = "Tundra Icehoof", expansion = "WarlordsOfDraenor", odds = 30, npcs = { 95044, 95053, 95054, 95056 }, note = "Чемпионы в зоне {zone:534} роняют {item:128025:Громыхающая железная клетка}. Открой клетку.", locations = {
         { boss = "Отмщение", englishBoss = "Vengeance", place = "Танаанские джунгли", englishPlace = "Tanaan Jungle", map = 534, npc = 95054, x = 0.326, y = 0.738 },
         { boss = "Пушка Смерти", englishBoss = "Doomroller", place = "Танаанские джунгли", englishPlace = "Tanaan Jungle", map = 534, npc = 95056, x = 0.47, y = 0.526 },
         { boss = "Коготь Смерти", englishBoss = "Deathtalon", place = "Танаанские джунгли", englishPlace = "Tanaan Jungle", map = 534, npc = 95053, x = 0.232, y = 0.404 },

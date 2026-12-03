@@ -1,0 +1,433 @@
+local _, atlas = ...
+
+local function point(map, x, y, boss, englishBoss, place, englishPlace, npc, displayID, approximate, names)
+    return { map = map, x = x, y = y, boss = boss, englishBoss = englishBoss,
+        place = place, englishPlace = englishPlace, npc = npc, displayID = displayID, approximate = approximate,
+        npcName = npc and (names and names[1] or boss), englishNpcName = npc and (names and names[2] or englishBoss) }
+end
+
+local function portal(map, x, y, place, englishPlace)
+    return point(map, x, y, "Грань реальности", "Edge of Reality", place, englishPlace)
+end
+
+-- https://www.wowhead.com/quest=29032/get-them-while-theyre-young
+-- https://www.wowhead.com/quest=29034/they-grow-up-so-fast
+atlas.mountGuides[55] = { spell = 17229,
+    points = {
+        point(83, .466, .176, "Риверн Холодный Ветер", "Rivern Frostwind", "Зимние Ключи", "Winterspring", 10618, 10190),
+    },
+    sections = {
+        { title = "С чего начать", englishTitle = "Getting started",
+            progressQuest = { id = 29032, name = "Начни тренировки, пока они еще маленькие", englishName = "Get Them While They're Young", point = 1 },
+            text = "{side:Alliance} Отправляйся на Скалу Ледопардов в {zone:83:Зимних Ключах}. Задание выдаёт {npc:1}. Возьми {quest:29032:Начни тренировки, пока они еще маленькие}. Собери восемь детенышей у ближайших логовищ и отнеси их Риверну.",
+            englishText = "{side:Alliance} Go to Frostsaber Rock in {zone:83:Winterspring}. Accept {quest:29032:Get Them While They're Young} from {npc:1:Rivern Frostwind}. Gather eight cubs from the nearby dens and return them to Rivern." },
+        { title = "Ежедневный уход", englishTitle = "Daily care",
+            text = "Возьми финальное задание {quest:29034:Они так быстро растут} и используй {item:68646:Детеныш ледопарда Зимних Ключей} в {zone:83:Зимних Ключах}. Призывай детеныша после ежедневного сброса. Он предложит одно из заданий для этой зоны: {quest:29035:Аппетит детеныша ледопарда}, {quest:29037:\"Взять взаймы\" у фурболгов Зимней Спячки}, {quest:29038:Практика охоты} или {quest:29040:Первая игрушка детеныша ледопарда}. Сдавай его детенышу, чтобы получить 1 × {item:68644:Ус детеныша ледопарда Зимних Ключей}.",
+            englishText = "Accept the final quest {quest:29034:They Grow Up So Fast} and use the {item:68646:Winterspring Cub} in {zone:83:Winterspring}. Summon the cub after each daily reset. It offers one of four quests in the zone: {quest:29035:A Cub's Cravings}, {quest:29037:'Borrowing' From the Winterfall}, {quest:29038:Hunting Practice}, or {quest:29040:Cub's First Toy}. Turn it in to the cub for 1 × {item:68644:Winterspring Cub Whisker}." },
+        { title = "Сдать задание и забрать поводья", englishTitle = "Turn in the quest and claim the reins",
+            completionFlag = { id = 29034, point = 1 },
+            text = "{npc:1} ждёт последние припасы. Принеси ему 20 × {item:68644:Ус детеныша ледопарда Зимних Ключей}, 20 × {item:14047:Руническая ткань}, 20 × {item:8170:Грубая кожа} и {gold:80}. Сдай {quest:29034:Они так быстро растут} и используй {item:13086:Поводья ледопарда Зимних Ключей}.",
+            englishText = "Bring {npc:1:Rivern Frostwind} 20 × {item:68644:Winterspring Cub Whisker}, 20 × {item:14047:Runecloth}, 20 × {item:8170:Rugged Leather}, and {gold:80}. Turn in {quest:29034:They Grow Up So Fast} and use the {item:13086:Reins of the Winterspring Frostsaber}." },
+    },
+}
+
+-- https://www.wowhead.com/quest=13850/toxic-tolerance
+-- https://www.wowhead.com/quest=13887/venomhide-eggs
+-- https://www.wowhead.com/quest=13906/they-grow-up-so-fast
+atlas.mountGuides[311] = { spell = 64659,
+    points = {
+        point(78, .714, .738, "Мор'век", "Mor'vek", "Кратер Ун'Горо", "Un'Goro Crater", 11701, 11667),
+    },
+    sections = {
+        { title = "С чего начать", englishTitle = "Getting started",
+            progressQuest = { id = 13850, name = "Иммунитет к яду", englishName = "Toxic Tolerance", point = 1 },
+            text = "{side:Horde} Отправляйся на юго-восток {zone:78:Кратера Ун'Горо}. Там {npc:1} выдаёт задание {quest:13850:Иммунитет к яду}. Атакуй ближайших ядошкурых равазавров, пока их яд не подействует на тебя 20 раз. Если они гибнут от одного удара, сними оружие и бей без способностей.",
+            englishText = "{side:Horde} Find {npc:1:Mor'vek} in southeastern {zone:78:Un'Goro Crater} and accept {quest:13850:Toxic Tolerance}. Attack nearby venomhide ravasaurs until their poison affects you 20 times. If they die in one hit, unequip your weapon and use basic attacks." },
+        { title = "Яйца равазавра", englishTitle = "Venomhide eggs",
+            progressQuest = { id = 13887, name = "Яйца ядошкурого равазавра", englishName = "Venomhide Eggs", point = 1 },
+            text = "{npc:1} предлагает {quest:13887:Яйца ядошкурого равазавра}. Собери 4 × {item:46364:Яйцо ядошкурого равазавра} в Заболоченных землях рядом с ним. Ищи светлые яйца в гнездах и возвращайся к наставнику.",
+            englishText = "Accept {quest:13887:Venomhide Eggs} from {npc:1:Mor'vek}. Pick up 4 × {item:46364:Venomhide Ravasaur Egg} in the nearby Marshlands. Look for pale eggs in the nests, then return to your trainer." },
+        { title = "Ежедневный уход", englishTitle = "Daily care",
+            text = "Возьми {quest:13906:Они так быстро растут} и призови {item:46362:Равазаврик}. Предмет работает в {zone:78:Кратере Ун'Горо}, {zone:71:Танарисе} и {zone:81:Силитусе}. После ежедневного сброса равазаврик предложит одно задание: {quest:13889:Бедный, голодный равазаврик}, {quest:13903:Обед из улья Гориши}, {quest:13904:Всмятку, в мешочек или сырые?} или {quest:13905:Перья опаляющего руха}. Сдавай задание равазаврику, чтобы получить 1 × {item:47196:Молочный зуб равазавра}.",
+            englishText = "Accept {quest:13906:They Grow Up So Fast} and summon the {item:46362:Venomhide Hatchling}. The item works in {zone:78:Un'Goro Crater}, {zone:71:Tanaris}, and {zone:81:Silithus}. After each daily reset, the hatchling offers one quest: {quest:13889:Hungry, Hungry Hatchling}, {quest:13903:Gorishi Grub}, {quest:13904:Poached, Scrambled, Or Raw?}, or {quest:13905:Searing Roc Feathers}. Turn the quest in to the hatchling for 1 × {item:47196:Venomhide Baby Tooth}." },
+        { title = "Сдать задание и забрать свисток", englishTitle = "Turn in the quest and claim the whistle",
+            completionFlag = { id = 13906, point = 1 },
+            text = "{npc:1} ждёт последние припасы. Принеси ему 20 × {item:47196:Молочный зуб равазавра}, 20 × {item:14047:Руническая ткань}, 20 × {item:8170:Грубая кожа} и {gold:80}. Сдай {quest:13906:Они так быстро растут} и используй {item:46102:Свисток ядошкурого равазавра}.",
+            englishText = "Bring {npc:1:Mor'vek} 20 × {item:47196:Venomhide Baby Tooth}, 20 × {item:14047:Runecloth}, 20 × {item:8170:Rugged Leather}, and {gold:80}. Turn in {quest:13906:They Grow Up So Fast} and use the {item:46102:Whistle of the Venomhide Ravasaur}." },
+    },
+}
+
+-- https://news.blizzard.com/en-us/article/23405210/visions-of-nzoth-mounts-pets-and-more
+-- https://www.wowhead.com/npc=162765/friendly-alpaca
+-- https://www.wowhead.com/item=174858/gersahl-greens
+-- https://www.wowhead.com/npc=162419/zidormi
+do
+    local function alpaca(x, y)
+        return point(1527, x, y, "Дружелюбная альпака", "Friendly Alpaca", "Ульдум", "Uldum", 162765, 87967)
+    end
+    atlas.mountGuides[1329] = { spell = 316802,
+        points = {
+            point(1527, .590, .630, "Побеги герсали", "Gersahl Greens", "Ульдум", "Uldum"),
+            point(1527, .596, .7993, "Побеги герсали", "Gersahl Greens", "Ульдум", "Uldum"),
+            alpaca(.152, .620), alpaca(.248, .094), alpaca(.282, .496), alpaca(.308, .290),
+            alpaca(.388, .096), alpaca(.426, .700), alpaca(.464, .486), alpaca(.536, .184),
+            alpaca(.556, .706), alpaca(.636, .150), alpaca(.636, .526), alpaca(.706, .390), alpaca(.766, .682),
+            point(249, .560, .352, "Зидорми", "Zidormi", "Рамкахен", "Ramkahen", 162419, 27756),
+        },
+        sections = {
+            { title = "С чего начать", englishTitle = "Getting started",
+                text = "Отправляйся в {zone:1527:Ульдум} в фазе «Видения Н'Зота». Если Ульдум в старой фазе, поговори с {npc:16} у Рамкахена. Если фаза недоступна, начни кампанию «Видения Н'Зота» и открой нападения в Ульдуме. Собери вдоль реки Вир'наал 7 × {item:174858:Побеги герсали}. Примеры мест сбора {point:1} {point:2}. Профессия не нужна.",
+                englishText = "Go to {zone:1527:Uldum} in the Visions of N'Zoth phase. If you are in the older phase, speak to {npc:16:Zidormi} near Ramkahen. If the phase is unavailable, start the Visions of N'Zoth campaign and unlock Uldum assaults. Gather 7 × {item:174858:Gersahl Greens} along the Vir'naal River. Example gathering spots {point:1} {point:2}. No profession is required." },
+            { title = "Найти и покормить альпаку", englishTitle = "Find and feed the alpaca",
+                text = "{npc:3} появляется в одной из отмеченных точек. Облети их {point:4} {point:5} {point:6} {point:7} {point:8} {point:9} {point:10} {point:11} {point:12} {point:13} {point:14} {point:15}. Она задерживается ненадолго. Сдай ей {quest:58879:Добряк среди альпак} за 1 × {item:174858:Побеги герсали}. Повтори одним персонажем семь раз в разные дни.",
+                englishText = "Fly around the spawn points for the {npc:3:Friendly Alpaca} {point:4} {point:5} {point:6} {point:7} {point:8} {point:9} {point:10} {point:11} {point:12} {point:13} {point:14} {point:15}. The alpaca appears briefly at one of these spots anywhere in the zone. Turn in {quest:58879:Alpaca It Up} for 1 × {item:174858:Gersahl Greens}. Do this seven times on different days with the same character." },
+            { title = "Забрать поводья", englishTitle = "Claim the reins", completionFlag = { id = 58887 },
+                text = "После седьмого кормления снова поговори с альпакой. Возьми и сразу сдай {quest:58887:Альпачиный взгляд}, затем используй {item:174859:Поводья курчавой альпаки}.",
+                englishText = "After the seventh feeding, speak to the alpaca again. Accept and turn in {quest:58887:Alpaca It In}, then use the {item:174859:Reins of the Springfur Alpaca}." },
+        },
+    }
+end
+
+-- https://www.wowhead.com/npc=173468/dead-blanchy
+-- https://www.wowhead.com/item=182614/blanchys-reins
+-- https://github.com/kemayo/wow-handynotes-shadowlandstreasures/blob/d2eae12836b230bc60d5881ea3ad0c64bfeadf94/zones/Revendreth.lua#L228-L246
+atlas.mountGuides[1414] = { spell = 339588,
+    points = {
+        point(1525, .6313, .4311, "Мертвая Савраска", "Dead Blanchy", "Ревендрет", "Revendreth", 173468, 98448),
+        point(52, .5514, .2742, "Мешок с овсом", "Sack of Oats", "Западный Край", "Westfall"),
+        point(52, .5626, .3017, "Мешок с овсом", "Sack of Oats", "Западный Край", "Westfall"),
+        point(52, .5216, .3356, "Мешок с овсом", "Sack of Oats", "Западный Край", "Westfall"),
+        point(52, .5102, .3908, "Мешок с овсом", "Sack of Oats", "Западный Край", "Westfall"),
+        point(52, .4657, .3779, "Мешок с овсом", "Sack of Oats", "Западный Край", "Westfall"),
+        point(1525, .6339, .6175, "Смехорез", "Snickersnee", "Темный Приют", "Darkhaven", 173570, 92384),
+        point(1525, .7033, .5905, "Подкова", "Horseshoe", "Ревендрет", "Revendreth"),
+        point(1525, .7452, .5784, "Подкова", "Horseshoe", "Ревендрет", "Revendreth"),
+        point(1525, .6422, .5842, "Подкова", "Horseshoe", "Ревендрет", "Revendreth"),
+        point(1525, .6518, .7411, "Подкова", "Horseshoe", "Ревендрет", "Revendreth"),
+        point(1525, .6814, .6886, "Подкова", "Horseshoe", "Ревендрет", "Revendreth"),
+        point(1525, .6128, .6941, "Подкова", "Horseshoe", "Ревендрет", "Revendreth"),
+        point(1525, .6320, .6572, "Подкова", "Horseshoe", "Ревендрет", "Revendreth"),
+        point(1525, .6332, .6159, "Пустое ведро для воды", "Empty Water Bucket", "Темный Приют", "Darkhaven"),
+        point(1565, .5317, .3511, "Набрать воду", "Fill the bucket", "Арденвельд", "Ardenweald"),
+        point(1525, .5113, .788, "Та'тру", "Ta'tru", "Ночной рынок", "Night Market", 171808, 93583),
+        point(1525, .4085, .4667, "Мимс", "Mims", "Лазейка", "Hole in the Wall", 167815, 98050),
+    },
+    sections = {
+        { title = "С чего начать", englishTitle = "Getting started",
+            text = "Собери припасы заранее. {npc:1} появляется в {zone:1525:Ревендрете} к северу от Темного Приюта. Когда она побежит вдоль реки, встань у нее на пути. Она остановится при столкновении с игроком, и с ней можно будет поговорить. Принеси подношения по порядку одним персонажем, по одному после каждого ежедневного сброса. Дни можно пропускать.",
+            englishText = "Gather the supplies ahead of time. Wait for {npc:1:Dead Blanchy} in {zone:1525:Revendreth} north of Darkhaven. When she runs along the river, get in her path. She stops when she runs into a player, and you can speak to her. Bring the offerings in order on one character, one per daily reset. You can skip days." },
+        { title = "1. Овес", englishTitle = "1. Oats", completionFlag = { id = 62038 },
+            text = "Собери 8 × {item:182581:Горсть овса} из мешков у полей в {zone:52:Западном Крае} {point:2} {point:3} {point:4} {point:5} {point:6}. Овёс ждёт {npc:1}. Отдай ей собранное.",
+            englishText = "Collect 8 × {item:182581:Handful of Oats} from sacks in the fields of {zone:52:Westfall} {point:2} {point:3} {point:4} {point:5} {point:6}. Give the oats to {npc:1:Dead Blanchy}." },
+        { title = "2. Щетка", englishTitle = "2. Brush", completionFlag = { id = 62042 },
+            text = "{npc:7} в Темном Приюте даст {item:182585:Щетка для груминга}. Её ждёт {npc:1}.",
+            englishText = "Ask {npc:7:Snickersnee} in Darkhaven for a {item:182585:Grooming Brush} and take it to {npc:1:Dead Blanchy}." },
+        { title = "3. Подковы", englishTitle = "3. Horseshoes", completionFlag = { id = 62047 },
+            text = "Подбери 4 × {item:182595:Прочная подкова} у дорог к югу и востоку от Темного Приюта {point:8} {point:9} {point:10} {point:11} {point:12} {point:13} {point:14}. Подковы ждёт {npc:1}. Отнеси их ей.",
+            englishText = "Pick up 4 × {item:182595:Sturdy Horseshoe} along the roads south and east of Darkhaven {point:8} {point:9} {point:10} {point:11} {point:12} {point:13} {point:14}. Take them to {npc:1:Dead Blanchy}." },
+        { title = "4. Вода", englishTitle = "4. Water", completionFlag = { id = 62049 },
+            text = "Подбери {item:182620:Пустое ведро для воды} рядом с повозкой в Темном Приюте {point:15}. Используй его у воды в {zone:1533:Бастионе} или {zone:1565:Арденвельде} {point:16}, чтобы получить {item:182599:Ведро с чистой водой}. Воду ждёт {npc:1}. Отнеси ведро ей.",
+            englishText = "Pick up the {item:182620:Empty Water Bucket} by the carriage in Darkhaven {point:15}. Use it at water in {zone:1533:Bastion} or {zone:1565:Ardenweald} {point:16} to get a {item:182599:Bucket of Clean Water}. Take it to {npc:1:Dead Blanchy}." },
+        { title = "5. Чепрак", englishTitle = "5. Saddle blanket", completionFlag = { id = 62048 },
+            text = "Купи {item:182597:Удобный чепрак} у {npc:17} на Ночном рынке. Проверь в его торговом окне, какие материалы или валюту он принимает. Чепрак ждёт {npc:1}. Отнеси его ей.",
+            englishText = "Buy a {item:182597:Comfortable Saddle Blanket} from {npc:17:Ta'tru} in the Night Market. Check the merchant window for the materials or currency he accepts. Take the blanket to {npc:1:Dead Blanchy}." },
+        { title = "6. Яблоки и поводья", englishTitle = "6. Apples and reins", completionFlag = { id = 62050 },
+            text = "{npc:18} продаёт яблоки. Купи 3 × {item:179271:Яблоко Жуткой Лощины}. Вход к торговцу проходит между ног великана над точкой полета «Обугленные бастионы». Яблоки ждёт {npc:1}. Отдай их ей и используй полученные {item:182614:Поводья Савраски}.",
+            englishText = "Buy 3 × {item:179271:Dredhollow Apple} from {npc:18:Mims}. To reach him, go uphill from the Charred Ramparts flight point and pass between the giant's legs. Give the apples to {npc:1:Dead Blanchy} and use the {item:182614:Blanchy's Reins} you receive." },
+    },
+}
+
+-- https://www.wowhead.com/guide/voidtalon-of-the-dark-star-mount
+-- https://warcraft-secrets.com/guides/voidtalon-of-the-dark-star
+-- https://www.noob-club.ru/index.php?topic=35395.0
+atlas.mountGuides[682] = { spell = 179478,
+    points = {
+        portal(539, .517, .748, "Долина Призрачной Луны", "Shadowmoon Valley"),
+        portal(539, .503, .715, "Долина Призрачной Луны", "Shadowmoon Valley"),
+        portal(539, .488, .702, "Долина Призрачной Луны", "Shadowmoon Valley"),
+        portal(539, .466, .702, "Долина Призрачной Луны", "Shadowmoon Valley"),
+        portal(539, .436, .713, "Долина Призрачной Луны", "Shadowmoon Valley"),
+        portal(539, .419, .756, "Долина Призрачной Луны", "Shadowmoon Valley"),
+        portal(525, .480, .274, "Хребет Ледяного Огня", "Frostfire Ridge"),
+        portal(525, .511, .199, "Хребет Ледяного Огня", "Frostfire Ridge"),
+        portal(525, .524, .182, "Хребет Ледяного Огня", "Frostfire Ridge"),
+        portal(525, .538, .173, "Хребет Ледяного Огня", "Frostfire Ridge"),
+        portal(543, .432, .342, "Горгронд", "Gorgrond"),
+        portal(543, .516, .386, "Горгронд", "Gorgrond"),
+        portal(543, .540, .458, "Горгронд", "Gorgrond"),
+        portal(543, .560, .406, "Горгронд", "Gorgrond"),
+        portal(535, .399, .556, "Таладор", "Talador"),
+        portal(535, .462, .525, "Таладор", "Talador"),
+        portal(535, .471, .488, "Таладор", "Talador"),
+        portal(535, .521, .411, "Таладор", "Talador"),
+        portal(535, .527, .344, "Таладор", "Talador"),
+        portal(535, .509, .324, "Таладор", "Talador"),
+        portal(535, .522, .259, "Таладор", "Talador"),
+        portal(550, .572, .265, "Награнд", "Nagrand"),
+        portal(550, .440, .308, "Награнд", "Nagrand"),
+        portal(550, .405, .476, "Награнд", "Nagrand"),
+        portal(542, .609, .112, "Пики Арака", "Spires of Arak"),
+        portal(542, .468, .202, "Пики Арака", "Spires of Arak"),
+        portal(542, .364, .183, "Пики Арака", "Spires of Arak"),
+        portal(542, .504, .063, "Пики Арака", "Spires of Arak"),
+    },
+    sections = {
+        { title = "Поиск портала", englishTitle = "Finding the portal",
+            text = "В Дреноре времён Warlords of Draenor ищи небольшой фиолетовый портал «Грань реальности». Он ненадолго появляется в одной из отмеченных точек. Если хочешь караулить небольшой участок, начни с тесной группы точек на {zone:525:Хребте Ледяного Огня} или в {zone:539:Долине Призрачной Луны}. Режим войны и время Хроми влияют на фазу. После сброса зоны жди хотя бы 48 часов. После исчезновения портала следующее появление возможно не раньше чем через 2 часа, если его не использовали, и через 8 часов, если использовали.",
+            englishText = "Look for a small purple Edge of Reality portal in Warlords of Draenor zones. It appears briefly at one of the marked spots. To camp a compact area, start with the close clusters in {zone:525:Frostfire Ridge} or {zone:539:Shadowmoon Valley}. War Mode and Chromie Time affect your phase. Allow at least 48 hours after a zone reset. Once a portal disappears, the earliest possible respawn is two hours if nobody used it or eight hours if someone claimed it." },
+        { title = "Долина Призрачной Луны и Хребет Ледяного Огня", englishTitle = "Shadowmoon Valley and Frostfire Ridge",
+            text = "{zone:539:Долина Призрачной Луны} {point:1} {point:2} {point:3} {point:4} {point:5} {point:6}\n{zone:525:Хребет Ледяного Огня} {point:7} {point:8} {point:9} {point:10}",
+            englishText = "{zone:539:Shadowmoon Valley} {point:1} {point:2} {point:3} {point:4} {point:5} {point:6}\n{zone:525:Frostfire Ridge} {point:7} {point:8} {point:9} {point:10}" },
+        { title = "Горгронд и Таладор", englishTitle = "Gorgrond and Talador",
+            text = "{zone:543:Горгронд} {point:11} {point:12} {point:13} {point:14}\n{zone:535:Таладор} {point:15} {point:16} {point:17} {point:18} {point:19} {point:20} {point:21}",
+            englishText = "{zone:543:Gorgrond} {point:11} {point:12} {point:13} {point:14}\n{zone:535:Talador} {point:15} {point:16} {point:17} {point:18} {point:19} {point:20} {point:21}" },
+        { title = "Награнд и Пики Арака", englishTitle = "Nagrand and Spires of Arak",
+            text = "{zone:550:Награнд} {point:22} {point:23} {point:24}\n{zone:542:Пики Арака} {point:25} {point:26} {point:27} {point:28}",
+            englishText = "{zone:550:Nagrand} {point:22} {point:23} {point:24}\n{zone:542:Spires of Arak} {point:25} {point:26} {point:27} {point:28}" },
+        { title = "Вход и яйцо", englishTitle = "Entering and looting the egg",
+            text = "Нажми на портал сразу, как увидишь. Им может воспользоваться один игрок. Внутри подойди к телу птицы и забери из яйца {item:121815:Коготь Бездны Темной Звезды} до выхода из сценария. Если портал закрылся при попытке входа из группы, проверь внутриигровую почту.",
+            englishText = "Click the portal as soon as you see it. One player can claim it. Inside, approach the fallen bird and loot {item:121815:Voidtalon of the Dark Star} from the egg before leaving the scenario. If the portal closes as you try to enter while grouped, check your in-game mailbox." },
+    },
+}
+
+-- https://www.wowhead.com/guide/kosumoth-the-hungering-secret-mount-pet
+-- https://warcraft-secrets.com/guides/kosumoth-the-hungering
+-- https://www.noob-club.ru/index.php?topic=42565.0
+atlas.mountGuides[838] = { spell = 223018,
+    points = {
+        point(646, .3745, .7164, "Драк'тул", "Drak'thul", "Расколотый берег", "Broken Shore", 102695, 71795),
+        point(646, .585, .541, "Вход в пещеру", "Cave entrance", "Расколотый берег", "Broken Shore"),
+        point(630, .380, .374, "Вход к сфере 1", "Orb 1 entrance", "Азсуна", "Azsuna"),
+        point(634, .339, .759, "Вход к сфере 2", "Orb 2 entrance", "Штормхейм", "Stormheim"),
+        point(641, .415, .813, "Вход к сфере 3", "Orb 3 entrance", "Валь'шара", "Val'sharah"),
+        point(646, .292, .784, "Вход к сфере 4", "Orb 4 entrance", "Расколотый берег", "Broken Shore"),
+        point(630, .593, .131, "Вход к сфере 5", "Orb 5 entrance", "Азсуна", "Azsuna"),
+        point(619, .673, .148, "Вход к сфере 6", "Orb 6 entrance", "Расколотые острова", "Broken Isles"),
+        point(650, .558, .385, "Вход к сфере 7", "Orb 7 entrance", "Крутогорье", "Highmountain"),
+        point(630, .540, .261, "Вход к сфере 8", "Orb 8 entrance", "Азсуна", "Azsuna"),
+        point(790, .792, .891, "Затонувший корабль", "Shipwreck", "Око Азшары", "Eye of Azshara"),
+        point(790, .4696, .5009, "Косумот Алчущий", "Kosumoth the Hungering", "Око Азшары", "Eye of Azshara", 111573, 71850),
+        point(641, .416, .818, "Чародейский прислужник", "Arcane Servitor", "Валь'шара", "Val'sharah", 111509, 61125),
+    },
+    sections = {
+        { title = "Расколотый берег · Драк'тул", englishTitle = "Broken Shore · Drak'thul",
+            text = "Открой локальные задания Legion и проходи загадку одним персонажем. {npc:1} ждёт на берегу. Поговори с ним. Войди в пещеру {point:2}, дойди до конца и нажми на кучку земли, чтобы подобрать {item:139783:Видавшая виды реликвия}. Вернись к нему и перебери все варианты разговора. После этого нажимай на сферы строго по порядку.",
+            englishText = "Unlock Legion world quests and complete the puzzle on a single character. Speak with {npc:1:Drak'thul}. Enter the cave {point:2} and click the mound of dirt at the back to get the {item:139783:Weathered Relic}. Return to him and exhaust his dialogue. Then click the orbs in order." },
+        { title = "Сферы 1–3", englishTitle = "Orbs 1–3",
+            text = "1. {zone:630:Азсуна} {point:3}. У деревьев пролезь сквозь кусты в скрытую пещеру.\n2. {zone:634:Штормхейм} {point:4}. Вход скрыт за деревом. Сфера лежит за призраком.\n3. {zone:641:Валь'шара} {point:5}. Вход закрыт кустами. У круглого столика перепрыгни камни слева и проверь пол за тем местом, где стоит {npc:13}.",
+            englishText = "1. {zone:630:Azsuna} {point:3}. Push past the brush near the trees to enter the hidden cave.\n2. {zone:634:Stormheim} {point:4}. The entrance is behind a tree, and the orb is behind the ghost.\n3. {zone:641:Val'sharah} {point:5}. Enter through the brush. At the round table, jump over the rocks on the left and look behind the {npc:13:Arcane Servitor}." },
+        { title = "Сферы 4–6", englishTitle = "Orbs 4–6",
+            text = "4. {zone:646:Расколотый берег} {point:6}. Нырни в проход между камнями и обходи гейзеры в пещере.\n5. {zone:630:Азсуна} {point:7}. Ищи бурые кусты между кристаллами. Сфера лежит внутри круглого обломка на полу.\n6. К северу от {zone:635:острова Брошенного Щита} {point:8}. Переключись на карту {zone:619:Расколотых островов}. Нырни ниже большой белой акулы ко входу в пещеру.",
+            englishText = "4. {zone:646:Broken Shore} {point:6}. Dive into the opening between the rocks and avoid the geysers inside.\n5. {zone:630:Azsuna} {point:7}. Look for brown brush among the crystals. The orb is tucked inside a round object on the cave floor.\n6. North of {zone:635:Shield's Rest} {point:8}. Use the {zone:619:Broken Isles} map and dive below the great white shark to find the cave entrance." },
+        { title = "Сферы 7–9", englishTitle = "Orbs 7–9",
+            text = "7. {zone:650:Крутогорье} {point:9}. Войди через кусты правее открытой пещеры. Сфера внутри черепа.\n8. {zone:630:Азсуна} {point:10}. Вход и сама сфера спрятаны в кустах.\n9. {zone:790:Око Азшары в открытом мире} {point:11}. Заплыви в затонувший корабль снизу, поднимись внутри и проплыви через узкие проёмы. В конце корабля нырни к водорослям слева. За ними пещера, где сфера справа между сталагмитами. Пригодится подводное дыхание.",
+            englishText = "7. {zone:650:Highmountain} {point:9}. Take the hidden entrance in the brush to the right of the open cave. The orb is inside a skull.\n8. {zone:630:Azsuna} {point:10}. Both the cave entrance and the orb are hidden by brush.\n9. {zone:790:Open-world Eye of Azshara} {point:11}. Enter the wreck from below, swim up through the interior, then pass through the narrow openings. At the far end, dive towards the kelp on the left. There is a cave behind it with the orb between stalagmites on the right. Water breathing helps." },
+        { title = "Сфера 10 и локальное задание", englishTitle = "Orb 10 and the world quest",
+            text = "{npc:1} стоит перед столом со сферой. Нажми на сферу и снова поговори с ним. В {zone:790:открытом мире Ока Азшары} появится задание {quest:43798:ОЧЕНЬ ОПАСЕН: Косумот Алчущий}. Посмотри награду на карте. Если указан {item:138201:Обитатель глубин}, цель задания — {npc:12}. Победи его. Если указан питомец, проверяй награду после смены двухнедельного цикла. В пределах региона награда одна для всех персонажей.",
+            englishText = "Click the orb on the table behind {npc:1:Drak'thul} and speak to him again. This unlocks {quest:43798:DANGER: Kosumoth the Hungering} in {zone:790:open-world Eye of Azshara}. Check the quest reward on the map. When it shows {item:138201:Fathom Dweller}, kill {npc:12} to complete the quest. If it shows the pet, check again after the two-week rotation. The reward is shared across the region." },
+    },
+}
+
+-- https://www.wowhead.com/guide/return-to-karazhan-dungeon-strategy
+-- https://www.wowhead.com/npc=114895/nightbane
+-- https://www.youtube.com/watch?v=fuXmvMLsyTc
+atlas.mountGuides[883] = { spell = 231428,
+    points = {
+        point(42, .470, .699, "Вход в Возвращение в Каражан", "Return to Karazhan entrance", "Перевал Мертвого Ветра", "Deadwind Pass"),
+        point(812, .836, .500, "Благочестивая дева", "Maiden of Virtue", "Возвращение в Каражан", "Return to Karazhan", 113971, 16198),
+        point(811, .271, .639, "Мороуз", "Moroes", "Возвращение в Каражан", "Return to Karazhan", 114312, 16540),
+        point(817, .486, .705, "Смотритель", "The Curator", "Возвращение в Каражан", "Return to Karazhan", 114247, 16958),
+    },
+    sections = {
+        { title = "Эпохальный режим · старт таймера", englishTitle = "Mythic · Starting the timer",
+            text = "Выставь эпохальную сложность и войди в подземелье «Возвращение в Каражан» через портал на мостике башни в {zone:42:Перевале Мертвого Ветра} {point:1}. Для этого маршрута ключ не нужен. Таймер начинается, когда открываешь первую дверь и в чате появляется сообщение о холоде. До первого осколка восемь минут.",
+            englishText = "Set your dungeon difficulty to Mythic and use the portal on the tower bridge in {zone:42} to enter Return to Karazhan {point:1}. Leave the keystone interface alone. The timer starts when you open the first door and see the message about a chill in chat. You have eight minutes to reach the first fragment." },
+        { title = "Осколки 1–3 · Опера, покои и Мороуз", englishTitle = "Fragments 1–3 · Opera, chambers and Moroes",
+            text = "1. Заверши событие Оперы. Пройди за сцену, затем через оркестровую яму в зрительный зал. Нажми на осколок у зрительских мест перед сценой, чтобы получить «Отголосок Медива» на 6 минут. Следующие осколки добавляют по 5 минут, пока не соберёшь все пять.\n2. В гостевых покоях находится {npc:2}. Осколок в боковой комнате слева перед её залом. Бой с Девой можно пропустить.\n3. В банкетном зале ждёт {npc:3}. Убей его. Следующий осколок лежит за столом в банкетном зале.",
+            englishText = "1. Finish the Opera event. Take the backstage route through the pit to the audience and click the fragment by the seats in front of the stage for six minutes of Medivh's Echo. Later fragments add five minutes until you collect all five.\n2. Enter the Guest Chambers towards the {npc:2:Maiden of Virtue}. The fragment is in a side room on the left before her hall. You can skip the Maiden.\n3. Kill {npc:3:Moroes} and click the fragment behind the table in the Banquet Hall." },
+        { title = "Осколки 4–5 · Пауки и Смотритель", englishTitle = "Fragments 4–5 · Spiders and the Curator",
+            text = "4. Спустись под банкетный зал в комнаты слуг. Ищи осколок в глубине комнаты с пауками. Воспользуйся порталом рядом с ним, чтобы вернуться ко входу.\n5. Поднимись в зверинец, где находится {npc:4}, и убей его. Нажми на осколок, который появится после боя. Пять осколков превращают «Отголосок Медива» в «Присутствие Медива».",
+            englishText = "4. Go down from the Banquet Hall to the Servants' Quarters. Find the fragment at the back of the spider room. Take the portal next to it back to the entrance.\n5. Go upstairs to the Menagerie and kill {npc:4}. Click the fragment that spawns after the fight. With all five fragments, Medivh's Echo becomes Medivh's Presence." },
+        { title = "Терраса Хозяина · Ночная Погибель", englishTitle = "Master's Terrace · Nightbane",
+            text = "Пока действует «Присутствие Медива», вернись вниз на Террасу Хозяина. Там появится {npcID:115038:Проекция Медива}. Поговори с ней, чтобы появилась {npcID:114895:Ночная Погибель}. Убей её и забери добычу. {item:142552:Пылающий угольный змей} выпадает с шансом. Попытка получить добычу доступна раз в неделю на персонажа.",
+            englishText = "While Medivh's Presence is active, go back down to the Master's Terrace and speak to the {npcID:115038:Image of Medivh}. The image summons {npcID:114895:Nightbane}. Defeat and loot him for a chance at {item:142552:Smoldering Ember Wyrm}. Each character can loot the encounter once per week." },
+    },
+}
+
+-- https://warcraft-secrets.com/guides/mrrls-secret-stash
+-- https://www.wowhead.com/guide/mrrls-trading-game-obtaining-crimson-tidestallion
+-- https://warcraft.wiki.gg/wiki/Crimson_Tidestallion
+atlas.mountGuides[1260] = { spell = 300153,
+    points = {
+        point(1355, .481, .453, "Раненый Мррл", "Wounded Mrrl", "Назжатар", "Nazjatar", 152084, 86470, nil, { "Мррл", "Mrrl" }),
+        point(1355, .463, .326, "Укрытие Мурлоко", "Murloco's Hideaway", "Назжатар", "Nazjatar", 152593, 31, nil, { "Мурлоко", "Murloco" }),
+        point(1355, .391, .543, "Мррл · Меззамер", "Mrrl · Mezzamere", "Назжатар", "Nazjatar", 152084, 86470, nil, { "Мррл", "Mrrl" }),
+        point(1355, .470, .616, "Мррл · Новый Дом", "Mrrl · Newhome", "Назжатар", "Nazjatar", 152084, 86470, nil, { "Мррл", "Mrrl" }),
+        point(1355, .398, .534, "Флргррл · Меззамер", "Flrgrrl · Mezzamere", "Назжатар", "Nazjatar", 151952, 86465, nil, { "Флргррл", "Flrgrrl" }),
+        point(1355, .470, .624, "Флргррл · Новый Дом", "Flrgrrl · Newhome", "Назжатар", "Nazjatar", 151952, 86465, nil, { "Флргррл", "Flrgrrl" }),
+        point(1355, .386, .544, "Хырлгрл · Меззамер", "Hurlgrl · Mezzamere", "Назжатар", "Nazjatar", 151953, 32311, nil, { "Хырлгрл", "Hurlgrl" }),
+        point(1355, .478, .630, "Хырлгрл · Новый Дом", "Hurlgrl · Newhome", "Назжатар", "Nazjatar", 151953, 32311, nil, { "Хырлгрл", "Hurlgrl" }),
+        point(1355, .375, .535, "Гррмрлг · Меззамер", "Grrmrlg · Mezzamere", "Назжатар", "Nazjatar", 151951, 76076, nil, { "Гррмрлг", "Grrmrlg" }),
+        point(1355, .476, .616, "Гррмрлг · Новый Дом", "Grrmrlg · Newhome", "Назжатар", "Nazjatar", 151951, 76076, nil, { "Гррмрлг", "Grrmrlg" }),
+        point(1355, .388, .548, "Мррглрлр · Меззамер", "Mrrglrlr · Mezzamere", "Назжатар", "Nazjatar", 151950, 86469, nil, { "Мррглрлр", "Mrrglrlr" }),
+        point(1355, .486, .626, "Мррглрлр · Новый Дом", "Mrrglrlr · Newhome", "Назжатар", "Nazjatar", 151950, 86469, nil, { "Мррглрлр", "Mrrglrlr" }),
+    },
+    sections = {
+        { title = "Назжатар · открыть торговлю", englishTitle = "Nazjatar · Unlock the vendors",
+            text = "Пройди вступительные задания {zone:1355:Назжатара} до открытия локальных заданий. {npc:1} ранен. Найди его, возьми задание {side:Alliance} {quest:55983:Новое убежище} или {side:Horde} {quest:55530:Новое убежище} и сопроводи его в лагерь своей фракции. Выполни {quest:55529:Сделка есть сделка}, чтобы познакомиться с четырьмя торговцами.",
+            englishText = "Finish {zone:1355:Nazjatar}'s introductory story through the unlock of world quests. Find wounded {npc:1:Mrrl}, accept {side:Alliance} {quest:55983:A Safer Place} or {side:Horde} {quest:55530:A Safer Place}, and escort him to your faction hub. Complete {quest:55529:No Backs} to meet the four vendors." },
+        { title = "Торговцы в лагерях фракций", englishTitle = "Vendors in each faction hub",
+            text = "{side:Alliance} Меззамер: {npc:5}, {npc:7}, {npc:9}, {npc:11}.\n{side:Horde} Новый Дом: {npc:6}, {npc:8}, {npc:10}, {npc:12}.",
+            englishText = "{side:Alliance} Mezzamere: {npc:5:Flrgrrl}, {npc:7:Hurlgrl}, {npc:9:Grrmrlg}, {npc:11:Mrrglrlr}.\n{side:Horde} Newhome: {npc:6:Flrgrrl}, {npc:8:Hurlgrl}, {npc:10:Grrmrlg}, {npc:12:Mrrglrlr}." },
+        { title = "Бентосный плащ и тайный ассортимент", englishTitle = "Benthic cloak and secret stock",
+            text = "Получай и открывай {item:169481:Бентосный плащ}, пока не выпадет {item:169489:Плащ азш'ари - призывательницы бурь}. Цена плаща — 5 × {currency:1721:Радужная манажемчужина} у торговца бентосной экипировкой. Надень нужный плащ и поговори с торговцем. {npc:3} ждёт в Меззамере, {npc:4} — в Новом Доме. Ассортимент меняется ежедневно, а конёк есть только в отдельные дни. В день продажи понадобятся 4 × {item:169783:Мизинец сектанта}, 2 × {item:169780:Пульсирующий Камень Крови} и 1 × {item:170100:Тако голодного глашатая из щупалец}.",
+            englishText = "Open {item:169481:Benthic Cloak} tokens until you get the {item:169489:Azsh'ari Stormsurger Cape}. Each token costs 5 × {currency:1721:Prismatic Manapearl} at a Benthic gear vendor. Equip the cape before speaking with {npc:3:Mrrl} in Mezzamere or {npc:4:Mrrl} in Newhome. His stock rotates daily, and the mount is only offered on certain days. On the day it appears, bring 4 × {item:169783:Cultist Pinky Finger}, 2 × {item:169780:Pulsating Blood Stone} and 1 × {item:170100:Hungry Herald's Tentacle Taco}." },
+        { title = "Тако · выручить Мурлоко", englishTitle = "Taco · Rescue Murloco",
+            text = "Тако можно купить заранее. {npc:2} находится в укрытии. Дождись, пока наги запрут его в клетке. Убей стражей и отбей следующие волны. В экипированном плаще купи {item:170100:Тако голодного глашатая из щупалец} за {gold:666}. После спасения он торгует около пяти минут.",
+            englishText = "You can buy the taco ahead of time. At the hideaway of {npc:2:Murloco}, look for the event where naga lock him in a cage. Kill the guards and fend off the next waves. With the cape equipped, buy {item:170100:Hungry Herald's Tentacle Taco} for {gold:666}. He sells it for about five minutes after the rescue." },
+        { title = "Обмен · 2 камня крови", englishTitle = "Barter · Two blood stones",
+            text = "Меняй товары в день продажи конька. Первые товары в каждой цепочке покупаются за золото.\n{npcID:151952:Флргррл} > 288 × {item:167912:Непонятная масса} > {npcID:151953:Хырлгрл} > 48 × {item:167916:Грязный мурлочий носок}. В воде используй носки, чтобы получить {item:167923:Чистый мурлочий носок}, затем {npcID:151951:Гррмрлг} обменяет чистые носки на 16 × {item:167908:Пыль из-под ног морского великана}.\n{npcID:151950:Мррглрлр} > 210 × {item:167896:Склизкий глаз наги} > {npcID:151951:Гррмрлг} > 70 × {item:167905:Рожок любопытного мурлока} > {npcID:151953:Хырлгрл} > 14 × {item:167913:Здоровый мурлочий обед}.\n{npcID:151950:Мррглрлр} обменяет {item:167908:Пыль из-под ног морского великана} и {item:167913:Здоровый мурлочий обед} на 2 × {item:169780:Пульсирующий Камень Крови}.",
+            englishText = "Trade on a day when the mount is for sale. Buy the first item in each chain with gold.\n{npcID:151952:Flrgrrl} > 288 × {item:167912:Unidentified Mass} > {npcID:151953:Hurlgrl} > 48 × {item:167916:Dirty Murloc Sock}. Use the socks in the water to make {item:167923:Clean Murloc Sock}, then trade them to {npcID:151951:Grrmrlg} for 16 × {item:167908:Sea Giant Foot Dust}.\n{npcID:151950:Mrrglrlr} > 210 × {item:167896:Slimy Naga Eyeball} > {npcID:151951:Grrmrlg} > 70 × {item:167905:Curious Murloc Horn} > {npcID:151953:Hurlgrl} > 14 × {item:167913:Healthy Murloc Lunch}.\nTrade {item:167908:Sea Giant Foot Dust} and {item:167913:Healthy Murloc Lunch} to {npcID:151950:Mrrglrlr} for 2 × {item:169780:Pulsating Blood Stone}." },
+        { title = "Обмен · 4 мизинца", englishTitle = "Barter · Four fingers",
+            text = "{npcID:151953:Хырлгрл} > 128 × {item:167915:Сладкий морской овощ} > {npcID:151952:Флргррл} > 32 × {item:167911:Просто масло} > {npcID:151950:Мррглрлр} > 16 × {item:167904:Вонючая куча слизи}.\n{npcID:151950:Мррглрлр} > 504 × {item:167896:Склизкий глаз наги} > {npcID:151951:Гррмрлг} > 168 × {item:167905:Рожок любопытного мурлока} > {npcID:151952:Флргррл} > 28 × {item:167909:Призрачная пища}.\n{npcID:151953:Хырлгрл} обменяет {item:167904:Вонючая куча слизи} и {item:167909:Призрачная пища} на 4 × {item:169783:Мизинец сектанта}.",
+            englishText = "{npcID:151953:Hurlgrl} > 128 × {item:167915:Sweet Sea Vegetable} > {npcID:151952:Flrgrrl} > 32 × {item:167911:Just Regular Butter} > {npcID:151950:Mrrglrlr} > 16 × {item:167904:Smelly Pile of Gloop}.\n{npcID:151950:Mrrglrlr} > 504 × {item:167896:Slimy Naga Eyeball} > {npcID:151951:Grrmrlg} > 168 × {item:167905:Curious Murloc Horn} > {npcID:151952:Flrgrrl} > 28 × {item:167909:Ghost Food}.\nTrade {item:167904:Smelly Pile of Gloop} and {item:167909:Ghost Food} to {npcID:151953:Hurlgrl} for 4 × {item:169783:Cultist Pinky Finger}." },
+        { title = "Мррл · купить конька", englishTitle = "Mrrl · Buy the tidestallion",
+            text = "Надень нужный плащ и вернись к торговцу. {npc:3} ждёт в Меззамере, {npc:4} — в Новом Доме. Обменяй 4 × {item:169783:Мизинец сектанта}, 2 × {item:169780:Пульсирующий Камень Крови} и 1 × {item:170100:Тако голодного глашатая из щупалец} на {item:169202:Багровый бурунный конек}. У камней и мизинцев есть срок хранения, так что заверши покупку в день обмена.",
+            englishText = "Return to {npc:3:Mrrl} in Mezzamere or {npc:4:Mrrl} in Newhome wearing the cape. Trade 4 × {item:169783:Cultist Pinky Finger}, 2 × {item:169780:Pulsating Blood Stone} and 1 × {item:170100:Hungry Herald's Tentacle Taco} for {item:169202:Crimson Tidestallion}. The stones and fingers expire, so finish the purchase on the day you trade." },
+    },
+}
+
+-- https://warcraft-secrets.com/guides/deepstar-aurelid
+-- https://www.wowhead.com/npc=180978/hirukon
+-- https://www.noob-club.ru/index.php?topic=73938.0
+atlas.mountGuides[1434] = { spell = 342680,
+    points = {
+        point(1970, .5186, .7431, "Водоём Гирукона", "Hirukon's pool", "Зерет Мортис", "Zereth Mortis", 180978, 104736, nil, { "Гирукон", "Hirukon" }),
+        point(1536, .576, .920, "Баронесса Вайш", "Baroness Vashj", "Малдраксус", "Maldraxxus", 182194, 96138),
+        point(102, .504, .409, "Вход в Резервуар Кривого Клыка", "Coilfang Reservoir entrance", "Зангартопь", "Zangarmarsh"),
+        point(102, .522, .379, "Скопление едких рыб-капель", "Pungent Blobfish Cluster", "Зангартопь", "Zangarmarsh"),
+        point(1355, .728, .243, "Косяк плавунцов", "Flipper Fish School", "Назжатар", "Nazjatar"),
+        point(205, .347, .750, "Пружинная лоза", "Coilclutch Vine", "Мерцающий простор", "Shimmering Expanse"),
+    },
+    sections = {
+        { title = "Зерет Мортис · странная жижа", englishTitle = "Zereth Mortis · Strange Goop",
+            text = "Лови рыбу в открытой воде там, где появляется {npc:1}, пока не получишь {item:187662:Странная жижа}. Можно купить её на аукционе. {npc:2} рыбачит на юге {zone:1536:Малдраксуса}. Отнеси ей жижу. Она попросит три компонента для наживки.",
+            englishText = "Fish in open water by {npc:1:Hirukon} until you get {item:187662:Strange Goop}. You can also buy it on the Auction House. Take it to {npc:2:Baroness Vashj} at her fishing spot in southern {zone:1536:Maldraxxus}. She will ask for three ingredients." },
+        { title = "Три компонента", englishTitle = "Three ingredients",
+            text = "{zone:102:Зангартопь} {point:3}. Проплыви по подводной трубе в Резервуар Кривого Клыка. В общей пещере до порталов подземелий найди скопление {point:4} и вылови {item:187915:Едкая рыба-капля}.\n{zone:1499:Зин-Азшари} в {zone:1355:Назжатаре} {point:5}. Вылови {item:187922:Плавунец} из косяка. Он выскочит из сумки, поэтому сразу нажми на рыбу рядом с собой.\nТерраса Нар'шолы в {zone:205:Мерцающем просторе} {point:6}. Осмотри балкон башни на втором уровне подводных руин. {item:187916:Пружинная лоза} скрыта среди зелени.",
+            englishText = "{zone:102:Zangarmarsh} {point:3}. Swim down the pipe into Coilfang Reservoir. Find the cluster in the shared cavern before the dungeon portals {point:4} and fish up the {item:187915:Pungent Blobfish}.\n{zone:1499:Zin-Azshari} in {zone:1355:Nazjatar} {point:5}. Fish the {item:187922:Flipper Fish} out of its school. It slips away, so immediately click the fish flopping beside you.\nNar'shola Terrace in the {zone:205:Shimmering Expanse} {point:6}. Look at the tower balcony on the second level of the submerged ruins for the {item:187916:Coilclutch Vine} among the greenery." },
+        { title = "Наживка и призыв Гирукона", englishTitle = "The lure and summoning Hirukon",
+            text = "{npc:2} примет жижу и компоненты и выдаст {item:187923:Наживка на аурелида}. Применяй наживку, если {npc:1} сегодня ещё не погибал в бою с тобой. Используй наживку у этого водоёма и забрось удочку в появившееся скопление аурелидов. Забери улов, дождись, пока он выйдет на поверхность, и убей его.",
+            englishText = "Return to {npc:2} with the goop and ingredients for an {item:187923:Aurelid Lure}. Before using it, make sure you have not killed {npc:1:Hirukon} that day. Use the lure at that pool and cast into the Aurelid Cluster that appears. Loot your catch, wait for him to surface and defeat him." },
+        { title = "Добыча", englishTitle = "Looting the mount",
+            text = "Если {npc:1} появился по твоему призыву, ты получишь {item:187676:Полип звездных глубин} гарантированно за первое убийство за день. У остальных участников при первом убийстве за день есть шанс на полип. После недельного сброса {npc:2} выдаст новую наживку.",
+            englishText = "The player who summons {npc:1:Hirukon} gets {item:187676:Deepstar Polyp} on their first kill of the day. Other players have a chance at the mount on their first kill of the day. After using a lure, you can return to {npc:2} after the weekly reset for another one." },
+    },
+}
+
+local function maw(x, y, boss, englishBoss, npc, displayID, approximate, names)
+    return point(1543, x, y, boss, englishBoss, "Утроба", "The Maw", npc, displayID, approximate, names)
+end
+
+-- https://warcraft-secrets.com/guides/bound-shadehound
+-- https://www.wowhead.com/news/bound-shadehound-mount-craftable-maw-mount-in-patch-9-0-5-320988
+-- https://www.noob-club.ru/index.php?topic=65730.0
+atlas.mountGuides[1441] = { spell = 344577,
+    points = {
+        maw(.469, .417, "Ве'нари", "Ve'nari", 162804, 95004),
+        maw(.231, .684, "Первый крюк", "First grapple"),
+        maw(.242, .758, "Сундук с рунами", "Runed Chest"),
+        maw(.488, .846, "Вход в пещеру", "Cave entrance"),
+        maw(.516, .840, "Страница · ковка", "Page · Forging"),
+        maw(.272, .723, "Страница · души", "Page · Souls", 170731, 100037, nil, { "Танассий", "Thanassos" }),
+        maw(.276, .174, "Рунический телепорт", "Rune teleporter"),
+        maw(.246, .126, "Страница · привязывание", "Page · Binding"),
+        maw(.358, .426, "Кузнец душ Ровус", "Soulforger Rhovus", 166398, 92416),
+        maw(.180, .538, "Начало пути Заблудшей души", "Stray Soul route start", 177195, 52601, nil, { "Заблудшая душа", "Stray Soul" }),
+        maw(.542, .132, "Конец пути Заблудшей души", "Stray Soul route end", 177195, 52601, nil, { "Заблудшая душа", "Stray Soul" }),
+        maw(.222, .711, "Второй крюк", "Second grapple"),
+        maw(.222, .708, "Третий крюк", "Third grapple"),
+        maw(.205, .678, "Четвёртый крюк", "Fourth grapple"),
+        maw(.200, .668, "Наковальня из стали душ", "Soulsteel Anvil"),
+        maw(.452, .483, "Алтарь связывания", "Binding Altar"),
+    },
+    sections = {
+        { title = "Утроба · подготовка", englishTitle = "The Maw · Preparation",
+            text = "Открой {zone:1543:Утробу} и выполни у {npc:1} задания {quest:60284:Правило 5: действовать дерзко} и {quest:60285:Правило 6: маскировка превыше всего} для доступа к Цитадели Вечных Мук и Загонам. Достигни у неё Признания. Купи {item:184870:Искатель стигии} за 1500 × {currency:1767:Стигия} и, если ещё не умеешь пользоваться крюками, купи и используй {item:184653:Оживленная летающая цепь}. Отложи 2000 × {currency:1767:Стигия} на кодекс.",
+            englishText = "Unlock {zone:1543:The Maw} and complete {quest:60284:Rule 5: Be Audacious} and {quest:60285:Rule 6: Concealment is Everything} for {npc:1:Ve'nari} to access Perdition Hold and the Beastwarrens. Reach Appreciative with her. Buy a {item:184870:Stygia Dowser} for 1,500 × {currency:1767:Stygia}. If you have yet to unlock grappling, buy and use the {item:184653:Animated Levitating Chain}. Set aside 2,000 × {currency:1767:Stygia} for the codex." },
+        { title = "Алтарь Господства · сундук с рунами", englishTitle = "Altar of Domination · Runed Chest",
+            text = "Во время атаки Некролордов платформа недоступна. В остальное время зацепись за крюк {point:2}, иди на юго-восток вверх по ступеням и используй следующий крюк к платформе в зелёной дымке {point:3}. Нажми дополнительную кнопку действия. Стоя лицом к сундуку, запиши шесть рун на столбах, начав со столба слева и двигаясь по часовой стрелке. Нажимай на пары рун над сундуком, чтобы расставить их в этом порядке за четыре обмена. Забери {item:185056:Осыпающаяся стела}. Если исчерпаешь ходы, повторить можно через два часа.",
+            englishText = "The platform is inaccessible during the Necrolord Assault. Otherwise, use the grapple {point:2}, head southeast up the steps and take the next grapple to the platform in the green haze {point:3}. Press the extra action button. Facing the chest, record the six pillar runes, starting on your left and moving clockwise. Click pairs of runes above the chest to arrange them in that order within four swaps. Loot the {item:185056:Crumbling Stele}. If you run out of swaps, you can retry in two hours." },
+        { title = "Кодекс и три страницы", englishTitle = "The codex and its three pages",
+            text = "Купи у {npc:1} {item:185350:Неполный кодекс рун} за 2000 × {currency:1767:Стигия}.\nКовка. Войди в пещеру в Загонах {point:4} и подбери страницу в глубине {point:5}.\nДуши. Осмотри платформу в Цитадели Вечных Мук, где стоит {npc:6}.\nПривязывание. Используй рунический телепорт {point:7} и забери страницу на платформе над Тремакулумом {point:8}.\nДобавь страницы в {item:185350:Неполный кодекс рун}, чтобы получить {item:185632:Полный кодекс рун}.",
+            englishText = "Buy the {item:185350:Partial Rune Codex} from {npc:1:Ve'nari} for 2,000 × {currency:1767:Stygia}.\nForging. Enter the Beastwarrens cave {point:4} and pick up the page at the back {point:5}.\nSouls. Check the platform of {npc:6:Thanassos} in Perdition Hold.\nBinding. Use the rune teleporter {point:7} and collect the page on the platform above the Tremaculum {point:8}.\nAdd the pages to your {item:185350:Partial Rune Codex} to get the {item:185632:Intact Rune Codex}." },
+        { title = "Ровус, душа волка и стигийские материалы", englishTitle = "Rhovus, the wolf soul and Stygia materials",
+            text = "{npc:9} оставляет {item:185473:Инструменты кузнеца душ}, если при тебе полный кодекс. Убей его. У него суточное ограничение добычи, и он отсутствует во время атаки Кирий.\n{npc:10} — призрачный волк. Он движется вдоль реки душ от точки появления к {point:11}. Пройди ему навстречу и взаимодействуй с ним, чтобы получить {item:185471:Готовая к ритуалу душа волка}.\nИскателем стигии собери из нексусов {zone:1543:Утробы} по 200 × {item:185618:Стигийский порошок} и {item:185617:Осколок стигии}. Ищи нексусы на мини-карте, например в Загонах.",
+            englishText = "With the intact codex, kill {npc:9:Soulforger Rhovus} for {item:185473:Soulforger's Tools}. He has a daily loot lockout and is absent during the Kyrian Assault.\nFind the {npc:10:Stray Soul}, a spectral wolf that follows the River of Souls from his spawn to {point:11}. Walk against its route and interact to get the {item:185471:Willing Wolf Soul}.\nUse the dowser on nexuses in {zone:1543:the Maw} to collect 200 × {item:185618:Stygia Dust} and 200 × {item:185617:Stygia Sliver}. Look for nexuses on the minimap, including in the Beastwarrens." },
+        { title = "Наковальня и ритуал", englishTitle = "The anvil and the binding",
+            text = "Поднимись по крюкам {point:2} {point:12} {point:13} {point:14} к наковальне {point:15}. Выплавь 20 × {item:185630:Слиток стигии}, затем используй их и инструменты для создания {item:185474:Бронированный остов}.\nУ алтаря {point:16} соедини остов с душой волка, чтобы создать {item:185475:Дикая темная гончая}. Используй предмет на ровной площадке подальше от обрыва. Нажимай руны на панели гончей в порядке, указанном на стеле. После ошибки следующая попытка доступна примерно через минуту. Заверши задание и получи {item:184168:Подчиненная темная гончая}.",
+            englishText = "Follow the grapples {point:2} {point:12} {point:13} {point:14} to the anvil {point:15}. Forge 20 × {item:185630:Stygia Bar}, then use them and the tools to craft the {item:185474:Armored Husk}.\nAt the altar {point:16}, combine the husk with the wolf soul to create the {item:185475:Feral Shadehound}. Use it on flat ground away from cliffs. Press the runes on its vehicle bar in the order shown on the stele. If you make a mistake, you can retry after about a minute. Finish the quest to receive the {item:184168:Bound Shadehound}." },
+    },
+}
+
+-- https://warcraft-secrets.com/guides/hand-of-nilganihmaht
+-- https://www.wowhead.com/item=186603/nilganihmahts-stone-ring
+-- https://www.wowhead.com/spell=354354/hand-of-nilganihmaht
+-- https://www.noob-club.ru/index.php?topic=68227.0
+atlas.mountGuides[1503] = { spell = 354354,
+    points = {
+        maw(.338, .548, "Баронесса Дрека", "Baroness Draka", 177072, 96443),
+        maw(.371, .634, "Миканикос", "Mikanikos", 177175, 96348),
+        maw(.350, .697, "Тайник на стене · фрагмент", "Rampart cache · fragment"),
+        maw(.278, .616, "Тайник на стене · фрагмент", "Rampart cache · fragment"),
+        maw(.303, .558, "Тайник на стене · карта", "Rampart cache · map"),
+        maw(.322, .674, "Тайник на стене · карта", "Rampart cache · map"),
+        maw(.336, .662, "Фрагмент у ваз", "Fragment by the vases"),
+        maw(.378, .579, "Фрагмент на земле", "Fragment on the ground"),
+        maw(.407, .622, "Фрагмент на земле", "Fragment on the ground"),
+        maw(.389, .398, "Кузня из стали душ", "Soulsteel Forge"),
+        maw(.276, .250, "Торгллуун", "Torglluun", 179735, 97777),
+        maw(.231, .684, "Первый крюк", "First grapple"),
+        maw(.222, .711, "Второй крюк", "Second grapple"),
+        maw(.222, .708, "Третий крюк", "Third grapple"),
+        maw(.206, .694, "Экзос, Глашатай Господства", "Exos, Herald of Domination", 170303, 97236),
+        maw(.648, .522, "Дезертиры из Малдраксуса", "Maldraxxi Defectors", 177134, 95546, nil, { "Дезертир из Малдраксуса", "Maldraxxi Defector" }),
+        maw(.669, .563, "Вход к связке ключей", "Key ring entrance"),
+        maw(.657, .600, "Связка ключей Бронильщика", "The Harrower's Key Ring"),
+        maw(.634, .520, "Сундук с припасами Хельгарда", "Helgarde Supply Cache"),
+        maw(.664, .422, "Ильва", "Ylva", 177444, 96790),
+        maw(.661, .575, "Ларь с печатью Господства", "Domination Sealed Chest"),
+        maw(.189, .380, "Крюк на гору", "Mountain grapple"),
+        maw(.192, .323, "Золотое кольцо", "Gold Band"),
+        maw(.255, .326, "Вход в пещеру", "Cave entrance"),
+        maw(.255, .368, "Рука Нилганихмата", "Hand of Nilganihmaht", 179572, 98544),
+        maw(.310, .650, "Безумный кадавр Утробы · район патруля", "Maw Mad Construct · patrol area", 179601, 94759, true, { "Безумный кадавр Утробы", "Maw Mad Construct" }),
+        maw(.469, .417, "Ве'нари", "Ve'nari", 162804, 95004),
+    },
+    sections = {
+        { title = "Подготовка · Утроба и Разлом", englishTitle = "Preparation · The Maw and the Rift",
+            text = "Открой {zone:1961:Кортию} и атаки ковенантов в кампании «Цепи Господства». Собирай пять колец одним персонажем. Купи у {npc:27} и используй {item:184653:Оживленная летающая цепь}, чтобы открылись крюки. Для входа в Разлом используй {item:186969:Коллапсирующий камень разлома} в {zone:1543:Утробе} или открой разлом в {zone:1961:Кортии} с помощью {item:186731:Восстановленный ключ Разлома} и перейди в {zone:1543:Утробу}, оставаясь в этой фазе.\nВ Разломе войди в пещеру {point:24} и найди цель {npc:25}. Нажми на руку, чтобы надеть собранные кольца на её пальцы.",
+            englishText = "Unlock {zone:1961:Korthia} and Covenant Assaults in the Chains of Domination campaign. Collect all five rings on one character. Buy the {item:184653:Animated Levitating Chain} from {npc:27:Ve'nari} and use it to learn to grapple. To enter the Rift, use a {item:186969:Collapsing Riftstone} in {zone:1543:the Maw} or open a Rift Portal in {zone:1961:Korthia} with a {item:186731:Repaired Riftkey} and travel to {zone:1543:the Maw} without leaving the phase.\nIn the Rift, enter the cave {point:24} and interact with the {npc:25:Hand of Nilganihmaht} to place the rings on its fingers." },
+        { title = "Каменное кольцо · атака Некролордов", englishTitle = "Stone Ring · Necrolord Assault",
+            text = "Во время атаки Некролордов {npc:1} предлагает {quest:63772:Поддержка с воздуха}. Выполни это задание. Затем {npc:2} может предложить {quest:63545:Разработка плана}. Проверь, доступно ли оно. Если он предлагает {quest:63753:Марш центурионов!}, дождись другой атаки Некролордов. Сдай это задание перед тем, как открывать тайники на стенах. Прыгай наверх способностью перегруженного центуриона или цепляйся крюками.",
+            englishText = "During a Necrolord Assault, pick up {quest:63772:Waiting in the Wings} from {npc:1:Baroness Draka} and complete it. Ask {npc:2:Mikanikos} for {quest:63545:Putting A Plan Together}. If he offers {quest:63753:Centurions March!}, wait for another Necrolord Assault. Turn it in before looting the rampart caches. Use the Overcharged Centurion's jump or the grapple points to reach the walls." },
+        { title = "Надеть каменное кольцо", englishTitle = "Place the Stone Ring", completionFlag = { id = 64197 },
+            text = "1. Забери фрагмент из тайника на стене {point:3} или {point:4}.\n2. Найди {item:186573:Карта защитных объектов} в тайниках {point:5} {point:6} и выполни {quest:63594:Зачистка стен}. Награда — второй фрагмент. Если тайники уже открыты, дождись суточного сброса, пока атака ещё идёт, или попроси поделиться заданием.\n3. После сбора первого фрагмента появится {npc:26}. Поймай и убей его. Он бегает в центре Цитадели Вечных Мук, выкрикивает твоё имя и быстро исчезает.\n4. Подбери фрагмент на земле, например у ваз {point:7}. Если там пусто, проверь другие места {point:8} {point:9}. Он меняет местоположение.\nСоедини четыре фрагмента у кузни {point:10}, чтобы получить {item:186603:Каменное кольцо Нилганихмата}.",
+            englishText = "1. Loot a fragment from a rampart cache {point:3} or {point:4}.\n2. Look for a {item:186573:Defense Map} in the caches {point:5} {point:6} and finish {quest:63594:Clearing the Walls} for the second fragment. If you already opened the caches, wait for the daily reset while the assault is still active, or ask someone to share the quest.\n3. Once you have a fragment, catch and kill the {npc:26:Maw Mad Construct}. It runs through central Perdition Hold, shouts your name and disappears quickly.\n4. Pick up the ground fragment, for example by the vases {point:7}. Check other spawns {point:8} {point:9} if it is absent. It moves between locations.\nReforge the four fragments at the forge {point:10} for {item:186603:Nilganihmaht's Stone Ring}." },
+        { title = "Надеть руническое кольцо", englishTitle = "Place the Runed Band", completionFlag = { id = 64198 },
+            text = "В Разломе появляется {npc:11}. Убей его и забери {item:186605:Руническое кольцо Нилганихмата}.",
+            englishText = "In the Rift, kill {npc:11:Torglluun} for {item:186605:Nilganihmaht's Runed Band}." },
+        { title = "Надеть перстень-печатку", englishTitle = "Place the Signet Ring", completionFlag = { id = 64201 },
+            text = "В обычной {zone:1543:Утробе} поднимись по крюкам {point:12} {point:13} {point:14} на площадку, где находится {npc:15}. Для маршрута с крюками держи при себе {item:184870:Искатель стигии}. Другой путь — портал от {item:182329:Зов Господства}, который собирается из начертаний трёх глашатаев. Для призыва этих глашатаев нужны четыре игрока. Убей глашатая и забери {item:186606:Перстень-печатка Нилганихмата}.",
+            englishText = "In the normal {zone:1543:Maw}, follow the grapples {point:12} {point:13} {point:14} to {npc:15}. Bring a {item:184870:Stygia Dowser} for the grapple route. You can also open a portal with {item:182329:Domination's Calling}, made from three heralds' etchings. Summoning those heralds takes four players. Kill the herald for {item:186606:Nilganihmaht's Signet Ring}." },
+        { title = "Надеть серебряный перстень", englishTitle = "Place the Silver Ring", completionFlag = { id = 64200 },
+            text = "Собери четыре ключа {item:186727:Разбиватель печатей} в Дезмотероне.\n1. Убивай элитных противников с именем {npc:16}. Если их нет, пройди главу «Последняя печать» кампании «Цепи Господства».\n2. Войди в здание {point:17} и осмотри связку ключей на стене {point:18}.\n3. Открывай сундуки с припасами Хельгарда, например {point:19}.\n4. Найди цель {npc:20}. Убей её, затем используй {item:186970:Рука и ключ кормильца}.\nОткрой клетку с печатью Господства и ларь внутри {point:21}. Забери {item:186607:Серебряный перстень Нилганихмата}.",
+            englishText = "Collect four {item:186727:Seal Breaker Key} items in Desmotaeron.\n1. Kill the elite enemies named {npc:16}. If they are absent, complete The Last Sigil chapter of Chains of Domination.\n2. Enter the building {point:17} and check the key ring on the wall {point:18}.\n3. Open Helgarde Supply Caches, for example {point:19}.\n4. Kill {npc:20:Ylva}, then use the {item:186970:Feeder's Hand and Key}.\nUnlock the Domination Sealed Cage and loot the chest inside {point:21} for {item:186607:Nilganihmaht's Silver Ring}." },
+        { title = "Надеть золотое кольцо", englishTitle = "Place the Gold Band", completionFlag = { id = 64199 },
+            text = "Используй крюк {point:22} и продолжай подниматься по тропе. На вершине {point:23} подбери {item:186608:Золотое кольцо Нилганихмата}.",
+            englishText = "Use the grapple {point:22} and follow the trail up the mountain. At the summit {point:23}, pick up {item:186608:Nilganihmaht's Gold Band}." },
+        { title = "Получить Руку Нилганихмата", englishTitle = "Obtain the Hand of Nilganihmaht", completionFlag = { id = 64202 },
+            text = "Когда все пять колец будут на пальцах, {npc:25} предложит задание {quest:64202:Рука помощи}. Возьми и сдай его для получения {item:186713:Управляющее кольцо Нилганихмата}.",
+            englishText = "After placing all five rings, accept and turn in {quest:64202:Gotta Hand It To Ya} at the {npc:25:Hand of Nilganihmaht} for the {item:186713:Nilganihmaht Control Ring}." },
+    },
+}

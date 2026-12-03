@@ -53,11 +53,11 @@ local function makeReminderList(parent, x, label)
         local event = row.item
         if not event then return end
         if not GameTooltip:IsOwned(row) then GameTooltip:SetOwner(row, "ANCHOR_TOP") end
-        ui.tooltipTitle(atlas.displayName(event.name), unpack(ui.gold))
+        ui.tooltipTitle(event.name, unpack(ui.gold))
         for _, reward in ipairs(event.rewards) do
             local icon = ("|T%s:16:16:0:0|t "):format(reward.icon or 134400)
-            local name = icon .. atlas.displayName(reward.name)
-            ui.tooltipLine(atlas.qualityText(name, atlas.mountDisplayQuality(reward.mount)), ui.paper[1], ui.paper[2], ui.paper[3], true)
+            local name = ui.inlineName(icon .. atlas.displayName(reward.name))
+            ui.tooltipLine(atlas.qualityText(name, atlas.mountDisplayQuality(reward.mount)), ui.paper[1], ui.paper[2], ui.paper[3], false)
         end
         GameTooltip:Show()
     end
@@ -79,7 +79,7 @@ local function makeReminderList(parent, x, label)
         row:SetScript("OnHide", hideRewards)
     end
     function list:render(row, event)
-        row.name:SetText(atlas.displayName(event.name))
+        row.name:SetText(event.name)
         row.name:SetTextColor(unpack(event.muted and ui.muted or ui.paper))
         row.icon:SetTexture(event.icon or 134400)
         if event.icon == 2176723 then
@@ -181,7 +181,7 @@ local function makeImportChangesList(parent, y, capacity, showArrow)
         row.metric:SetMaxLines(1)
         row.before = column(row, 366, 0, 39, "", ui.muted)
         row.after = column(row, 456, 0, 39, "", ui.mint)
-        if showArrow then ui.text(row, 459, 0, 18, 39, 14, "→", ui.muted) end
+        if showArrow then ui.text(row, 459, 0, 18, 39, 14, ">", ui.muted) end
         ui.fill(row, 0, 39, 558, 1, ui.rule):SetAlpha(.55)
         row:SetScript("OnEnter", showTooltip)
         row:SetScript("OnLeave", hideTooltip)
@@ -621,9 +621,12 @@ function atlas.makeSettings(parent)
     importButton:HookScript("OnLeave", hideImportTooltip)
     importButton:HookScript("OnHide", hideImportTooltip)
     local characterHeadingY = 114
-    ui.text(account, 42, characterHeadingY, 80, 24, 14, "Персонаж", ui.gold)
+    local pinColumnWidth = 80
+    local pinHeading = ui.text(account, 0, characterHeadingY, pinColumnWidth, 24, 14, "Закрепить", ui.gold)
+    pinHeading:SetJustifyH("CENTER")
+    ui.text(account, 114, characterHeadingY, 80, 24, 14, "Персонаж", ui.gold)
     do
-        local help = ui.place(CreateFrame("Frame", nil, account), account, 118, characterHeadingY, 24, 24)
+        local help = ui.place(CreateFrame("Frame", nil, account), account, 190, characterHeadingY, 24, 24)
         help:EnableMouse(true)
         local glyph = ui.text(help, 0, 0, 24, 24, 15, "?", ui.gold)
         glyph:SetJustifyH("CENTER")
@@ -641,7 +644,7 @@ function atlas.makeSettings(parent)
         help:SetScript("OnLeave", clearHelp)
         help:SetScript("OnHide", clearHelp)
     end
-    ui.text(account, 300, characterHeadingY, 240, 24, 14, "Сервер", ui.gold)
+    ui.text(account, 360, characterHeadingY, 185, 24, 14, "Сервер", ui.gold)
     local levelHeading = ui.text(account, 560, characterHeadingY, 80, 24, 14, "Уровень", ui.gold)
     levelHeading:SetJustifyH("RIGHT")
     local confirm, dialog = ui.journalDialog(panel, "MountAtlasRemoveCharacter", 460, 222)
@@ -707,6 +710,7 @@ function atlas.makeSettings(parent)
         end
     end)
     local characters = ui.scrollingList(account, 0, 146, 706, 42, 7)
+    ui.enableCharacterReorder(characters, 42)
     local function showVisibilityTooltip(button)
         local record = button:GetParent().item
         if not record then return end
@@ -719,16 +723,18 @@ function atlas.makeSettings(parent)
         if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
     end
     for _, row in ipairs(characters.rows) do
+        row.grip = ui.dragGrip(row, 4, 14)
+        row.pin = ui.characterPinButton(row, (pinColumnWidth - 28) / 2, 5, characters)
         row.stripe = row:CreateTexture(nil, "BACKGROUND")
         row.stripe:SetAllPoints()
         row.stripe:SetColorTexture(.55, .68, .76, .075)
-        row.icon = ui.icon(row, 42, 7, 24, "Unknown")
-        row.name = ui.text(row, 76, 0, 208, 38, 16, "")
-        row.realm = ui.text(row, 300, 0, 240, 38, 15, "", ui.muted)
+        row.icon = ui.icon(row, 114, 7, 24, "Unknown")
+        row.name = ui.text(row, 148, 0, 202, 38, 16, "")
+        row.realm = ui.text(row, 360, 0, 185, 38, 15, "", ui.muted)
         row.name.atlasGameText = true
         row.realm.atlasGameText = true
         row.level = ui.text(row, 560, 0, 80, 38, 16, "", ui.gold)
-        row.visibility = ui.button(row, 6, 5, 28, 28, function()
+        row.visibility = ui.button(row, 79, 5, 28, 28, function()
             local record = row.item
             if not record then return end
             if atlas.setWarbandCharacterHidden(record.guid, not atlas.isWarbandCharacterHidden(record.guid)) then
@@ -760,6 +766,10 @@ function atlas.makeSettings(parent)
     function characters:render(row, record, index)
         local hidden = atlas.isWarbandCharacterHidden(record.guid)
         local contentAlpha = hidden and .5 or 1
+        row.draggable = self:canReorder(index)
+        for _, dot in ipairs(row.grip) do dot:SetShown(row.draggable) end
+        row.pin:setCharacter(record)
+        row:SetAlpha(self.dragID == record.guid and .48 or 1)
         row.stripe:SetShown(index % 2 == 1)
         row.name:SetText(record.name)
         row.name:SetTextColor(unpack(ui.characterClassColor(record)))
@@ -820,28 +830,31 @@ function atlas.makeSettings(parent)
         menu:Hide()
     end
     local sliderWidth, percentX, percentWidth, resetX = 226, 245, 50, 306
-    ui.text(fonts, 0, 175, 338, 26, 16, "Размер шрифта", ui.muted)
-    local selectedSize = ui.text(fonts, percentX, 201, percentWidth, 32, 15, "", ui.gold)
-    selectedSize:SetJustifyH("RIGHT")
-    local minimum, maximum = ui.fontScales[1], ui.fontScales[#ui.fontScales]
-    local size = settingSlider(fonts, "MountAtlasFontSize", 0, 207, sliderWidth, minimum, maximum, ui.fontScales[2] - minimum)
-    local function refreshSize()
-        local value = ui.selectedFontScale()
-        size:SetValue(value)
-        selectedSize:SetText(string.format("%d%%", value))
+    local function fontSizeSetting(y, label, name, minimum, maximum, get, set)
+        ui.text(fonts, 0, y, 338, 26, 16, label, ui.muted)
+        local percent = ui.text(fonts, percentX, y + 26, percentWidth, 32, 15, "", ui.gold)
+        percent:SetJustifyH("RIGHT")
+        local slider = settingSlider(fonts, name, 0, y + 32, sliderWidth, minimum, maximum, 5)
+        local function refresh()
+            local value = get()
+            if slider:GetValue() ~= value then slider:SetValue(value) end
+            percent:SetText(("%d%%"):format(value))
+        end
+        slider:SetScript("OnValueChanged", function(_, value)
+            if value ~= get() then set(value) end
+            refresh()
+        end)
+        ui.resetButton(fonts, resetX, y + 26, function() set(100); refresh() end)
+        return refresh
     end
-    size:SetScript("OnValueChanged", function(_, value)
-        if value ~= ui.selectedFontScale() then ui.applyFontScale(value) end
-        selectedSize:SetText(string.format("%d%%", ui.selectedFontScale()))
-    end)
-    ui.resetButton(fonts, resetX, 201, function()
-        ui.applyFontScale(100)
-        refreshSize()
-    end)
-    ui.text(fonts, 0, 254, 338, 26, 16, "Масштаб окна", ui.muted)
-    local windowSize = settingSlider(fonts, "MountAtlasWindowScale", 0, 286, sliderWidth, 75, 125, 5)
-    local windowPercent = ui.text(fonts, percentX, 280, percentWidth, 32, 15, "", ui.gold)
-    local effectivePercent = ui.text(fonts, percentX, 306, percentWidth, 22, 14, "", ui.muted)
+    local refreshSize = fontSizeSetting(175, "Размер шрифта", "MountAtlasFontSize",
+        ui.fontScales[1], ui.fontScales[#ui.fontScales], ui.selectedFontScale, ui.applyFontScale)
+    local refreshGuideSize = fontSizeSetting(254, "Размер шрифта в гайдах", "PawAtlasGuideFontSize",
+        ui.guideFontMin, ui.guideFontMax, ui.selectedGuideFontScale, ui.applyGuideFontScale)
+    ui.text(fonts, 0, 333, 338, 26, 16, "Масштаб окна", ui.muted)
+    local windowSize = settingSlider(fonts, "MountAtlasWindowScale", 0, 365, sliderWidth, 75, 125, 5)
+    local windowPercent = ui.text(fonts, percentX, 359, percentWidth, 32, 15, "", ui.gold)
+    local effectivePercent = ui.text(fonts, percentX, 385, percentWidth, 22, 14, "", ui.muted)
     windowPercent:SetJustifyH("RIGHT")
     effectivePercent:SetJustifyH("RIGHT")
     function atlas.refreshWindowScaleSetting(scale)
@@ -854,8 +867,13 @@ function atlas.makeSettings(parent)
     windowSize:SetScript("OnValueChanged", function(_, value)
         if value ~= atlas.windowScale() then atlas.setWindowScale(value) end
     end)
-    ui.resetButton(fonts, resetX, 280, function() atlas.setWindowScale(100) end)
+    ui.resetButton(fonts, resetX, 359, function() atlas.setWindowScale(100) end)
     local movementX = 368
+    local guideAutoMarks = ui.accountCheckbox(fonts, movementX, 254, 338, "Автоотметки в свитках", "guideAutoMarks",
+        atlas.applyGuideAutoMarks)
+    ui.setFont(guideAutoMarks.caption, 16)
+    settingTooltip(guideAutoMarks, "Автоотметки в свитках",
+        "PawAtlas пробует определить выполнение шагов по данным игры. Твои ручные отметки имеют приоритет.")
     local movementFade = ui.accountCheckbox(fonts, movementX, 93, 338, "Прозрачность при движении", "windowMovementFade",
         atlas.refreshWindowMovementAlpha)
     ui.setFont(movementFade.caption, 16)
@@ -889,6 +907,8 @@ function atlas.makeSettings(parent)
         menu:SetHeight(listHeight + 16)
         choices:redraw()
         refreshSize()
+        refreshGuideSize()
+        guideAutoMarks:SetChecked(atlas.guideAutoMarksEnabled())
         atlas.refreshWindowScaleSetting()
         refreshMovementTransparency()
     end
@@ -912,7 +932,7 @@ function atlas.makeSettings(parent)
         local faint = CreateColor(.59, .46, .25, 0)
         local bronze = CreateColor(.59, .46, .25, .45)
         local middle = CreateColor(.37, .43, .44, .44)
-        local stops = { { 92, faint }, { 126, bronze }, { 213, middle }, { 292, bronze }, { 327, faint } }
+        local stops = { { 92, faint }, { 126, bronze }, { 254, middle }, { 371, bronze }, { 406, faint } }
         for i = 2, #stops do
             local top, bottom = stops[i - 1], stops[i]
             local line = ui.fill(fonts, 353, top[1], 1, bottom[1] - top[1], { 1, 1, 1 })

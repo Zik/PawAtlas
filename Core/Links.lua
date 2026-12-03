@@ -51,6 +51,7 @@ local function awaitLink(id, owner, event)
         id = id, owner = owner, chat = chat, event = event,
         text = chat:GetText(), expires = GetTime() + 5,
     }
+    if event == "QUEST_DATA_LOAD_RESULT" then request.nextQuestCheck = GetTime() + 1 end
     pending = request
     loader:RegisterEvent(event)
     loader:SetScript("OnUpdate", function()
@@ -59,6 +60,16 @@ local function awaitLink(id, owner, event)
             or current ~= chat or (current and current:GetText() ~= request.text)
             or (IsKeyDown and IsKeyDown("ESCAPE")) then
             atlas.cancelPendingLink()
+        elseif request.nextQuestCheck and GetTime() >= request.nextQuestCheck then
+            request.nextQuestCheck = GetTime() + 1
+            local link = atlas.sourceQuestReference(id)
+            if link then
+                atlas.cancelPendingLink()
+                insertLink(link)
+            elseif not request.retried then
+                request.retried = true
+                atlas.retryMissingQuestTitle(id)
+            end
         end
     end)
     C_Timer.After(5, function()
@@ -86,6 +97,10 @@ loader:SetScript("OnEvent", function(_, event, id, success)
     if event == "ITEM_DATA_LOAD_RESULT" then
         if request.id ~= id then return end
         if success then link = itemLink(id) end
+    elseif event == "QUEST_DATA_LOAD_RESULT" then
+        if request.id ~= id then return end
+        if success then link = atlas.sourceQuestReference(id) end
+        if not link then return end
     else
         link = atlas.nativeAchievementLink(request.id)
         if not link then return end
@@ -141,7 +156,27 @@ function atlas.previewMount(mount)
     atlas.cancelPendingLink()
     local id = positiveID(type(mount) == "table" and mount.id or mount)
     if not id or not DressUpMount then return false end
-    return DressUpMount(id) == true
+    if DressUpMount(id) == true then return true end
+
+    local journal = C_MountJournal
+    if journal and journal.GetMountInfoByID and journal.GetMountLink and DressUpMountLink then
+        local _, spell = journal.GetMountInfoByID(id)
+        local link = positiveID(spell) and journal.GetMountLink(spell)
+        local display = type(link) == "string" and link:match("|Hmount:%d+:(%d+)")
+        if positiveID(display) and DressUpMountLink(link) == true then return true end
+    end
+    if not SetCollectionsJournalShown or not COLLECTIONS_JOURNAL_TAB_INDEX_MOUNTS
+        or (InCombatLockdown and InCombatLockdown()) then return false end
+
+    -- The mount journal can use a fallback display when the dressing room cannot.
+    local getDisplays = journal and journal.GetMountAllCreatureDisplayInfoByID
+    local displays = getDisplays and getDisplays(id)
+    local first = displays and displays[1]
+    if not first or not positiveID(first.creatureDisplayID) then return false end
+    SetCollectionsJournalShown(true, COLLECTIONS_JOURNAL_TAB_INDEX_MOUNTS)
+    if not MountJournal or not MountJournal:IsVisible() or not MountJournal_SelectByMountID then return false end
+    MountJournal_SelectByMountID(id)
+    return true
 end
 
 function atlas.itemPreviewMount(itemID)
@@ -211,19 +246,26 @@ function atlas.linkSourceName(view, name, place)
     atlas.cancelPendingLink()
     local link
     if place and view and view.journalInstance and EJ_GetInstanceInfo then
-        link = select(8, EJ_GetInstanceInfo(view.journalInstance))
-    elseif not place and view and view.journalEncounter and EJ_GetEncounterInfo then
-        link = select(5, EJ_GetEncounterInfo(view.journalEncounter))
+        local title, _, _, _, _, _, _, reference = EJ_GetInstanceInfo(view.journalInstance)
+        if title == name then link = reference end
+    elseif not place and view then
+        if atlas.bossTargetLabel then
+            local label, reference = atlas.bossTargetLabel(view)
+            if label == name then link = reference end
+        elseif view.journalEncounter and EJ_GetEncounterInfo then
+            link = select(5, EJ_GetEncounterInfo(view.journalEncounter))
+        end
     end
     -- Vendors and open-world NPCs have no journal chat link. Insert their
     -- visible name rather than fabricating a unit GUID or an unsupported link.
-    if type(link) ~= "string" or not link:find("|H", 1, true) then link = name end
+    if (issecretvalue and issecretvalue(link)) or type(link) ~= "string" or not link:find("|H", 1, true) then link = name end
     return insertLink(link)
 end
 
 local function sourceLabel(text)
     if type(text) ~= "string" then return end
     local label = text:match("|h(.-)|h") or text
+    label = label:gsub("\194\160", " ")
     return label:match("^%[(.*)%]$") or label
 end
 
@@ -350,14 +392,95 @@ local function missionReference(id)
     if tonumber(missionID) == id and #instance == 16 then return link, payload end
 end
 
+function atlas.sourceFriendship(id)
+    local getter = C_GossipInfo and C_GossipInfo.GetFriendshipReputation
+    local info = getter and getter(id)
+    if not info or (issecretvalue and issecretvalue(info.friendshipFactionID))
+        or type(info.friendshipFactionID) ~= "number" or info.friendshipFactionID <= 0 then return end
+    local name, rank = info.name, info.reaction
+    if issecretvalue and issecretvalue(name) or type(name) ~= "string" or name == "" then name = nil end
+    if issecretvalue and issecretvalue(rank) or type(rank) ~= "string" or rank == "" then rank = nil end
+    return name, rank
+end
+
+local function findFactionIndex(api, id)
+    for index = 1, api.GetNumFactions() do
+        local info = api.GetFactionDataByIndex(index)
+        if info and info.factionID == id then return index end
+    end
+end
+
+local function revealFaction(api, id, first, last)
+    for index = first, last do
+        local info = api.GetFactionDataByIndex(index)
+        if info and info.factionID == id then return index end
+        if info and info.isHeader and info.isCollapsed then
+            local before = api.GetNumFactions()
+            api.ExpandFactionHeader(index)
+            local found = revealFaction(api, id, index + 1, index + api.GetNumFactions() - before)
+            if found then return found end
+            api.CollapseFactionHeader(index)
+        end
+    end
+end
+
+local restoreLegacyReputations, reputationFrameHooked
+local function restoreLegacyFilter()
+    if restoreLegacyReputations then
+        restoreLegacyReputations = nil
+        if C_Reputation.AreLegacyReputationsShown() then C_Reputation.SetLegacyReputationsShown(false) end
+    end
+end
+
+local function openFactionReference(id)
+    local api = C_Reputation
+    if not api or not api.GetNumFactions or not api.GetFactionDataByIndex or not api.SetSelectedFaction
+        or not ToggleCharacter or (InCombatLockdown and InCombatLockdown()) then return false end
+    ToggleCharacter("ReputationFrame", true)
+    local frame = ReputationFrame
+    if not frame or not frame:IsVisible() then return false end
+
+    local function findOrReveal()
+        local index = findFactionIndex(api, id)
+        if not index and api.ExpandFactionHeader and api.CollapseFactionHeader then
+            index = revealFaction(api, id, 1, api.GetNumFactions())
+        end
+        return index
+    end
+
+    local index = findOrReveal()
+    if not index and api.AreLegacyReputationsShown and api.SetLegacyReputationsShown
+        and not api.AreLegacyReputationsShown() then
+        if not reputationFrameHooked then
+            frame:HookScript("OnHide", restoreLegacyFilter)
+            reputationFrameHooked = true
+        end
+        restoreLegacyReputations = true
+        api.SetLegacyReputationsShown(true)
+        index = findOrReveal()
+        if not index then restoreLegacyFilter() end
+    end
+    if not index then return false end
+
+    api.SetSelectedFaction(index)
+    frame:Update()
+    if frame.ScrollBox and frame.ScrollBox.ScrollToElementDataByPredicate and ScrollBoxConstants then
+        frame.ScrollBox:ScrollToElementDataByPredicate(function(info) return info.factionID == id end, ScrollBoxConstants.AlignCenter)
+    end
+    return true
+end
+
 function atlas.openSourceReference(link, owner, displayedText)
     if type(link) ~= "string" then return false end
     local payload = link:match("|H([^|]+)|h") or link
     local questID = positiveID(payload:match("^quest:(%d+):") or payload:match("^quest:(%d+)$"))
     local itemID = positiveID(payload:match("^item:(%d+):") or payload:match("^item:(%d+)$"))
+    local spellID = positiveID(payload:match("^spell:(%d+):") or payload:match("^spell:(%d+)$"))
     local missionID = positiveID(payload:match("^pawatlasmission:(%d+)$"))
     if questID then return openQuestReference(link, questID, owner, displayedText) end
     pendingQuestPreview = nil
+    local factionID = positiveID(payload:match("^pawatlasfaction:(%d+)$"))
+    if factionID then return openFactionReference(factionID) end
     local instanceID = atlas.sourceJournalInstanceID(payload)
     if instanceID and atlas.openPlace then
         local err = atlas.openPlace({ journalInstance = instanceID })
@@ -373,6 +496,9 @@ function atlas.openSourceReference(link, owner, displayedText)
                 reference = ("|H%s|h[%s]|h"):format(payload, label)
             end
         end
+    elseif spellID then
+        reference = atlas.sourceSpellReference(spellID, sourceLabel(displayedText))
+        if reference then payload = reference:match("|H([^|]+)|h") end
     elseif missionID then
         reference, payload = missionReference(missionID)
         -- A static mission ID can open the Blizzard tooltip without an offer instance.
@@ -410,10 +536,19 @@ function atlas.linkSource(link, owner, displayedText)
         return awaitLink(id, owner, "RECEIVED_ACHIEVEMENT_LIST")
     end
     if kind == "quest" then
-        return insertLink(questReference(link, id, displayedText))
+        local reference = questReference(link, id, displayedText)
+        if reference then return insertLink(reference) end
+        if not (C_QuestLog and C_QuestLog.RequestLoadQuestByID) then return false end
+        return awaitLink(id, owner, "QUEST_DATA_LOAD_RESULT")
+    end
+    if kind == "spell" then
+        return insertLink(atlas.sourceSpellReference(id, sourceLabel(displayedText or link:match("|h(.-)|h"))))
     end
     if kind == "pawatlasmission" then
         return insertLink(missionReference(id) or sourceLabel(displayedText or link:match("|h(.-)|h")))
+    end
+    if kind == "pawatlasfaction" then
+        return insertLink(atlas.sourceFriendship(id) or sourceLabel(displayedText or link:match("|h(.-)|h")))
     end
     return false
 end

@@ -208,3 +208,127 @@ function ui.scrollingList(parent, x, y, width, step, capacity, smooth, cornerPad
     end
     return list
 end
+
+function ui.dragGrip(row, x, y)
+    local dots = {}
+    for i = 0, 5 do
+        local dot = ui.fill(row, x + i % 2 * 4, y + math.floor(i / 2) * 4, 2, 2, ui.gold)
+        dot:SetDrawLayer("ARTWORK")
+        dots[#dots + 1] = dot
+    end
+    return dots
+end
+
+local function characterReorderKey(character)
+    return character.guid, character.pinned == true
+end
+
+function ui.enableCharacterReorder(list, step)
+    ui.enableRowReorder(list, step, characterReorderKey, atlas.moveAccountCharacter)
+end
+
+function ui.enableRowReorder(list, step, keyFor, move)
+    local width, capacity = list:GetWidth(), #list.rows
+    local overlay = CreateFrame("Frame", nil, list)
+    overlay:SetAllPoints(list)
+    overlay:SetFrameLevel(list:GetFrameLevel() + 8)
+    overlay:EnableMouse(false)
+    local marker = ui.fill(overlay, 2, 0, width - 12, 2, ui.gold)
+    marker:Hide()
+    local drag
+
+    local function rowKey(index)
+        local item = list.items[index]
+        if item then return keyFor(item) end
+    end
+    function list:canReorder(index)
+        local id, group = rowKey(index)
+        local previous, previousGroup = rowKey(index - 1)
+        local following, followingGroup = rowKey(index + 1)
+        return id ~= nil and (previous ~= nil and previousGroup == group or following ~= nil and followingGroup == group)
+    end
+
+    local function updateDrag(_, elapsed)
+        local x, y = GetCursorPosition()
+        local scale = list:GetEffectiveScale()
+        local left, top = list:GetLeft(), list:GetTop()
+        local height = list:GetHeight()
+        drag.anchor = nil
+        if left and top then x, y = x / scale - left, top - y / scale end
+        if not left or not top or x < 0 or x > width - 8 or y < 0 or y >= height then
+            drag.edge, drag.elapsed = nil, 0
+            marker:Hide()
+            return
+        end
+
+        local edge
+        if y < 12 and list.offset > 0 then edge = -1 end
+        if y > height - 12 and list.offset + capacity < #list.items then edge = 1 end
+        if edge ~= drag.edge then drag.edge, drag.elapsed = edge, 0 end
+        if edge and elapsed then
+            drag.elapsed = drag.elapsed + elapsed
+            if drag.elapsed >= .22 then
+                drag.elapsed = 0
+                list:scroll(edge)
+            end
+        end
+
+        local slot = math.floor(y / step)
+        local index = list.offset + slot + 1
+        local after = y - slot * step >= step / 2
+        local anchorID, group = rowKey(index)
+        local neighbor = rowKey(index + (after and 1 or -1))
+        if not anchorID or group ~= drag.group or anchorID == drag.id or neighbor == drag.id then
+            marker:Hide()
+            return
+        end
+
+        drag.anchor, drag.after = anchorID, after
+        local line = (slot + (after and 1 or 0)) * step - 1
+        if line ~= drag.line then
+            marker:ClearAllPoints()
+            marker:SetPoint("TOPLEFT", overlay, "TOPLEFT", 2, -line)
+            drag.line = line
+        end
+        marker:Show()
+    end
+
+    local function stopDrag()
+        if not drag then return end
+        drag = nil
+        list.dragID = nil
+        overlay:SetScript("OnUpdate", nil)
+        marker:Hide()
+        for _, row in ipairs(list.rows) do row:SetAlpha(1) end
+    end
+    list.cancelReorder = stopDrag
+    list:HookScript("OnHide", stopDrag)
+    for _, row in ipairs(list.rows) do
+        row:RegisterForDrag("LeftButton")
+        row:HookScript("OnMouseDown", function(self) self.didReorderDrag = nil end)
+        local click = row:GetScript("OnClick")
+        row:SetScript("OnClick", function(self, ...)
+            if not self.didReorderDrag and not drag then click(self, ...) end
+        end)
+        row:SetScript("OnDragStart", function(self, button)
+            if button ~= "LeftButton" then return end
+            self.didReorderDrag = true
+            if drag or not self.draggable or not self.item then return end
+            local id, group = keyFor(self.item)
+            if not id then return end
+            drag = { id = id, group = group, button = self, elapsed = 0 }
+            list.dragID = id
+            if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+            self:SetAlpha(.48)
+            updateDrag()
+            overlay:SetScript("OnUpdate", updateDrag)
+        end)
+        row:SetScript("OnDragStop", function(self)
+            if not drag or drag.button ~= self then return end
+            updateDrag()
+            local result = drag
+            stopDrag()
+            if result.anchor then move(result.id, result.anchor, result.after) end
+        end)
+    end
+end

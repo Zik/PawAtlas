@@ -4,7 +4,7 @@ local _, atlas = ...
 atlas.uniqueMounts = {
     -- Amara's account: https://www.reddit.com/r/wow/comments/ju95lk/comment/gcbs7ii/
     [32] = {
-        spell = 10790, name = "Бенгальский тигр", englishName = "Bengal Tiger",
+        spell = 10790, name = "Тигр", englishName = "Bengal Tiger",
         expansion = "Classic", icon = "Interface\\Icons\\Ability_Mount_JungleTiger",
         state = "unavailable", unique = true, source = "Недоступно для получения",
         history = "Blizzard подарила этого тигра Амаре в рамках программы Make-A-Wish. Получить его в игре нельзя.",
@@ -23,7 +23,7 @@ atlas.uniqueMounts = {
 
 -- Rarity, DB/Mounts/TheBurningCrusade.lua. Odds are per eligible loot attempt.
 atlas.mounts = {
-    { id = 183, name = "Пепел Ал’ара", english = "Ashes of Al'ar", boss = "Кель’тас Солнечный Скиталец",
+    { id = 183, name = "Пепел Ал'ара", english = "Ashes of Al'ar", boss = "Кель'тас Солнечный Скиталец",
       expansion = "BurningCrusade", journalInstance = 749, journalEncounter = 1576,
       place = "Крепость Бурь · Око", kind = "Рейд", odds = 100, art = "Phoenix", encounter = 733, map = 550, difficulties = { [4] = true } },
     { id = 185, name = "Повелитель воронов", english = "Raven Lord", boss = "Анзу",

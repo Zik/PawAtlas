@@ -337,9 +337,40 @@ local function probability(rate, attempts)
     return perAttempt, attempts == 0 and 0 or math.min(1, 1 - (1 - perAttempt) ^ attempts)
 end
 
+function atlas.anniversaryDropProgress(mount, entry)
+    local route = atlas.anniversaryRoutes[mount.id]
+    local attempts = atlas.anniversaryAttempts(mount, entry.npc)
+    local bossRates = atlas.anniversaryLootRates[entry.npc]
+    local item = atlas.lootItems[mount.id]
+    local rate = route.ordinaryRateReference and item and item.rate or bossRates and bossRates[mount.id]
+    local perAttempt, cumulative = probability(rate, attempts)
+    return { attempts = attempts, perAttempt = perAttempt, cumulative = cumulative }
+end
+
+function atlas.localRiftAttempts(mount, baseline, snapshot)
+    local finalsKey, boxesKey = "rift:" .. mount.id, "mount:" .. mount.id
+    local characters = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.characters
+    local finals, boxes, delta, counts = 0, 0, 0, snapshot and {} or nil
+    for guid, character in pairs(type(characters) == "table" and characters or {}) do
+        local stages = type(character) == "table" and character.stageAttempts
+        if type(stages) == "table" and not (atlas.isCharacterSuppressed and atlas.isCharacterSuppressed(guid)) then
+            local finalCount, boxCount = stages[finalsKey], stages[boxesKey]
+            finalCount = number(finalCount) and math.floor(finalCount) or 0
+            boxCount = number(boxCount) and math.floor(boxCount) or 0
+            local count = finalCount + boxCount
+            finals, boxes = finals + finalCount, boxes + boxCount
+            if baseline then delta = delta + math.max(0, count - (baseline[guid] or 0)) end
+            if counts then counts[guid] = count end
+        end
+    end
+    return finals + boxes, delta, counts, finals, boxes
+end
+
 function atlas.timeRiftAttemptProgress(mount)
     if not timeRiftSource(mount.id) then return end
-    return { finals = atlas.rawStageAttempts("rift:" .. mount.id), boxes = atlas.rawStageAttempts("mount:" .. mount.id) }
+    local raw, _, _, finals, boxes = atlas.localRiftAttempts(mount)
+    local attempts = atlas.withImportedRiftAttempts and atlas.withImportedRiftAttempts(mount, raw) or raw
+    return { attempts = attempts, finals = finals, boxes = boxes }
 end
 
 function atlas.localIslandAttempts(mount, baseline, snapshot)
@@ -534,10 +565,10 @@ function atlas.rewardAttemptProgress(mount, stageKey, forCatalog)
     if not definition or not atlas.rewardChanceEligible(mount) then return end
     local rift = atlas.timeRiftAttemptProgress(mount)
     if rift then
-        local attempts = rift.finals + rift.boxes
+        local attempts = rift.attempts
         local referencePerAttempt, referenceCumulative = probability(definition.riftProgressRate, attempts)
         return { item = definition.item, method = definition.method, attempts = attempts,
-            finals = rift.finals, boxes = rift.boxes, referencePerAttempt = referencePerAttempt,
+            timeRift = true, referencePerAttempt = referencePerAttempt,
             referenceCumulative = referenceCumulative }
     end
     local container = atlas.mountRewardContainerRewards and atlas.mountRewardContainerRewards[mount.id]
@@ -1201,6 +1232,20 @@ function atlas.notifyMountAttempt(mount, fromCreatureLoot)
     end, nil, fromCreatureLoot)
 end
 
+function atlas.notifyAnniversaryAttempt(id, boss)
+    if not attemptChatEnabled() then return end
+    local progress = atlas.anniversaryDropProgress({ id = id }, boss)
+    local item = atlas.anniversaryRoutes[id].item
+    retryAttemptMessage(function()
+        local needed = uncollected(id)
+        if needed == false then return true end
+        local name = needed and safe(C_MountJournal.GetMountInfoByID, id)
+        if type(name) ~= "string" or name == "" then return false end
+        output(name, progress.attempts, progress.cumulative, progress.perAttempt, item)
+        return true
+    end, nil, true)
+end
+
 function atlas.notifyKillStatistic(id, fromLoot)
     if notificationGuard or not attemptChatEnabled() then return end
     -- Tracking calls once per confirmed increase after saving the statistic and
@@ -1269,7 +1314,7 @@ local function cooldownAvailable(character, definition)
     return false
 end
 
-local function increment(entry, variant, amount, credited, character, fromLoot, loot)
+local function increment(entry, variant, amount, credited, character, fromLoot, loot, silent, covered)
     character = character or record()
     if not character or not eligible(variant, loot and loot.heldBeforeLoot)
         or not cooldownAvailable(character, entry.definition) then return false end
@@ -1282,14 +1327,14 @@ local function increment(entry, variant, amount, credited, character, fromLoot, 
     local _, id = acquisitionReward(definition.key)
     local rift = timeRiftSource(id)
     local method = variant.method or definition.method
-    local split = method == "USE" and not rift and amount > 1 and attemptChatEnabled()
+    local split = method == "USE" and not rift and amount > 1 and not silent and attemptChatEnabled()
     local step = split and 1 or amount
-    local guid = atlas.recordImportedStatistic and not rift and safe(UnitGUID, "player")
+    local guid = atlas.recordImportedStatistic and not rift and not covered and safe(UnitGUID, "player")
     local previous = character.stageAttempts[definition.key]
     previous = number(previous) and math.floor(previous) or 0
     for offset = step, amount, step do
         character.stageAttempts[definition.key] = previous + offset
-        if atlas.recordImportedStatistic and not rift then atlas.recordImportedStatistic(definition.key, guid, step) end
+        if guid then atlas.recordImportedStatistic(definition.key, guid, step) end
         -- Freeze each total before the next opening changes account or import progress.
         if split then
             queueStageAttemptMessage(entry, total(definition.key), variant.rate or definition.rate, true, fromLoot)
@@ -1308,19 +1353,25 @@ local function increment(entry, variant, amount, credited, character, fromLoot, 
     end
     if rift and method == "USE" then
         timeRifts.countBox(id, count, amount)
-    elseif not split then
+    elseif not silent and not split then
         queueStageAttemptMessage(entry, count, variant.rate or definition.rate, method == "USE", fromLoot)
     end
     return true
 end
 
-function atlas.recordBossLootStage(id, character, credited)
+function atlas.recordBossLootStage(id, character, credited, silent, covered)
     local entry = stages["mount:" .. id]
     if entry then
         -- The caller has verified this chest's exact map and mode. The normal
         -- encounter can have different difficulty restrictions.
-        return increment(entry, { method = "SPECIAL" }, 1, credited, character, true)
+        return increment(entry, { method = "SPECIAL" }, 1, credited, character, true, nil, silent, covered)
     end
+end
+
+function atlas.notifyBossLootStage(id)
+    local key = "mount:" .. id
+    local entry = stages[key]
+    if entry then queueStageAttemptMessage(entry, total(key), entry.definition.rate, false, true) end
 end
 
 local function opportunityLocks(entry, npc)
@@ -1427,14 +1478,12 @@ local function resolveItemSpell(item)
     end
 end
 
-local function registerPrerequisite(id, item, container)
+local function registerPrerequisite(id, item, silent)
     if not number(item) or item <= 0 then return end
-    local grant = atlas.guaranteedRewards and atlas.guaranteedRewards[id]
-    local reagent = grant and grant.reagent
     prerequisiteOwners[item] = prerequisiteOwners[item] or {}
-    -- Keep container ownership for reward identification, even on overlapping routes.
+    -- Keep silent materials and containers indexed so they cannot be mistaken for mount drops.
     local owners = prerequisiteOwners[item]
-    owners[id] = owners[id] ~= false and not container and not (reagent and reagent.item == item and reagent.hideLootMessage)
+    owners[id] = owners[id] ~= false and not silent
 end
 
 local function indexEntries(index, ids, key, entry)
@@ -1453,22 +1502,23 @@ local function buildStages()
     for id, source in pairs(atlas.timeRiftSources or {}) do
         local reward = atlas.attemptStages[id] and atlas.attemptStages[id].reward
         if number(source.instance) and number(source.criterion) and reward and number(reward.item) then
-            local routes = timeRifts.byInstance[source.instance]
-            if not routes then routes = {}; timeRifts.byInstance[source.instance] = routes end
-            routes[id] = source
+            timeRifts.byInstance[source.instance] = source.criterion
             timeRifts.byItem[reward.item] = id
         end
     end
+    -- Rarity counts every completed timeway, including Azmerloth (Map.db2 #2586).
+    if next(timeRifts.byInstance) then timeRifts.byInstance[2586] = 60685 end
     for _, mount in ipairs(atlas.mounts or {}) do mountsByID[mount.id] = mount end
     for id, grant in pairs(atlas.guaranteedRewards or {}) do
-        if grant.reagent then registerPrerequisite(id, grant.reagent.item) end
+        local reagent = grant.reagent
+        if reagent then registerPrerequisite(id, reagent.item, reagent.hideLootMessage or (reagent.required or 1) > 1) end
     end
     for id, container in pairs(atlas.mountRewardContainerRewards or {}) do
         registerPrerequisite(id, container.item, true)
     end
     for id, loot in pairs(atlas.lootItems or {}) do
         if loot.basis == "open" or loot.basis == "cage" or loot.basis == "egg" or loot.basis == "ingredient" then
-            registerPrerequisite(id, loot.item, loot.basis == "open" or loot.basis == "cage")
+            registerPrerequisite(id, loot.item, loot.basis == "open" or loot.basis == "cage" or (loot.required or 1) > 1)
         end
     end
     for id, definitions in pairs(atlas.attemptStages or {}) do
@@ -1476,7 +1526,7 @@ local function buildStages()
         local prerequisite = definitions.item
         if prerequisite and prerequisite.item and not prerequisite.historical then
             for _, item in ipairs(prerequisite.collectedItems or { prerequisite.item }) do
-                registerPrerequisite(id, item)
+                registerPrerequisite(id, item, (prerequisite.required or 1) > 1)
             end
         end
         for _, item in ipairs(collectionItems(definitions.item) or {}) do collectionReceipts[item] = true end
@@ -1598,8 +1648,9 @@ end
 
 local function countRiftAttempt(context, id, source, count, earlier)
     local key = "mount:" .. id
-    local otherKey = source == "riftFinal" and key or "rift:" .. id
-    local total = count + atlas.rawStageAttempts(otherKey)
+    local progress = atlas.timeRiftAttemptProgress({ id = id })
+    local routeCount = source == "riftFinal" and progress.finals or progress.boxes
+    local total = progress.attempts - (routeCount - count)
     local attempt = { source = source, count = count, total = total }
     if not earlier then
         context.counts[id] = attempt
@@ -1617,17 +1668,11 @@ function timeRifts.complete(criterion, scenarioEvent)
     -- Both signals describe the same visit, even if the achievement no longer updates.
     if scenarioEvent then
         if scenarioCompletion() ~= true then return end
-    elseif not number(criterion) then return end
-    local routes = timeRifts.byInstance[visit.instance]
+    elseif not number(criterion) or timeRifts.byInstance[visit.instance] ~= criterion then return end
     local eligibleMounts = {}
-    local matched
-    for id, source in pairs(routes) do
-        if scenarioEvent or source.criterion == criterion then
-            matched = true
-            if riftEligible(source) then eligibleMounts[id] = true end
-        end
+    for _, id in pairs(timeRifts.byItem) do
+        if riftEligible(timeRiftSource(id)) then eligibleMounts[id] = true end
     end
-    if not matched then return end
     local character = record()
     if not character then return end
     visit.completed, visit.expires = true, now() + timeRifts.receiptWindow
@@ -2211,6 +2256,7 @@ local function onEncounter(encounter, difficulty)
     recentEvents[key] = now() + 30
     apply("ENCOUNTER", function(v, definition)
         local id = tonumber(definition.key:match("^mount:(%d+)$"))
+        if id and atlas.tracksBossVictory and atlas.tracksBossVictory(id, encounter, difficulty) then return false end
         if difficulty == 8 and atlas.challengeLootContainers and atlas.challengeLootContainers[id] then return false end
         return contains(v.encounters, encounter) and (not v.difficulties or contains(v.difficulties, difficulty))
     end, nil, encounter)

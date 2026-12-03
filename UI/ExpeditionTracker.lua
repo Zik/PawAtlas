@@ -220,16 +220,19 @@ function atlas.setExpeditionPinned(value)
 end
 
 local function openTarget(mount)
-    local points = atlas.mountLocations(mount)
-    local point = #points == 1 and points[1]
-    if point and type(point.map) == "number" and type(point.x) == "number" and type(point.y) == "number"
-        and point.x >= 0 and point.x <= 1 and point.y >= 0 and point.y <= 1 then
-        return atlas.openSource({}, point)
+    if not mount.planRoute then
+        local points = atlas.mountLocations(mount)
+        local point = #points == 1 and points[1]
+        if point and type(point.map) == "number" and type(point.x) == "number" and type(point.y) == "number"
+            and point.x >= 0 and point.x <= 1 and point.y >= 0 and point.y <= 1 then
+            return atlas.openSource({}, point)
+        end
     end
-    if not atlas.openMountCard(mount.id) then return L("Нет данных") end
+    if not atlas.openMountCard(mount.id, mount.planRoute) then return L("Нет данных") end
 end
 
 function atlas.planTargetSummary(mount)
+    if mount.planRoute then return end
     if not mount.kind or (mount.journalOnly and not mount.indexed) then return end
     if mount.unavailable or mount.availability or mount.trackingCompatible == false then return end
     local stages = atlas.attemptStages and atlas.attemptStages[mount.id]
@@ -276,7 +279,8 @@ end
 
 function atlas.planLootCompletion(mount, guid)
     if not mount.kind or (mount.journalOnly and not mount.indexed) then return end
-    local accountState, _, accountExpires = atlas.accountLootLockout(mount)
+    local accountState, _, accountExpires
+    if not mount.planRoute then accountState, _, accountExpires = atlas.accountLootLockout(mount) end
     if accountState then
         if accountState == "attempt" then return L("Попытка использована"), true, accountExpires end
         return
@@ -308,6 +312,7 @@ local function showRowTooltip(row)
     if not row.item then return end
     if not GameTooltip:IsOwned(row) then GameTooltip:SetOwner(row, "ANCHOR_RIGHT") end
     ui.tooltipTitle(ui.coloredMountName(row.item), unpack(ui.paper))
+    if row.routePlace then ui.tooltipLine(row.routePlace, unpack(ui.muted)) end
     if row.lootStatus then
         ui.tooltipLine(row.lootStatus, unpack(row.lootStatusColor or row.complete and ui.mint or ui.muted))
     end
@@ -541,7 +546,12 @@ function atlas.createExpeditionWindow(name, onTargetClick)
         row.stats, row.lootStatus, row.complete = stats, status, complete
         row.lootStatusColor = ui.completedPlanStatusColor(status)
         row.displayName = atlas.displayMountName(mount)
-        row.name:SetTextColor(unpack(frame.pinnedID == mount.id and ui.gold or ui.paper))
+        local source = atlas.eventSourceForMount(mount)
+        local place = mount.planRoute and ui.planSourcePlace(mount, nil, source) or atlas.eventSourcePlace(source)
+        if place == "" then place = nil end
+        row.routePlace = place
+        if place then row.displayName = row.displayName .. " · " .. place end
+        row.name:SetTextColor(unpack(frame.pinnedKey == (mount.planKey or mount.id) and ui.gold or ui.paper))
         local textAlpha = complete and .7 or 1
         row.name:SetAlpha(textAlpha)
         row.attempts:SetText(attempts)
@@ -563,14 +573,14 @@ function atlas.createExpeditionWindow(name, onTargetClick)
         self.characterGUID = selectedCharacter()
         list:redraw()
     end
-    function frame:refresh(profileID, mounts, pinnedID)
+    function frame:refresh(profileID, mounts, pinnedKey)
         if self.profileID ~= profileID then list:resetScroll() end
         if self.profileID ~= profileID or list.items ~= mounts then
             for _, profile in ipairs(atlas.planProfiles()) do
                 if profile.id == profileID then self:setTitle(profile.name); break end
             end
         end
-        self.profileID, self.pinnedID = profileID, pinnedID
+        self.profileID, self.pinnedKey = profileID, pinnedKey
         list.items = mounts
         list:SetShown(#mounts > 0)
         self.empty:SetShown(#mounts == 0)

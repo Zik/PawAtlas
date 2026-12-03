@@ -57,6 +57,7 @@ function atlas.makePlannerRoster(parent)
     if UISpecialFrames then table.insert(UISpecialFrames, frame:GetName()) end
 
     local title = ui.text(frame, 17, 9, 320, 27, 17, "", ui.gold)
+    title.atlasGameText = true
     title:SetWordWrap(false)
     local header = CreateFrame("Frame", nil, frame)
     header:SetPoint("TOPLEFT")
@@ -100,6 +101,20 @@ function atlas.makePlannerRoster(parent)
         local column = columns[first + owner.slot - 1]
         if not item or not column then return end
         local mode = item.modes[column.key]
+        if frame.mount.planRouteData then
+            if not GameTooltip:IsOwned(owner) then GameTooltip:SetOwner(owner, "ANCHOR_RIGHT") end
+            GameTooltip:ClearLines()
+            ui.tooltipTitle(column.boss, unpack(ui.gold))
+            local remaining = mode and mode.expires and mode.expires - GetServerTime()
+            local state = remaining and remaining > 0 and mode.state
+            ui.tooltipLine(L(state == "attempt" and "Нельзя получить добычу" or state == "available"
+                and "Можно получить добычу" or "Нет данных"), unpack(ui.paper))
+            if state == "attempt" then
+                GameTooltip:AddDoubleLine(L("До сброса"), SecondsToTime(remaining), ui.muted[1], ui.muted[2], ui.muted[3], unpack(ui.paper))
+            end
+            GameTooltip:Show()
+            return
+        end
         local save, index = atlas.raidSaveForCharacter(item.character.guid, mode)
         if not GameTooltip:IsOwned(owner) then GameTooltip:SetOwner(owner, "ANCHOR_RIGHT") end
         GameTooltip:ClearLines()
@@ -206,19 +221,49 @@ function atlas.makePlannerRoster(parent)
     end
     function frame:refresh()
         local mount = self.mount
+        local route = mount.planRouteData
+        local eventSource = atlas.eventSourceForMount(mount)
+        local eventBoss = atlas.eventSourceBoss(eventSource)
+        if route then
+            local place = ui.planSourcePlace(mount, nil, eventSource)
+            title:SetText(route.alternatives and place or eventBoss or place)
+        elseif atlas.worldBossLocks[mount.id] then
+            local fallback = atlas.getLocale() == "enUS" and mount.englishBoss or mount.boss
+            if fallback then fallback = atlas.displayName(fallback, "target") end
+            local boss = eventBoss or atlas.sourceNpcLabel(atlas.sourceCreatureID(mount, mount), fallback)
+            title:SetText(boss or L("Мировой босс"))
+        else
+            local instance = mount.journalInstance and EJ_GetInstanceInfo and EJ_GetInstanceInfo(mount.journalInstance)
+            local place = atlas.sourcePlaceLabel(mount.sourceMap, mount.place, mount.englishPlace, atlas.displayName)
+            title:SetText(eventBoss or instance or atlas.summaryLocationName(mount, place, true) or L("Рейд"))
+        end
         local rows, seen = {}, {}
         columns = {}
-        local function column(key, label)
+        local function column(key, label, boss)
             if not seen[key] then
-                columns[#columns + 1] = { key = key, label = label }
+                columns[#columns + 1] = { key = key, label = label, boss = boss }
                 seen[key] = true
             end
         end
+        if route then
+            local function addBoss(source)
+                if source.kind ~= "loot" or source.frequency ~= "daily" or not source.npc then return end
+                local name = atlas.eventSourceBoss(source)
+                column(source.npc, route.alternatives and name or L("Статус"), name)
+            end
+            addBoss(route)
+            for _, other in ipairs(route.alternatives or {}) do addBoss(other) end
+        end
         local function addCharacter(character)
             local state, _, expires, progress = atlas.planCharacterStatus(mount, character.guid)
-            local modes = atlas.bossDifficultyLockouts(mount, nil, character.guid)
+            local modes = not route and atlas.bossDifficultyLockouts(mount, nil, character.guid) or {}
             local values, modeByKey = {}, {}
-            if #modes == 0 then
+            if route then
+                for _, entry in ipairs(progress and progress.entries or {}) do
+                    modeByKey[entry.npc] = entry
+                    values[entry.npc] = entry.state == "attempt" or entry.state == "available" and L("Можно идти")
+                end
+            elseif #modes == 0 then
                 column("status", L("Статус"))
                 values.status = (state == "boss" or state == "attempt") or (not atlas.worldBossLocks[mount.id] and L(ui.planStatusLabel(state, mount)))
                 if state == "partial" and progress then
@@ -279,12 +324,6 @@ function atlas.makePlannerRoster(parent)
     function frame:open(mount, characterGUID)
         self.mount, self.characterGUID = mount, characterGUID
         first, list.offset = 1, 0
-        if atlas.worldBossLocks[mount.id] then
-            title:SetText(mount.boss and atlas.displayName(mount.boss, "target") or L("Мировой босс"))
-        else
-            local instance = mount.journalInstance and EJ_GetInstanceInfo and EJ_GetInstanceInfo(mount.journalInstance)
-            title:SetText(instance or atlas.summaryLocationName(mount, mount.place) or L("Рейд"))
-        end
         ui.hideTooltipIn(parent)
         self:refresh()
         self:Show()

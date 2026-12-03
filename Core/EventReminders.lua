@@ -4,18 +4,27 @@ atlas.addTranslations("enUS", {
 })
 
 local sources = atlas.eventReminderSources or {}
+local calendarSources = atlas.mountCalendarSources or {}
 local groups, holidaysByID, bossesByQuest = {}, {}, {}
-for id, holiday in pairs(atlas.eventReminderHolidays or {}) do
+local function indexHoliday(id, holiday)
     local key = "holiday:" .. id
-    groups[key] = { key = key, name = holiday.name, englishName = holiday.englishName, icon = holiday.icon, mounts = {} }
-    holidaysByID[id] = groups[key]
-    for _, alias in ipairs(holiday.ids or {}) do holidaysByID[alias] = groups[key] end
+    local group = { key = key, name = holiday.name, englishName = holiday.englishName, icon = holiday.icon, mounts = {} }
+    holidaysByID[id] = group
+    for _, alias in ipairs(holiday.ids or {}) do holidaysByID[alias] = group end
+    return group
+end
+for id, holiday in pairs(atlas.eventReminderHolidays or {}) do
+    local group = indexHoliday(id, holiday)
+    groups[group.key] = group
+end
+for id, holiday in pairs(atlas.mountCalendarHolidays or {}) do
+    if not holidaysByID[id] then indexHoliday(id, holiday) end
 end
 for mountID, rule in pairs(sources) do
     if rule.worldQuest then
         local key = "worldQuest:" .. rule.worldQuest
         if not groups[key] then
-            groups[key] = { key = key, worldQuest = rule.worldQuest, name = rule.boss, englishName = rule.englishBoss,
+            groups[key] = { key = key, worldQuest = rule.worldQuest, source = rule,
                 icon = rule.bossIcon, mounts = {} }
             bossesByQuest[rule.worldQuest] = groups[key]
         end
@@ -29,11 +38,67 @@ for mountID, rule in pairs(sources) do
 end
 local sent, itemLoads, calendarReady, queued = {}, {}, false, false
 local itemRetryDelays = { 2, 5, 10 }
+local anniversary = holidaysByID[1808]
+local calendarEvents, anniversaryState, anniversaryYear, knownAnniversaryState, knownAnniversaryYear
+local calendarQueued, calendarRequested, calendarRetried, calendarTimer, anniversaryResetAt
 local queue
 local entryGeneration, loadingScreen, deliveryReady = 0, false, false
 local function readable(value) return not (issecretvalue and issecretvalue(value)) end
 local function number(value)
     return readable(value) and type(value) == "number" and value >= 0 and value < math.huge
+end
+
+function atlas.eventSourceForMount(mount)
+    if not mount then return end
+    local rule = sources[mount.id]
+    if mount.planRoute == "anniversary" then
+        rule = (atlas.anniversaryRoutes or {})[mount.id]
+    elseif not rule or not rule.worldQuest then
+        return
+    end
+    if rule and rule.spell == mount.spell then return rule end
+end
+
+function atlas.eventPointSource(mount, point)
+    if not point then return end
+    if point.eventSource then return point.eventSource end
+    if not mount then return end
+    local route = (atlas.anniversaryRoutes or {})[mount.id]
+    if route and route.spell == mount.spell then
+        if point == route then return route end
+        for _, other in ipairs(route.alternatives or {}) do
+            if point == other then return other end
+        end
+    end
+    local source = mount.eventSource or atlas.eventSourceForMount(mount)
+    if source and point.npc and point.map then
+        if point.npc == source.npc and point.map == source.map then return source end
+        for _, other in ipairs(source.alternatives or {}) do
+            if point.npc == other.npc and point.map == other.map then return other end
+        end
+    end
+end
+
+function atlas.eventSourceBoss(source, formatFallback)
+    if not source then return end
+    local native, pending
+    if source.npc and atlas.eventCreatureName then native, pending = atlas.eventCreatureName(source.npc) end
+    if native then return native end
+    local fallback = atlas.getLocale() == "enUS" and (source.englishBoss or source.englishName)
+        or source.boss or source.name
+    if fallback and formatFallback then fallback = formatFallback(fallback) end
+    return fallback, pending
+end
+
+function atlas.eventSourcePlace(source, formatFallback)
+    if not source then return end
+    local name = source.map and atlas.mapName and atlas.mapName(source.map)
+    if name then return name end
+    local row = source.map and (atlas.sourceUiMaps or {})[source.map]
+    local fallback
+    if atlas.getLocale() == "enUS" then fallback = source.englishPlace or row and row[2]
+    else fallback = source.place or row and row[1] end
+    return fallback and formatFallback and formatFallback(fallback) or fallback
 end
 local function settings(write)
     if type(MountAtlasAccountDB) ~= "table" then
@@ -85,7 +150,10 @@ function atlas.eventReminderEvents()
     local result = {}
     local english = atlas.getLocale() == "enUS"
     for key, group in pairs(groups) do
-        local event = { key = key, name = english and group.englishName or group.name, icon = group.icon,
+        local fallback = english and group.englishName or group.name
+        local name = group.source and atlas.eventSourceBoss(group.source, atlas.displayName)
+            or atlas.displayName and atlas.displayName(fallback) or fallback
+        local event = { key = key, name = name, icon = group.icon,
             worldQuest = group.worldQuest, rewards = {} }
         local disabled = 0
         for mountID in pairs(group.mounts) do
@@ -113,32 +181,74 @@ local function calendarTime(value)
     end
     return ((((value.year * 12 + value.month) * 32 + value.monthDay) * 24 + value.hour) * 60 + value.minute)
 end
-local function activeEvents()
+function atlas.anniversaryActive()
+    return anniversaryState, anniversaryYear
+end
+
+function atlas.activeMountHoliday(mount)
+    if not calendarEvents or not mount or not readable(mount.spell) then return end
+    local rule = sources[mount.id]
+    if rule and mount.spell == rule.spell then
+        for _, holidayID in ipairs(rule.holidays or {}) do
+            local event = calendarEvents[holidaysByID[holidayID]]
+            if event then return event.name end
+        end
+    end
+    rule = calendarSources[mount.id]
+    local event = rule and mount.spell == rule.spell and calendarEvents[holidaysByID[rule.holiday]]
+    return event and event.name or nil
+end
+
+local function readCalendar()
     local api = C_Calendar
     if not calendarReady or not api or not api.GetMonthInfo or not api.GetNumDayEvents or not api.GetDayEvent
         or not C_DateAndTime or not C_DateAndTime.GetCurrentCalendarTime then return end
     local today = C_DateAndTime.GetCurrentCalendarTime()
     local now = calendarTime(today)
     local month = api.GetMonthInfo()
-    if not now or not month or not number(month.year) or not number(month.month) then return end
+    if not now then return end
+    local midnight = (math.floor(now / 1440) + 1) * 1440
+    local serverTime = GetServerTime and GetServerTime()
+    local second = number(serverTime) and serverTime % 60 or 0
+    local function secondsUntil(minutes) return math.max(1, (minutes - now) * 60 - second) end
+    local retryAtMidnight = secondsUntil(midnight)
+    if not month or not number(month.year) or not number(month.month) then return nil, nil, nil, retryAtMidnight end
     -- Read relative to the selected calendar month without changing the user's
     -- month, calendar filters, open event or visible Blizzard calendar window.
     local offset = (today.year - month.year) * 12 + today.month - month.month
     local count = api.GetNumDayEvents(offset, today.monthDay)
-    if not number(count) then return end
-    local result = {}
+    if not number(count) then return nil, nil, nil, retryAtMidnight end
+    local result, boundary = {}, midnight
+    local activeYear, uncertain, incomplete
     for index = 1, count do
         local event = api.GetDayEvent(offset, today.monthDay, index)
-        if not event then return end
-        if readable(event.calendarType) and event.calendarType == "HOLIDAY" and readable(event.eventID) then
+        if not event or not readable(event.calendarType) or type(event.calendarType) ~= "string"
+            or event.calendarType == "HOLIDAY" and (not readable(event.eventID) or not tonumber(event.eventID)) then
+            return nil, nil, nil, retryAtMidnight, true
+        end
+        if event.calendarType == "HOLIDAY" then
             local group = holidaysByID[tonumber(event.eventID)]
             if group then
                 local holiday = api.GetHolidayInfo and api.GetHolidayInfo(offset, today.monthDay, index)
-                local start = calendarTime(holiday and holiday.startTime or event.startTime)
+                local startTime = holiday and holiday.startTime or event.startTime
+                local start = calendarTime(startTime)
                 local finish = calendarTime(holiday and holiday.endTime or event.endTime)
+                local valid = start and finish and start < finish
+                local active = valid and start <= now and now < finish
+                if not valid then
+                    incomplete = true
+                    if group == anniversary then uncertain = true end
+                elseif active then
+                    boundary = math.min(boundary, finish)
+                    if group == anniversary then activeYear = startTime.year end
+                elseif start > now then
+                    boundary = math.min(boundary, start)
+                end
                 local name = holiday and holiday.name or event.title
-                if start and finish and start <= now and now < finish
-                    and readable(name) and type(name) == "string" and name ~= "" then
+                if active then
+                    if not readable(name) or type(name) ~= "string" or name == "" then
+                        name = atlas.getLocale() == "enUS" and group.englishName or group.name
+                    end
                     local current = result[group]
                     if current then
                         current.start, current.finish = math.min(current.start, start), math.max(current.finish, finish)
@@ -147,7 +257,17 @@ local function activeEvents()
             end
         end
     end
-    return result
+    local state
+    if activeYear then
+        state = true
+    elseif anniversary and not uncertain then
+        -- Blizzard's calendar enumerates the days with the user's filters.
+        -- A hidden holiday cannot confirm that its saved plans have expired.
+        local getCVarBool = C_CVar and C_CVar.GetCVarBool or GetCVarBool
+        local showHolidays = getCVarBool and getCVarBool("calendarShowHolidays")
+        if readable(showHolidays) and showHolidays == true then state = false end
+    end
+    return result, state, activeYear, secondsUntil(boundary), incomplete
 end
 local function scheduleItemRetry(item, load)
     local delay = itemRetryDelays[load.attempts]
@@ -214,6 +334,11 @@ local function notifyReward(id, rule, group, eventName, occurrence)
     if not number(itemMount) or itemMount ~= id then return end
     local link = rewardLink(rule)
     if not link then return requestItem(rule.item) end
+    if group.worldQuest then
+        local pending
+        eventName, pending = atlas.eventSourceBoss(rule)
+        if pending then return true end
+    end
     if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
         DEFAULT_CHAT_FRAME:AddMessage(atlas.L("PawAtlas: %s — доступно событие: %s", link, eventName))
         sent[deliveryKey] = group.worldQuest and true
@@ -222,14 +347,13 @@ local function notifyReward(id, rule, group, eventName, occurrence)
 end
 local function evaluate(worldQuestsOnly)
     if not deliveryReady or not atlas.eventRemindersEnabled() then return end
-    local events = not worldQuestsOnly and activeEvents()
+    local events = not worldQuestsOnly and calendarEvents
     local needed = {}
     for id, rule in pairs(sources) do
         if rule.worldQuest then
             local active = C_TaskQuest and C_TaskQuest.IsActive and C_TaskQuest.IsActive(rule.worldQuest)
             if readable(active) and active == true then
-                local name = atlas.getLocale() == "enUS" and rule.englishBoss or rule.boss
-                needed[rule.item] = notifyReward(id, rule, bossesByQuest[rule.worldQuest], name)
+                needed[rule.item] = notifyReward(id, rule, bossesByQuest[rule.worldQuest])
             elseif not readable(active) or active ~= false then
                 needed[rule.item] = true
             end
@@ -238,10 +362,14 @@ local function evaluate(worldQuestsOnly)
             needed[rule.item] = true
         end
     end
+    local today = events and C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime
+        and calendarTime(C_DateAndTime.GetCurrentCalendarTime())
     for group, event in pairs(events or {}) do
-        for id in pairs(group.mounts) do
-            local rule = sources[id]
-            if notifyReward(id, rule, group, event.name, event) then needed[rule.item] = true end
+        if today and event.start <= today and today < event.finish then
+            for id in pairs(group.mounts) do
+                local rule = sources[id]
+                if notifyReward(id, rule, group, event.name, event) then needed[rule.item] = true end
+            end
         end
     end
     for item in pairs(itemLoads) do
@@ -249,6 +377,11 @@ local function evaluate(worldQuestsOnly)
     end
 end
 local pendingCalendar = false
+function atlas.eventSourceNamesReady()
+    queue(true)
+    if atlas.refreshDetails then atlas.refreshDetails(true) end
+    if atlas.refreshEventReminderSettings then atlas.refreshEventReminderSettings() end
+end
 queue = function(worldQuestsOnly)
     if not deliveryReady or not atlas.eventRemindersEnabled() then return end
     if not worldQuestsOnly then pendingCalendar = true end
@@ -258,6 +391,83 @@ queue = function(worldQuestsOnly)
         local onlyQuests = not pendingCalendar
         queued, pendingCalendar = false, false
         evaluate(onlyQuests)
+    end)
+end
+
+local queueCalendar
+local function holidaysChanged(before, after)
+    before, after = before or {}, after or {}
+    for group, event in pairs(after) do
+        if not before[group] or before[group].name ~= event.name then return true end
+    end
+    for group in pairs(before) do
+        if not after[group] then return true end
+    end
+    return false
+end
+
+local function publishCalendar(reset)
+    local events, state, year, delay, incomplete = readCalendar()
+    local displayChanged = holidaysChanged(calendarEvents, events)
+    calendarEvents = events
+    local changed = state ~= anniversaryState or year ~= anniversaryYear
+    anniversaryState, anniversaryYear = state, year
+    local secondsToReset
+    if state == true then
+        local now = GetServerTime and GetServerTime()
+        if anniversaryResetAt and number(now) and now >= anniversaryResetAt then
+            reset, anniversaryResetAt = true, nil
+        end
+        local seconds = C_DateAndTime.GetSecondsUntilDailyReset and C_DateAndTime.GetSecondsUntilDailyReset()
+        if number(seconds) and seconds > 0 then
+            secondsToReset = seconds + 1
+            if number(now) then anniversaryResetAt = now + seconds end
+        end
+    elseif state == false then anniversaryResetAt = nil end
+    if state ~= nil and (state ~= knownAnniversaryState or year ~= knownAnniversaryYear) and atlas.expireAnniversaryTargets then
+        knownAnniversaryState, knownAnniversaryYear = state, year
+        atlas.expireAnniversaryTargets()
+    end
+    if state == true and (changed or reset) and atlas.refreshAnniversaryAttemptBaseline then
+        atlas.refreshAnniversaryAttemptBaseline()
+    end
+    if changed or displayChanged or reset and state == true then
+        if atlas.queueAttemptRefresh then atlas.queueAttemptRefresh(changed or reset)
+        elseif atlas.refreshDetails then atlas.refreshDetails() end
+        if atlas.queuePlanBrokerRefresh then atlas.queuePlanBrokerRefresh() end
+        if atlas.queueExpeditionTrackerRefresh then atlas.queueExpeditionTrackerRefresh() end
+    end
+    if calendarTimer then calendarTimer:Cancel(); calendarTimer = nil end
+    if C_Timer.NewTimer then
+        local refreshAtReset
+        if (not events or incomplete) and not calendarRetried then
+            calendarRetried, delay = true, 2
+        elseif secondsToReset and (not delay or secondsToReset < delay) then
+            delay, refreshAtReset = secondsToReset, true
+        end
+        if events and not incomplete then calendarRetried = nil end
+        if delay then
+            local timer
+            timer = C_Timer.NewTimer(delay, function()
+                if calendarTimer ~= timer then return end
+                calendarTimer = nil
+                queueCalendar(refreshAtReset)
+            end)
+            calendarTimer = timer
+        end
+    end
+    queue()
+end
+
+local calendarReset
+queueCalendar = function(reset)
+    calendarReset = calendarReset or reset
+    if not calendarReady or calendarQueued then return end
+    calendarQueued = true
+    C_Timer.After(0, function()
+        local resetDue = calendarReset
+        calendarQueued, calendarReset = false, nil
+        publishCalendar(resetDue)
     end)
 end
 local function delayDelivery()
@@ -275,14 +485,15 @@ local function refreshSettings()
     if atlas.refreshEventReminderSettings then atlas.refreshEventReminderSettings() end
 end
 local function requestCalendar()
-    if not atlas.eventRemindersEnabled() then return end
-    calendarReady = false
-    if C_Calendar and C_Calendar.OpenCalendar then C_Calendar.OpenCalendar() end
+    if not calendarReady and not calendarRequested and C_Calendar and C_Calendar.OpenCalendar then
+        calendarRequested = true
+        C_Calendar.OpenCalendar()
+    end
 end
 function atlas.setEventRemindersEnabled(enabled)
     settings(true).eventRemindersEnabled = enabled == true
     refreshSettings()
-    if enabled == true then requestCalendar(); queue(true) else itemLoads = {} end
+    if enabled == true then requestCalendar(); queue() else itemLoads = {} end
 end
 local function saveMute(key, value)
     local saved = settings(true)
@@ -305,7 +516,7 @@ end
 
 local frame = CreateFrame("Frame")
 for _, event in ipairs({ "PLAYER_ENTERING_WORLD", "LOADING_SCREEN_ENABLED", "LOADING_SCREEN_DISABLED",
-    "CALENDAR_UPDATE_EVENT_LIST", "QUEST_LOG_UPDATE", "NEW_MOUNT_ADDED",
+    "CALENDAR_UPDATE_EVENT_LIST", "CVAR_UPDATE", "QUEST_LOG_UPDATE", "NEW_MOUNT_ADDED",
     "MOUNT_JOURNAL_SEARCH_UPDATED", "ITEM_DATA_LOAD_RESULT" }) do frame:RegisterEvent(event) end
 frame:SetScript("OnEvent", function(_, event, id, success)
     if event == "PLAYER_ENTERING_WORLD" then
@@ -314,7 +525,10 @@ frame:SetScript("OnEvent", function(_, event, id, success)
     elseif event == "LOADING_SCREEN_ENABLED" or event == "LOADING_SCREEN_DISABLED" then
         loadingScreen = event == "LOADING_SCREEN_ENABLED"
         delayDelivery()
-    elseif event == "CALENDAR_UPDATE_EVENT_LIST" then calendarReady = true; queue()
+    elseif event == "CALENDAR_UPDATE_EVENT_LIST" then calendarReady = true; queueCalendar()
+    elseif event == "CVAR_UPDATE" then
+        local filter = readable(id) and type(id) == "string" and id:lower()
+        if filter == "calendarshowholidays" or filter == "calendarshowweeklyholidays" then queueCalendar() end
     elseif event == "QUEST_LOG_UPDATE" then queue(true)
     elseif event == "ITEM_DATA_LOAD_RESULT" then
         local load = number(id) and itemLoads[id]

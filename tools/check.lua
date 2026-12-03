@@ -71,8 +71,11 @@ local iconPath = icon:gsub("\\", "/"):match("^Interface/AddOns/PawAtlas/(.+)$")
 assert(iconPath and tracked[iconPath], "Invalid or untracked TOC icon")
 read(safePath(iconPath))
 
--- Both the catalog and the planner use these sprite sheets for their controls.
-for _, name in ipairs({ "FlatButtons.tga", "PlannerButtons.tga" }) do
+-- These controls reference their textures from Lua rather than through the TOC.
+for _, name in ipairs({
+    "FlatButtons.tga", "PlannerButtons.tga", "EventClock.tga", "EventClockGlow.tga",
+    "EventClockRays.tga", "GuideScroll.tga", "GuideScrollGlow.tga",
+}) do
     local path = "Media/Controls/" .. name
     assert(tracked[path], "Untracked button texture: " .. path)
     assert(#read(path) > 18, "Empty button texture: " .. path)

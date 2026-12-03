@@ -15,6 +15,15 @@ function ui.planStatusLabel(state, mount)
     return "В процессе"
 end
 
+function ui.planSourcePlace(mount, point, source)
+    local place = point and point.place or mount.place
+    local map = source and source.map or mount.planMap or atlas.sourceMapID(place, point, mount)
+        or (not place or place == "") and point and point.map
+    local english = point and point.englishPlace or not point and mount.englishPlace
+    local name = atlas.eventSourcePlace(source, atlas.displayName) or atlas.sourcePlaceLabel(map, place, english, atlas.displayName)
+    return name or "", map
+end
+
 local function complete(state) return state == "attempt" or state == "boss" end
 local located = atlas.hasSourceCoordinates
 
@@ -43,7 +52,7 @@ local function sources(mount, groups, points)
         local row = bySource[identity]
         if not row then
             row = { identity = identity, key = key, point = point, points = {},
-                name = point.boss or mount.boss, place = point.place or mount.place }
+                name = point.boss or mount.boss }
             rows[#rows + 1], bySource[identity] = row, row
         elseif not located(row.point) and located(point) then row.point = point end
         row.points[#row.points + 1] = point
@@ -56,7 +65,7 @@ local function sources(mount, groups, points)
         end
         if not covered[entry.key] and navigable then
             rows[#rows + 1] = { identity = entry.key, key = entry.key,
-                name = #groups == 1 and mount.boss or L("Нет данных"), place = mount.place }
+                name = #groups == 1 and mount.boss or L("Нет данных") }
         end
     end
     local counts = {}
@@ -93,6 +102,22 @@ function atlas.makePlannerSources(parent)
     overlay.list, overlay.roster = list, roster
     local mount, selectedGUID, current, characters, currentStates, snapshots, focused
 
+    local function sourceName(item)
+        local eventName = atlas.eventSourceBoss(item.eventSource)
+        if eventName then return eventName end
+        local point = item.point
+        local english = atlas.getLocale() == "enUS" and (point and point.englishBoss or item.name == mount.boss and mount.englishBoss)
+        local fallback = english or item.name or mount.boss
+        if fallback then fallback = atlas.displayName(fallback, "target") end
+        local name
+        if point then
+            name = atlas.pointTargetLabel(point, fallback)
+        elseif item.name == mount.boss then
+            name = atlas.bossTargetLabel(mount) or atlas.sourceNpcLabel(atlas.sourceCreatureID(mount, mount), fallback)
+        end
+        return name or fallback or ""
+    end
+
     local function stateFor(item, character)
         local states = snapshots[character.guid]
         return states and item.key and states[item.key] or "unknown"
@@ -123,7 +148,7 @@ function atlas.makePlannerSources(parent)
     local bulk = ui.action(body, 663, 331, 189, 32, "Поставить все метки", "Place", function()
         overlay:refresh()
         if atlas.hasTomTomWaypoints() then
-            footer:SetText(L("Метки поставлены: %d", atlas.addSourceWaypoints(waypointPoints())))
+            footer:SetText(L("Метки поставлены: %d", atlas.addSourceWaypoints(waypointPoints(), mount)))
         end
     end)
     local disabledHover = CreateFrame("Frame", nil, body)
@@ -157,7 +182,7 @@ function atlas.makePlannerSources(parent)
         overlay:refresh()
         if not focused or focused.identity ~= source or complete(currentState(focused)) or not self.point
             or self.point.map ~= point.map or self.point.x ~= point.x or self.point.y ~= point.y then return end
-        local message = ui.waypointAction({ id = mount.id }, self.point, self.points, button)
+        local message = ui.waypointAction({ id = mount.id, spell = mount.spell }, self.point, self.points, button)
         if message then footer:SetText(message) end
     end, ui.tooltipRareLocation)
     coords:SetPoint("TOP", pager, "BOTTOM")
@@ -179,7 +204,7 @@ function atlas.makePlannerSources(parent)
         pointList = item.waypoints
         if page > #pointList then page = 1 end
         drawPoint()
-        rosterTitle:SetText(atlas.displayName(item.name or mount.boss))
+        rosterTitle:SetText(sourceName(item))
         for _, row in ipairs(list.rows) do row.selected:SetShown(row.item == item) end
         roster.items = {}
         for _, character in ipairs(characters) do
@@ -220,7 +245,7 @@ function atlas.makePlannerSources(parent)
             if compatible(item, character.guid) then
                 local state = stateFor(item, character)
                 local color = complete(state) and ui.completedStatus or ui.paper
-                GameTooltip:AddDoubleLine(ui.safeText(atlas.displayName(item.name or mount.boss)),
+                GameTooltip:AddDoubleLine(ui.safeText(sourceName(item)),
                     ui.safeText(L(ui.planStatusLabel(state, mount))), ui.paper[1], ui.paper[2], ui.paper[3], unpack(color))
                 shared = shared or item.shared
             end
@@ -283,10 +308,10 @@ function atlas.makePlannerSources(parent)
         local used = selectedGUID and complete(state) or not selectedGUID and total > 0 and done == total
         ui.setIcon(row.mark, used and "ObjectiveComplete" or "Rare")
         row.mark:SetVertexColor(1, 1, 1)
-        row.name:SetText(atlas.displayName(item.name or mount.boss))
-        local place = atlas.displayName(item.place or mount.place)
+        row.name:SetText(sourceName(item))
+        local place, map = ui.planSourcePlace(mount, item.point, item.eventSource)
         row.place:SetText(place)
-        row.placeLink:setLocation(atlas.sourceMapID(place, item.point, mount), place)
+        row.placeLink:setLocation(map, place)
         row.name:SetTextColor(unpack(used and ui.muted or ui.paper))
         row.status:SetText(selectedGUID and L(ui.planStatusLabel(state, mount))
             or L("Выполнено: %d / %d", done, total))
@@ -317,7 +342,7 @@ function atlas.makePlannerSources(parent)
                 end
             end
         end
-        title:SetText(atlas.displayName(mount.name))
+        title:SetText(atlas.displayMountName(mount))
         local previous = focused and focused.identity
         list.items = sources(mount, groups, points)
         local sharedKey = #list.items > 1 and list.items[1].shared and list.items[1].key
@@ -328,6 +353,11 @@ function atlas.makePlannerSources(parent)
         panel:SetHeight(sharedKey and 446 or 426)
         local multiple = #list.items > 1
         for _, item in ipairs(list.items) do
+            if item.point then
+                item.eventSource = atlas.eventPointSource(mount, item.point)
+            elseif #list.items == 1 then
+                item.eventSource = atlas.eventSourceForMount(mount)
+            end
             item.waypoints = {}
             for _, point in ipairs(ui.sourceWaypointPoints(item.points)) do
                 if navigable(point) then item.waypoints[#item.waypoints + 1] = point end
@@ -357,6 +387,10 @@ function atlas.makePlannerSources(parent)
         if item then focus(item) end
     end
     function overlay:open(target, guid)
+        if target.planRoute then
+            self:Hide()
+            return atlas.openMountCard(target.id, target.planRoute)
+        end
         mount, selectedGUID, focused = target, guid, nil
         list.offset, roster.offset = 0, 0
         ui.hideTooltipIn(parent)

@@ -191,6 +191,42 @@ end
 assert(entries[first].plan ~= entries[second].plan and entries[first].planOrder ~= entries[second].planOrder)
 assert(entries[first].plan ~= db.plan and entries[first].planOrder ~= db.planOrder)
 do
+    local previousPlan, clock = atlas.activePlanID(), GetTime
+    local now = 100
+    GetTime = function() return now end
+    local profile = assert(atlas.addImportedPlan("Undo", { 2, 3, 7 }))
+    local function remove(id) return assert(atlas.removePlannerTarget(sources[id], profile)) end
+    local middle, last = remove(3), remove(7)
+    assert(atlas.selectPlan(first))
+    assert(atlas.undoPlannerRemoval(last) and atlas.undoPlannerRemoval(middle))
+    assert(table.concat(entries[profile].planOrder, ",") == "2,3,7" and atlas.activePlanID() == first)
+    assert(not atlas.undoPlannerRemoval(middle))
+    local expired = remove(3)
+    now = now + 5
+    assert(not atlas.undoPlannerRemoval(expired) and not atlas.isPlanned(sources[3], profile))
+    local readded = remove(7)
+    assert(atlas.togglePlan(sources[7], profile) and not atlas.undoPlannerRemoval(readded))
+    local collected = remove(7)
+    owned[7] = true
+    assert(not atlas.undoPlannerRemoval(collected))
+    owned[7] = nil
+    local deleted = remove(2)
+    assert(atlas.deletePlanProfile(profile) and not atlas.undoPlannerRemoval(deleted))
+    local savedPlan, savedOrder, savedRemoved = db.plan, db.planOrder, db.planRemoved
+    db.plan, db.planOrder, db.planRemoved = { ["2"] = true, ["3"] = true, ["7"] = true, ["8"] = true }, nil, {}
+    local sorted = atlas.planTargets(false, "personal")
+    local original = assert(atlas.removePlannerTarget(sorted[2], "personal"))
+    assert(atlas.undoPlannerRemoval(original) and db.planOrder == nil)
+    local unranked = assert(atlas.removePlannerTarget(sorted[2], "personal"))
+    assert(atlas.movePlanTarget(sorted[4].id, sorted[3].id, false, "personal"))
+    assert(atlas.undoPlannerRemoval(unranked))
+    local restored = atlas.planTargets(false, "personal")
+    assert(restored[3] == sorted[2] and restored[4] == sorted[3])
+    db.plan, db.planOrder, db.planRemoved = savedPlan, savedOrder, savedRemoved
+    assert(atlas.selectPlan(previousPlan))
+    GetTime = clock
+end
+do
     local active = atlas.activePlanID()
     local source = assert(atlas.addImportedPlan("Source", { 2, 3 }))
     local target = assert(atlas.addImportedPlan("Target", { 3, 7 }))
@@ -633,6 +669,66 @@ do
     assert(settings.plannerCharacterGUID == nil and characters["Player-fixture"] == current and characters.Alt == alt)
     assert(warband.planSummary(mount).completedAttempts == 3)
     print("PawAtlas warband visibility passed: selection, login, summaries, preserved attempts and snapshots")
+
+    current.name, current.realm = "Zeta", "Realm"
+    alt.name, alt.realm = "Alpha", "Realm"
+    characters.Hidden = { name = "Beta", realm = "Realm", hiddenFromWarband = true }
+    characters.OtherRealm = { name = "Aaron", realm = "Zebra" }
+    local settingsRefreshes = 0
+    warband.refreshAccountSettings = function() settingsRefreshes = settingsRefreshes + 1 end
+    local function characterOrder(includeHidden)
+        local ids = {}
+        for _, entry in ipairs(warband.accountCharacters(includeHidden)) do ids[#ids + 1] = entry.guid end
+        return table.concat(ids, ",")
+    end
+    local account = environment.MountAtlasAccountDB
+    local before = refreshes
+    assert(characterOrder(true) == "Player-fixture,Alt,Hidden,OtherRealm",
+        "older saved pins come first and the other characters retain realm and name order")
+    assert(warband.accountCharacters(true)[1].pinned == true and warband.accountCharacters(true)[2].pinned == false)
+    assert(not warband.moveAccountCharacter("Alt", "Alt", true))
+    assert(not warband.moveAccountCharacter("Alt", "Missing", true))
+    assert(not warband.moveAccountCharacter("Alt", "Hidden", false))
+    assert(not warband.moveAccountCharacter("Hidden", "OtherRealm", false), "adjacency ignores pins from the other group")
+    assert(not warband.moveAccountCharacter("Alt", "Player-fixture", true), "a move across pin groups is invalid")
+    assert(not warband.setAccountCharacterPinned("Missing", true))
+    assert(account.characterOrder == nil and refreshes == before and settingsRefreshes == 0,
+        "invalid or unchanged moves leave saved order and views alone")
+
+    assert(warband.moveAccountCharacter("OtherRealm", "Alt", false))
+    assert(warband.moveAccountCharacter("Alt", "Hidden", true))
+    assert(table.concat(account.characterOrder, ",") == "OtherRealm,Hidden,Player-fixture,Alt",
+        "moving before and after saves GUIDs including hidden characters")
+    assert(characterOrder() == "Player-fixture,OtherRealm,Alt", "visible consumers use the same order with pins first")
+    assert(refreshes == before + 2 and settingsRefreshes == 2, "each changed move refreshes the source and planner lists")
+    assert(not warband.moveAccountCharacter("Alt", "Hidden", true))
+    assert(refreshes == before + 2 and settingsRefreshes == 2, "repeating the same move has no effects")
+
+    local savedOrder = account.characterOrder
+    assert(warband.setAccountCharacterPinned("Hidden", true))
+    assert(settings.plannerPinnedCharacters.Hidden == true and account.characterOrder == savedOrder,
+        "pinning updates the existing settings and preserves manual positions")
+    assert(characterOrder(true) == "Hidden,Player-fixture,OtherRealm,Alt" and characterOrder() == "Player-fixture,OtherRealm,Alt",
+        "hidden pins are visible only in settings")
+    assert(refreshes == before + 3 and settingsRefreshes == 3)
+    assert(not warband.setAccountCharacterPinned("Hidden", true))
+    assert(refreshes == before + 3 and settingsRefreshes == 3, "pinning twice has no effects")
+    assert(warband.setWarbandCharacterHidden("Hidden", false))
+    assert(characterOrder() == "Hidden,Player-fixture,OtherRealm,Alt", "showing a character recovers its pinned position")
+    assert(warband.moveAccountCharacter("Player-fixture", "Hidden", false))
+    assert(characterOrder() == "Player-fixture,Hidden,OtherRealm,Alt", "pinned characters have their own manual order")
+    assert(warband.setAccountCharacterPinned("Hidden", false))
+    assert(settings.plannerPinnedCharacters.Hidden == nil and characterOrder() == "Player-fixture,OtherRealm,Hidden,Alt",
+        "unpinning returns the character to its place in the shared order")
+
+    characters.New = { name = "First", realm = "Aardvark" }
+    assert(characterOrder(true) == "Player-fixture,OtherRealm,Hidden,Alt,New", "a new character follows the saved order")
+    assert(warband.setAccountCharacterPinned("OtherRealm", true))
+    assert(warband.removeAccountCharacter("OtherRealm"))
+    assert(table.concat(account.characterOrder, ",") == "Player-fixture,Hidden,Alt", "removal also drops the saved position")
+    assert(settings.plannerPinnedCharacters.OtherRealm == nil, "removal clears the old pin")
+    assert(characterOrder(true) == "Player-fixture,Hidden,Alt,New")
+    print("PawAtlas warband order passed: legacy pins, group moves, hide and unpin, new characters and removal")
 end
 
 -- Faction alternatives use the selected character's identity, including old
@@ -1136,4 +1232,152 @@ do
     assert(locks.bossDifficultyLockouts(mount, jaina)[1].state == "unknown" and reads == 0,
         "conflicting live evidence cannot attach Jaina's LFR attempt to Mythic")
     print("PawAtlas Dazar'alor LFR passed: separate keys, exact boss/difficulty, unavailable and conflicting data")
+end
+
+do
+    local now, active, occurrence = 1000, nil, 2026
+    local current, alt = "Player-anniversary", "Player-offline"
+    local roster = { { guid = current }, { guid = alt } }
+    local factions = { [current] = "Alliance", [alt] = "Horde" }
+    local flags, reads, collected = { [84282] = true, [84256] = false, [60214] = true }, {}, {}
+    local sha = { id = 473, name = "Sha", place = "Kun-Lai", indexed = true }
+    local mammoth = { id = 286, name = "Mammoth", place = "Wintergrasp", indexed = true }
+    local hordeMammoth = { id = 287, name = "Mammoth", place = "Wintergrasp", indexed = true }
+    local frostwolf = { id = 1285, name = "Frostwolf", indexed = true }
+    local records = { [current] = {}, [alt] = {} }
+    local saved = { characters = records, plan = { ["473"] = true, ["1285"] = true }, planOrder = { "473", "1285" } }
+    local env = setmetatable({
+        UnitGUID = function() return current end,
+        GetServerTime = function() return now end,
+        IsLoggedIn = function() return true end,
+        MountAtlasAccountDB = saved,
+        MountAtlasDB = { planMigrated = true, lastAttempts = { ["npc:226646:daily"] = 8000 } },
+        C_DateAndTime = { GetSecondsUntilDailyReset = function() return 120 end },
+        C_QuestLog = { IsQuestFlaggedCompleted = function(id)
+            reads[id] = (reads[id] or 0) + 1
+            return flags[id]
+        end },
+        C_MountJournal = { GetMountInfoByID = function(id)
+            return "Mount", 1, nil, nil, nil, nil, nil, nil, nil, nil, collected[id] == true
+        end },
+    }, { __index = _G })
+    local season = {
+        L = function(text) return text end,
+        mounts = { sha, mammoth, hordeMammoth, frostwolf },
+        anniversaryActive = function() return active, occurrence end,
+        anniversaryRoutes = {
+            [473] = { kind = "loot", map = 71, place = "Танарис", englishPlace = "Tanaris", frequency = "daily", npc = 226646, quest = 84282 },
+            [286] = { kind = "loot", map = 71, frequency = "daily", npc = 227257, quest = 84256, faction = "Alliance", alternatives = {
+                { kind = "loot", frequency = "daily", npc = 167749, quest = 60214 },
+                { kind = "vendor", quest = 99 },
+            } },
+            [1285] = { kind = "pvp", eventOnly = true, map = 1537, quest = 63953 },
+        },
+        refreshBossLockouts = function() end,
+        bossLockout = function(mount) if mount.id == 473 then return "available", 5000 end end,
+        isBossLockoutSource = function(mount) return mount.id == 473 end,
+        isCharacterSuppressed = function() return false end,
+        characterFaction = function(guid) return factions[guid or current] end,
+        accountCharacters = function() return roster end,
+        lootFrequency = function() return "weekly" end,
+        mountSourceChoices = function() return { { classification = { state = "current", key = "drop" } } } end,
+    }
+    function season.mountByID(id)
+        for _, mount in ipairs(season.mounts) do if mount.id == id then return mount end end
+    end
+    season.resolveJournalMount = season.mountByID
+    setfenv(assert(loadfile("Core/WarbandPlan.lua")), env)("PawAtlas", season)
+
+    local holiday = assert(season.planTargetMount(473, "anniversary"))
+    local pvp = assert(season.planTargetMount(1285, "anniversary"))
+    assert(holiday.id == sha.id and holiday.planKey == "473:tanaris" and season.planTargetKey(sha) == 473)
+    assert(holiday.planMap == 71 and holiday.planFrequency == "daily" and holiday.englishPlace == "Tanaris" and not sha.planRoute)
+    assert(not season.togglePlan(holiday) and not season.expireAnniversaryTargets())
+    assert(saved.plan["1285"] and not saved.plan["1285:tanaris"], "pending calendar cannot remove or migrate old targets")
+
+    active = true
+    assert(season.expireAnniversaryTargets() and saved.planAnniversaryOccurrence == 2026)
+    assert(season.isPlanned(pvp) and not season.isPlanned(frostwolf) and not season.canAddMountToPlan(frostwolf))
+    assert(season.togglePlan(holiday) and season.isPlanned(sha))
+    local targets = season.planTargets()
+    assert(#targets == 3 and targets[1].id == 473 and targets[2].id == 1285 and targets[3].planRoute == "anniversary")
+    assert(season.movePlanTarget(holiday.planKey, sha.id, false) and season.planTargets()[1].planKey == holiday.planKey)
+    assert(not season.movePlanTarget(holiday.planKey, sha.id, false), "already adjacent")
+    local profile = assert(season.addImportedPlan("Another", { 286 }))
+    assert(season.transferPlanTarget(holiday.planKey, "personal", profile))
+    assert(season.isPlanned(holiday, profile) and not season.isPlanned(holiday) and season.isPlanned(sha))
+    local ids = season.planShareData(profile)
+    assert(#ids == 1 and ids[1] == 286 and #season.planShareData() == 1, "old plan codes include only ordinary targets")
+    assert(not season.togglePlan(holiday, profile) and not season.isPlanned(holiday, profile))
+    assert(season.togglePlan(holiday, profile))
+    local eventRemoval = assert(season.removePlannerTarget(holiday, profile))
+    active = false
+    assert(not season.undoPlannerRemoval(eventRemoval) and season.isPlanned(sha))
+    active = true
+    assert(season.togglePlan(holiday, profile))
+
+    season.capturePlanSnapshot(true)
+    assert(reads[84282] == 1 and reads[84256] == 1 and reads[60214] == 1 and not reads[63953] and not reads[99])
+    local state, _, expires = season.planCharacterStatus(sha, current)
+    assert(state == "available" and expires == 5000)
+    state, _, expires = season.planCharacterStatus(holiday, current)
+    assert(state == "attempt" and expires == 1120, "daily attempt is separate from Kun-Lai weekly status")
+    assert(season.planCharacterStatus(holiday, alt) == "unknown")
+    records[alt].planStatus = records[current].planStatus
+    assert(season.planCharacterStatus(holiday, alt) == "attempt")
+    assert(season.planCharacterStatus(pvp, current) == "unknown", "PvP quest is not a daily loot lock")
+    local mammothEvent = season.planTargetMount(286, "anniversary")
+    local progress
+    state, _, expires, progress = season.planCharacterStatus(mammothEvent, current)
+    assert(state == "partial" and expires == 1120 and progress.completedAttempts == 1 and progress.availableAttempts == 1)
+    assert(progress.entries[1].npc == 227257 and progress.entries[2].npc == 167749)
+    assert(season.planCharacterStatus(mammothEvent, alt) == "ineligible", "opposite faction cannot inherit event boss flags")
+    season.anniversaryRoutes[287] = { kind = "loot", frequency = "daily", npc = 227257, quest = 84256,
+        faction = "Horde", alternatives = season.anniversaryRoutes[286].alternatives }
+    local other, unknown = "Player-other-faction", "Player-unknown-faction"
+    roster[3], records[other] = { guid = other }, {}
+    flags[84256] = true
+    for _, test in ipairs({ { id = 286, eligible = "Alliance", wrong = "Horde" },
+        { id = 287, eligible = "Horde", wrong = "Alliance" } }) do
+        local event = season.planTargetMount(test.id, "anniversary")
+        factions[current], factions[alt], factions[other] = test.eligible, test.wrong, test.wrong
+        local summary = season.planSummary(event)
+        assert(summary.done == 1 and summary.total == 1 and summary.unknown == 0)
+        assert(summary.completedAttempts == 2 and summary.totalAttempts == 2)
+
+        factions[alt] = test.eligible
+        season.capturePlanSnapshot(true)
+        records[alt].planStatus = records[current].planStatus
+        roster[4], records[unknown] = { guid = unknown }, { planStatus = records[current].planStatus }
+        assert(season.planCharacterStatus(event, unknown) == "unknown", "unknown faction cannot inherit event boss flags")
+        summary = season.planSummary(event)
+        assert(summary.done == 2 and summary.total == 3 and summary.unknown == 1)
+        assert(summary.completedAttempts == 4 and summary.totalAttempts == 5 and summary.unknownAttempts == 1)
+        roster[4], records[unknown] = nil, nil
+    end
+    roster[3], records[other] = nil, nil
+    factions[current], factions[alt] = "Alliance", "Horde"
+    flags[84256] = nil
+    state, _, _, progress = season.planCharacterStatus(mammothEvent, current)
+    assert(state == "partial" and progress.unknownAttempts == 1, "an unavailable boss flag stays unknown")
+    flags[84282], now = false, 1120
+    assert(season.planCharacterStatus(holiday, alt) == "stale")
+    assert(season.planCharacterStatus(holiday, current) == "available", "live daily flag resets")
+    assert(season.planCharacterStatus(sha, current) == "available")
+
+    active = nil
+    assert(season.planCharacterStatus(holiday, current) == "unknown")
+    assert(not season.expireAnniversaryTargets() and season.isPlanned(holiday, profile))
+    active, occurrence = true, 2027
+    assert(season.expireAnniversaryTargets() and not season.isPlanned(holiday, profile) and not season.isPlanned(pvp))
+    assert(season.isPlanned(sha) and saved.planAnniversaryOccurrence == 2027 and records[alt].planStatus[holiday.planKey] == nil)
+    assert(season.togglePlan(holiday, profile) and season.togglePlan(pvp))
+    active = false
+    assert(season.expireAnniversaryTargets() and not season.isPlanned(holiday, profile) and not season.isPlanned(pvp))
+    assert(season.isPlanned(sha) and not saved.planAnniversaryOccurrence and not season.expireAnniversaryTargets())
+    active = true
+    assert(season.togglePlan(holiday, profile) and season.togglePlan(holiday))
+    assert(season.completePlanTarget(473))
+    assert(not season.isPlanned(sha) and not season.isPlanned(holiday, profile) and not season.isPlanned(holiday))
+    print("PawAtlas anniversary plans passed: route keys, profiles, sharing, daily evidence and loaded calendar cleanup")
 end

@@ -10,6 +10,10 @@ table.insert(atlas.eventReminderSources[352].holidays, separateHoliday)
 local callback,timers,messages,requests,loaded,collected={},{},{},{},{},{}
 local entryTimers, retryTimers = {}, {}
 local opens,offset,readyRows=0,nil,true
+function GetCVarBool(name)
+    assert(name == "calendarShowHolidays")
+    return true
+end
 local function date(day,hour) return {year=2026,month=11,monthDay=day,hour=hour or 0,minute=0} end
 local start,finish=date(1),date(2)
 local today, calendarRows = date(1,12), { { id=372, name="Test holiday" } }
@@ -77,8 +81,40 @@ local function group(key)
     end
     error("missing group " .. key)
 end
-assert(#group("holiday:1808").rewards==7 and group("worldQuest:52196").icon==2176723,
+local anniversaryRewards = group("holiday:1808").rewards
+assert(#anniversaryRewards == 8 and group("worldQuest:52196").icon == 2176723,
     "anniversary rewards and Kraulok artwork are exposed in settings")
+do
+    local alternative = { npc = 167749, map = 71 }
+    local event = { spell = 61465, npc = 227257, map = 71, alternatives = { alternative } }
+    local ordinary = { id = 286, spell = event.spell }
+    local selected = { id = 286, spell = event.spell, planRoute = "anniversary" }
+    local previousRoutes = atlas.anniversaryRoutes
+    atlas.anniversaryRoutes = { [286] = event }
+    assert(not atlas.eventSourceForMount(ordinary) and atlas.eventSourceForMount(selected) == event)
+    assert(atlas.eventPointSource(selected, {npc = 167749, map = 71}) == alternative)
+    assert(not atlas.eventPointSource(ordinary, {npc = 167749, map = 71}))
+    assert(not atlas.eventSourceForMount({ id = 286, spell = 1, planRoute = "anniversary" }))
+    local mollie = atlas.eventSourceForMount({ id = 1250, spell = 298367 })
+    assert(mollie.npc == 138794 and mollie.map == 864)
+    local oldCreatureName, oldDisplayName = atlas.eventCreatureName, atlas.displayName
+    atlas.mapName = function(id) assert(id == 864); return "client zone" end
+    atlas.eventCreatureName = function(id) assert(id == 138794); return "client boss" end
+    atlas.displayName = function(text) return text:gsub("^%l", string.upper) end
+    assert(atlas.eventSourcePlace(mollie, atlas.displayName) == "client zone")
+    assert(group("worldQuest:52196").name == "client boss")
+    assert(atlas.eventSourceBoss({ boss = "fallback boss" }, atlas.displayName) == "Fallback boss")
+    atlas.eventCreatureName, atlas.displayName = oldCreatureName, oldDisplayName
+    atlas.mapName, atlas.anniversaryRoutes = nil, previousRoutes
+end
+local coldflameReward
+for _, reward in ipairs(anniversaryRewards) do
+    if reward.mount == 2261 then coldflameReward = reward; break end
+end
+local coldflameRule = atlas.eventReminderSources[2261]
+assert(coldflameReward and coldflameReward.name == "Ураган холодного пламени"
+    and coldflameRule.item == 228760 and coldflameRule.englishName == "Coldflame Tempest" and not coldflameRule.worldQuest,
+    "Coldflame Tempest belongs to the anniversary group")
 atlas.setEventReminderMuted("mount:202",true)
 assert(group("holiday:372").mixed and not group("holiday:335").mixed,
     "saved per-mount mute settings appear as a mixed state only in their own groups")
@@ -90,7 +126,7 @@ assert(not group("holiday:372").muted and not group("holiday:372").mixed,
     "explicit group enable overrides the saved legacy mute")
 MountAtlasAccountDB.settings.eventReminderMuted = nil
 callback(nil,"PLAYER_ENTERING_WORLD");finishEntryDelay()
-assert(opens==0 and #messages==0,"disabled reminders do not request the calendar or send chat")
+assert(opens==1 and #messages==0,"disabled reminders still request the calendar without sending chat")
 atlas.setEventRemindersEnabled(true);flush()
 assert(opens==1 and #messages==0,"pending calendar does not produce a fake active event")
 callback(nil,"CALENDAR_UPDATE_EVENT_LIST");flush()
@@ -150,8 +186,18 @@ assert(#messages==4,"unknown world quest activity does not send a reminder")
 worldQuestActive = true
 atlas.setEventReminderMuted("mount:1250",true);flush()
 assert(#messages==4,"muted world boss reward stays silent")
+local bossName
+atlas.eventCreatureName = function(npc)
+    assert(npc == 138794)
+    return bossName, bossName == nil
+end
 atlas.setEventReminderMuted("mount:1250",false);flush()
-assert(#messages==5 and messages[5]:find("Краулок",1,true),"active boss can remind before the calendar loads")
+assert(#messages==4,"pending creature data delays this boss notification")
+bossName = "Имя босса из клиента"
+atlas.eventSourceNamesReady();flush()
+assert(#messages==5 and messages[5]:find(bossName,1,true) and group("worldQuest:52196").name == bossName,
+    "settings and delivered reminders use the same localized creature name")
+atlas.eventCreatureName = nil
 callback(nil,"QUEST_LOG_UPDATE");flush()
 assert(#messages==5,"world quest updates do not repeat the announcement")
 
@@ -184,6 +230,17 @@ faction="Horde"
 callback(nil,"CALENDAR_UPDATE_EVENT_LIST");flush()
 assert(#messages==9 and messages[9]:find("|Hitem:44083:",1,true),
     "the Horde version is eventually announced to an eligible character")
+collected[2261], loaded[228760] = false, true
+calendarRows = {}
+callback(nil, "CALENDAR_UPDATE_EVENT_LIST"); flush()
+assert(#messages == 9, "Coldflame Tempest stays silent outside the anniversary")
+calendarRows = { { id = 1808, name = "WoW's 22nd Anniversary" } }
+callback(nil, "CALENDAR_UPDATE_EVENT_LIST"); flush()
+assert(#messages == 10 and messages[10]:find("|Hitem:228760:", 1, true),
+    "the anniversary announces the uncollected achievement reward")
+faction = "Alliance"
+callback(nil, "CALENDAR_UPDATE_EVENT_LIST"); flush()
+assert(#messages == 10, "the same occurrence does not announce the reward twice")
 print("PawAtlas event reminders passed: opt-in, async cancellation, group settings, holiday aliases and faction gates")
 
 local function coldReward(id)
@@ -275,3 +332,255 @@ worldQuestActive = false
 retryAfter(2)
 assert(requests[item] == 1 and #messages == 0, "a finished world quest cannot retry")
 print("PawAtlas reminder retries passed: recovery, backoff, limit, late responses, cancellation and new events")
+
+do
+    local function moment(day, hour, minute, year)
+        return { year = year or 2026, month = 11, monthDay = day, hour = hour, minute = minute or 0 }
+    end
+    local timestamp, resetIn, timer, reads = 42, 7200, nil, 0
+    function GetServerTime() return timestamp end
+    C_DateAndTime.GetSecondsUntilDailyReset = function() return resetIn end
+    C_Timer.NewTimer = function(delay, fn)
+        timer = { delay = delay, run = fn, Cancel = function(self) self.cancelled = true end }
+        return timer
+    end
+    local dayEvents = C_Calendar.GetNumDayEvents
+    C_Calendar.GetNumDayEvents = function(...)
+        reads = reads + 1
+        return dayEvents(...)
+    end
+    local expiry, refreshes, resetRefreshes = {}, 0, 0
+    local baselineRefreshes = 0
+    atlas.refreshAnniversaryAttemptBaseline = function()
+        assert(atlas.anniversaryActive() == true, "only a confirmed active anniversary refreshes the attempt baseline")
+        baselineRefreshes = baselineRefreshes + 1
+    end
+    atlas.expireAnniversaryTargets = function()
+        local active, year = atlas.anniversaryActive()
+        assert(active ~= nil, "uncertain calendar states never retire targets")
+        expiry[#expiry + 1] = { active = active, year = year }
+    end
+    atlas.queueAttemptRefresh = function(capture)
+        refreshes = refreshes + 1
+        if capture then resetRefreshes = resetRefreshes + 1 end
+    end
+    local function boundary(delay, newTime, seconds)
+        local due = assert(timer)
+        assert(not due.cancelled and due.delay == delay, "a calendar transition uses its actual remaining time")
+        today, timestamp = newTime, seconds
+        due.run()
+        flush()
+    end
+    local sha = { id = 473, spell = atlas.eventReminderSources[473].spell }
+    local coldflame = { id = 2261, spell = 463133 }
+    local grumpus = { id = 769, spell = atlas.eventReminderSources[769].spell }
+    local winterStart, winterFinish = moment(30,10,30), moment(30,10,45)
+    local anniversaryStart, anniversaryFinish = moment(30,10), moment(30,12)
+    today, messages, worldQuestActive = moment(30,9,59), {}, false
+    calendarRows = {
+        { id = 590, name = "Calendar anniversary", start = anniversaryStart, finish = anniversaryFinish },
+        { id = 141, name = "Calendar Winter Veil", start = winterStart, finish = winterFinish },
+    }
+    MountAtlasAccountDB = { settings = { eventRemindersEnabled = false, eventReminderMuted = { ["holiday:1808"] = true } } }
+    assert(loadfile("Core/EventReminders.lua"))("PawAtlas", atlas)
+    callback(nil, "PLAYER_ENTERING_WORLD")
+    finishEntryDelay()
+    assert(atlas.anniversaryActive() == nil and #expiry == 0 and reads == 0, "login waits for readable calendar data")
+    callback(nil, "CALENDAR_UPDATE_EVENT_LIST")
+    callback(nil, "CALENDAR_UPDATE_EVENT_LIST")
+    flush()
+    assert(reads == 1 and atlas.anniversaryActive() == false and #expiry == 1 and not expiry[1].active,
+        "coalesced confirmed off-season scan retires prior targets")
+    assert(atlas.activeMountHoliday(sha) == nil and atlas.activeMountHoliday(grumpus) == nil)
+    assert(atlas.activeMountHoliday(coldflame) == nil, "Coldflame Tempest clock waits for the anniversary")
+    boundary(18, anniversaryStart, 60)
+    local active, year = atlas.anniversaryActive()
+    assert(active == true and year == 2026 and expiry[2].year == 2026, "an alias starts the same annual occurrence")
+    assert(baselineRefreshes == 1, "the active route captures the attempt baseline at its start")
+    assert(atlas.activeMountHoliday(sha) == "Calendar anniversary" and #messages == 0,
+        "the calendar caption is independent of reminders and mutes")
+    assert(atlas.activeMountHoliday(coldflame) == "Calendar anniversary" and not atlas.mountCalendarSources[coldflame.id],
+        "the anniversary reward itself backs the achievement clock")
+    assert(atlas.activeMountHoliday({ id = coldflame.id, spell = 1 }) == nil, "the achievement mount requires its exact spell")
+    assert(atlas.activeMountHoliday({ id = sha.id, spell = sha.spell + 1 }) == nil, "spells must match")
+    local priorRefreshes = refreshes
+    boundary(1800, winterStart, 1860)
+    assert(atlas.activeMountHoliday(grumpus) == "Calendar Winter Veil" and refreshes == priorRefreshes + 1 and #expiry == 2,
+        "other holidays update cards at their own start without expiring anniversary plans")
+    assert(baselineRefreshes == 1, "an unrelated holiday does not recapture the anniversary baseline")
+    priorRefreshes = refreshes
+    resetIn = 300
+    boundary(900, winterFinish, 2760)
+    assert(atlas.activeMountHoliday(grumpus) == nil and refreshes == priorRefreshes + 1 and #expiry == 2,
+        "other holidays disappear at their own end")
+    local priorResetRefreshes = resetRefreshes
+    resetIn = 86400
+    boundary(301, moment(30,10,50), 3061)
+    assert(resetRefreshes == priorResetRefreshes + 1 and #expiry == 2, "daily reset refreshes the active route")
+    assert(baselineRefreshes == 2, "daily reset refreshes the attempt baseline")
+    resetIn = 120
+    callback(nil, "CALENDAR_UPDATE_EVENT_LIST"); flush()
+    local oldResetTimer = timer
+    assert(oldResetTimer.delay == 121)
+    today, timestamp, resetIn = moment(30,10,52), 3181, 86400
+    callback(nil, "CALENDAR_UPDATE_EVENT_LIST"); flush()
+    assert(oldResetTimer.cancelled and resetRefreshes == priorResetRefreshes + 2,
+        "a calendar notification at reset time cannot replace the scheduled refresh")
+    assert(baselineRefreshes == 3, "a calendar notification at reset time refreshes the baseline too")
+    oldResetTimer.run(); flush()
+    assert(resetRefreshes == priorResetRefreshes + 2, "a replaced timer cannot refresh again")
+
+    readyRows = false
+    callback(nil, "CALENDAR_UPDATE_EVENT_LIST"); flush()
+    assert(atlas.anniversaryActive() == nil and #expiry == 2, "partially read calendar cannot retire plans")
+    readyRows = true
+    boundary(2, moment(30,10,52), 3183)
+    assert(atlas.anniversaryActive() == true and #expiry == 2, "data recovery keeps the same occurrence")
+    boundary(4077, anniversaryFinish, 7260)
+    assert(atlas.anniversaryActive() == false and #expiry == 3 and not expiry[3].active,
+        "the exact end of the event retires its targets during the session")
+    assert(atlas.activeMountHoliday(sha) == nil)
+    assert(atlas.activeMountHoliday(coldflame) == nil, "Coldflame Tempest clock disappears when the anniversary ends")
+
+    today = moment(30,11,0,2027)
+    calendarRows = { { id = 1808, name = "New anniversary", start = moment(30,10,0,2027), finish = moment(30,12,0,2027) } }
+    assert(loadfile("Core/EventReminders.lua"))("PawAtlas", atlas)
+    callback(nil, "PLAYER_ENTERING_WORLD")
+    callback(nil, "CALENDAR_UPDATE_EVENT_LIST"); flush()
+    assert(expiry[4].active and expiry[4].year == 2027 and atlas.activeMountHoliday(sha) == "New anniversary",
+        "login in a later occurrence can retire stale targets from earlier years")
+    assert(atlas.activeMountHoliday(coldflame) == "New anniversary", "the clock matches the primary calendar ID too")
+    assert(baselineRefreshes == 5, "reading the active anniversary after login initializes its baseline")
+    atlas.refreshAnniversaryAttemptBaseline = nil
+end
+print("PawAtlas calendar passed: disabled reminders, aliases, activity transitions, daily reset and occurrence changes")
+
+do
+    local priorCVar, priorSetCVar, priorExpiry = C_CVar, SetCVar, atlas.expireAnniversaryTargets
+    local shown, expired = false, 0
+    C_CVar = { GetCVarBool = function(name)
+        assert(name == "calendarShowHolidays")
+        return shown
+    end }
+    function SetCVar() error("holiday detection cannot change calendar preferences") end
+    atlas.expireAnniversaryTargets = function()
+        local active = atlas.anniversaryActive()
+        if active == false then expired = expired + 1 end
+    end
+    MountAtlasAccountDB = { settings = { eventRemindersEnabled = false } }
+    today, calendarRows = date(30,12), {}
+    assert(loadfile("Core/EventReminders.lua"))("PawAtlas", atlas)
+    callback(nil, "PLAYER_ENTERING_WORLD")
+    callback(nil, "CALENDAR_UPDATE_EVENT_LIST"); flush()
+    assert(atlas.anniversaryActive() == nil and expired == 0, "login with hidden holidays preserves saved targets")
+
+    shown = true
+    calendarRows = { { id = 1808, name = "Anniversary", start = date(28), finish = date(30,20) } }
+    callback(nil, "CVAR_UPDATE", "calendarShowHolidays"); flush()
+    assert(atlas.anniversaryActive() == true and expired == 0, "showing holidays restores detection without relogging")
+    shown, calendarRows = false, {}
+    callback(nil, "CVAR_UPDATE", "calendarShowHolidays"); flush()
+    assert(atlas.anniversaryActive() == nil and expired == 0, "hiding an active holiday cannot claim it ended")
+
+    shown = true
+    callback(nil, "CVAR_UPDATE", "CALENDARSHOWHOLIDAYS"); flush()
+    assert(atlas.anniversaryActive() == false and expired == 1, "a readable empty day confirms off-season cleanup")
+    C_CVar, SetCVar, atlas.expireAnniversaryTargets = priorCVar, priorSetCVar, priorExpiry
+end
+print("PawAtlas calendar filter passed: unknown when hidden and accurate after reenabling")
+
+do
+    local second, timer = 0
+    function GetServerTime() return second end
+    C_Timer.NewTimer = function(delay, fn)
+        timer = { delay = delay, run = fn, Cancel = function() end }
+        return timer
+    end
+    local lunarStart, lunarEnd = date(1, 12), date(1, 13)
+    calendarRows = {
+        { id = 327, start = lunarStart, finish = lunarEnd },
+        { id = 479, name = "Darkmoon calendar entry" },
+        { id = 181, name = "Noblegarden calendar entry" },
+        { id = 423, name = "Love holiday alias" },
+    }
+    start, finish, today, messages = date(1), date(2), date(1, 11), {}
+    atlas.expireAnniversaryTargets = nil
+    MountAtlasAccountDB = { settings = { eventRemindersEnabled = true } }
+    collected[352], collected[2328], collected[2492] = true, true, true
+    assert(loadfile("Core/EventReminders.lua"))("PawAtlas", atlas)
+    local function activeName(id, spell) return atlas.activeMountHoliday({ id = id, spell = spell }) end
+    assert(activeName(430, 102349) == nil, "vendor waits for the calendar")
+    callback(nil, "PLAYER_ENTERING_WORLD")
+    callback(nil, "CALENDAR_UPDATE_EVENT_LIST"); finishEntryDelay()
+    assert(activeName(430, 102349) == "Noblegarden calendar entry")
+    assert(activeName(431, 102350) == "Love holiday alias" and activeName(1941, 427777) == "Love holiday alias")
+    assert(activeName(2492, 1218013) == "Love holiday alias", "Spring Butterfly keeps its existing holiday")
+    for id, spell in pairs({ [429] = 102346, [434] = 103081, [855] = 228919, [962] = 247448 }) do
+        assert(activeName(id, spell) == "Darkmoon calendar entry")
+    end
+    assert(not activeName(2327, 472253) and not activeName(430, 102350)
+        and not activeName(2483, 1217342) and not activeName(935, 239766), "exact spell and real collection source required")
+    assert(timer.delay == 3600)
+    today, second = lunarStart, 3600
+    timer.run(); flush()
+    assert(activeName(2327, 472253) == "Лунный фестиваль", "missing client title uses the localized name")
+    atlas.getLocale = function() return "enUS" end
+    callback(nil, "CALENDAR_UPDATE_EVENT_LIST"); flush()
+    assert(activeName(2327, 472253) == "Lunar Festival" and timer.delay == 3600)
+    today, second = lunarEnd, 7200
+    timer.run(); flush()
+    assert(not activeName(2327, 472253) and activeName(430, 102349) == "Noblegarden calendar entry")
+    for id in pairs(atlas.mountCalendarSources) do
+        assert(not atlas.setEventReminderMuted("mount:" .. id, true), "calendar-only reward cannot be configured as a reminder")
+    end
+    assert(not atlas.setEventReminderGroupMuted("holiday:327", true) and not atlas.setEventReminderGroupMuted("holiday:479", true))
+    assert(#group("holiday:335").rewards == 3 and #messages == 0, "calendar-only sources stay out of notifications")
+end
+print("PawAtlas holiday vendors passed: exact mount identities, localized calendar boundaries and reminder isolation")
+
+do
+    local timereaver = { id = 781, spell = 201098 }
+    local function active() return atlas.activeMountHoliday(timereaver) end
+    local function read(rows, event, cvar)
+        calendarRows = rows
+        callback(nil, event or "CALENDAR_UPDATE_EVENT_LIST", cvar); flush()
+    end
+    local timer
+    C_Timer.NewTimer = function(delay, fn)
+        timer = { delay = delay, run = fn, Cancel = function() end }
+        return timer
+    end
+    function GetServerTime() return 60 end
+    today, start, finish, calendarRows, messages = date(1, 11), date(1, 12), date(1, 13), {}, {}
+    assert(loadfile("Core/EventReminders.lua"))("PawAtlas", atlas)
+    callback(nil, "PLAYER_ENTERING_WORLD")
+    read({ { id = 1720 } })
+    finishEntryDelay()
+    assert(active() == nil and timer.delay == 3600, "a regional Dragonflight week has an exact start")
+    today = start
+    timer.run(); flush()
+    assert(active() == "Timewalking Dungeon Event" and timer.delay == 3600, "the clock appears at the calendar start")
+    atlas.getLocale = function() return "ruRU" end
+    read(calendarRows)
+    assert(active() == "Путешествие во времени по подземельям", "the clock has an exact localized fallback")
+    today = finish
+    timer.run(); flush()
+    assert(active() == nil, "the clock disappears at the exact calendar end")
+
+    today = start
+    read({ { id = 559, name = "Zeitwanderungsdungeons" } })
+    assert(active() == "Zeitwanderungsdungeons", "the primary calendar row is locale-independent")
+    for _, alias in ipairs(atlas.mountCalendarHolidays[559].ids) do
+        read({ { id = alias, name = "Zeitwanderungsdungeons" } })
+        assert(active() == "Zeitwanderungsdungeons", "all verified regional aliases match by ID: " .. alias)
+    end
+    assert(atlas.activeMountHoliday({ id = 781, spell = 1 }) == nil, "the calendar reward requires its exact spell")
+    read({ { id = 999999, name = "Timewalking Dungeon Event" } })
+    assert(active() == nil, "unrelated events cannot match by their title")
+    read({ { id = 1583, name = "Zeitwanderungsdungeons" } }, "CVAR_UPDATE", "calendarShowWeeklyHolidays")
+    assert(active() == "Zeitwanderungsdungeons", "showing weekly holidays updates the card")
+    read({}, "CVAR_UPDATE", "CALENDARSHOWWEEKLYHOLIDAYS")
+    assert(active() == nil, "hiding weekly holidays updates the card")
+    assert(not atlas.setEventReminderMuted("mount:781", true) and #messages == 0, "the indicator does not add a reminder")
+end
+print("PawAtlas Timewalking calendar passed: regional schedules, exact boundaries, weekly filter and notification isolation")

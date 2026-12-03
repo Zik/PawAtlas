@@ -146,7 +146,7 @@ function atlas.placeWithoutDifficulty(mount, value)
     return suffix(value) or value
 end
 
-function atlas.summaryLocationName(mount, value)
+function atlas.summaryLocationName(mount, value, formatted)
     if not value then return end
     local name = suffix(value) or value
     local place, tag = name:match("^(.-)%s+·%s+(.+)$")
@@ -158,7 +158,7 @@ function atlas.summaryLocationName(mount, value)
             name = place
         end
     end
-    return atlas.displayName(name)
+    return formatted and name or atlas.displayName(name)
 end
 
 local function instanceSource(view)

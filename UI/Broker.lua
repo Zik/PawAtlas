@@ -95,24 +95,34 @@ end
 local function currentTargets(planID)
     local mounts, pending = atlas.planTargets(true, planID)
     if planID == atlas.activePlanID() then atlas.updateExpeditionAutoHeight(#mounts) end
-    local ordered, byID = {}, {}
+    local ordered, byKey = {}, {}
     for _, mount in ipairs(mounts) do
         if not mount.unavailable and not isCollected(mount.id) then
             ordered[#ordered + 1] = mount
-            byID[mount.id] = mount
+            byKey[mount.planKey or mount.id] = mount
         end
     end
-    return ordered, byID, pending
+    return ordered, byKey, pending
 end
 
-local function isPlanTarget(id, planID)
-    return validID(id) and atlas.isPlanned({ id = id }, planID) and not isCollected(id)
+local function isPlanTarget(mount, planID)
+    return validID(mount.id) and atlas.isPlanned(mount, planID) and not isCollected(mount.id)
 end
 
-local function manualID(saved)
+local function manualTarget(saved)
     if saved and saved.brokerTargetMode == "manual" and validID(saved.brokerMountID) then
-        return saved.brokerMountID
+        local mount = { id = saved.brokerMountID }
+        if saved.brokerMountRoute == "anniversary" then
+            mount.planRoute = "anniversary"
+            mount.planKey = atlas.planTargetKey(mount)
+        end
+        return mount
     end
+end
+
+local function manualKey(saved)
+    local mount = manualTarget(saved)
+    return mount and (mount.planKey or mount.id)
 end
 
 local function colored(value, color)
@@ -121,14 +131,24 @@ end
 
 local function targetDisplay(mount, lines)
     if not mount then return title end
+    local source = atlas.eventSourceForMount(mount)
+    local place = atlas.eventSourcePlace(source)
+    if mount.planRoute then
+        place = ui.planSourcePlace(mount, nil, source)
+        if place == "" then place = nil end
+        if place then lines[#lines + 1] = place end
+        local status = atlas.planLootCompletion(mount)
+        if status then lines[#lines + 1] = status end
+        return status or place or title
+    end
+    if place then lines[#lines + 1] = place end
 
-    local name = ui.coloredMountName(mount)
     local islandAttempts, islandCumulative, islandChance = atlas.islandExpeditionProgress(mount)
     local stats = islandAttempts and { attempts = islandAttempts, cumulative = islandCumulative, perAttempt = islandChance }
         or atlas.planTargetSummary(mount)
     local attemptText = stats and stats.attempts ~= nil and L("Попытки: %s", stats.attempts)
     if attemptText then lines[#lines + 1] = L("Попытки: %s", colored(stats.attempts, ui.paper)) end
-    if not stats then return name end
+    if not stats then return title end
     local progress = stats.collected ~= nil and stats.required and stats.required > 0
         and ("%d / %d"):format(stats.collected, stats.required)
     if stats.item then lines[#lines + 1] = atlas.displayName(stats.item)
@@ -154,11 +174,11 @@ local function targetDisplay(mount, lines)
     if stats.rewardCondition then lines[#lines + 1] = L(stats.rewardCondition) end
     local value = progress or chance
     local text = attemptText and value and attemptText .. "  " .. value or attemptText or value
-    return text and name .. "  " .. text or name, stats.watchBags
+    return text or title, stats.watchBags
 end
 
 local queued, resolveQueued
-local planID, ordered, byID, pending
+local planID, ordered, byKey, pending
 local watchTargetBags
 
 local function updateBagEvent()
@@ -167,11 +187,12 @@ local function updateBagEvent()
 end
 
 local function chooseTarget(saved)
-    local id = manualID(saved)
-    if id then
-        if byID[id] then return byID[id] end
-        if not pending or not isPlanTarget(id, planID) then
-            saved.brokerTargetMode, saved.brokerMountID = "auto", nil
+    local manual = manualTarget(saved)
+    if manual then
+        local mount = byKey[manual.planKey or manual.id]
+        if mount then return mount end
+        if not pending or not isPlanTarget(manual, planID) then
+            saved.brokerTargetMode, saved.brokerMountID, saved.brokerMountRoute = "auto", nil, nil
         end
     end
     local last = saved and saved.brokerLastMountID
@@ -191,7 +212,7 @@ function atlas.queuePlanBrokerStatsRefresh()
         if resolveQueued or active ~= planID or not ordered then
             resolveQueued = nil
             planID = active
-            ordered, byID, pending = currentTargets(active)
+            ordered, byKey, pending = currentTargets(active)
         end
         local waiting, condition
         target, waiting, condition = chooseTarget(settings())
@@ -203,7 +224,7 @@ function atlas.queuePlanBrokerStatsRefresh()
         text, watchTargetBags = targetDisplay(target, tooltipLines)
         updateBagEvent()
         display.text = ui.safeText(text)
-        if popup and popup:IsShown() then popup:refresh(planID, ordered, manualID(settings())) end
+        if popup and popup:IsShown() then popup:refresh(planID, ordered, manualKey(settings())) end
     end)
 end
 
@@ -229,12 +250,12 @@ function atlas.recordBrokerAttempt(mountIDs, condition)
 end
 
 local function selectBrokerTarget(frame, mount)
-    if frame.profileID ~= atlas.activePlanID() or not isPlanTarget(mount.id, frame.profileID) then return end
+    if frame.profileID ~= atlas.activePlanID() or not isPlanTarget(mount, frame.profileID) then return end
     local saved = settings(true)
-    if manualID(saved) == mount.id then
-        saved.brokerTargetMode, saved.brokerMountID = "auto", nil
+    if manualKey(saved) == (mount.planKey or mount.id) then
+        saved.brokerTargetMode, saved.brokerMountID, saved.brokerMountRoute = "auto", nil, nil
     else
-        saved.brokerTargetMode, saved.brokerMountID = "manual", mount.id
+        saved.brokerTargetMode, saved.brokerMountID, saved.brokerMountRoute = "manual", mount.id, mount.planRoute
     end
     atlas.queuePlanBrokerStatsRefresh()
 end
@@ -289,7 +310,7 @@ function atlas.openBrokerTargetMenu(owner)
     local options = ordered
     if resolveQueued or planID ~= profileID then options = currentTargets(profileID) end
     if not popup then popup = makePopup() end
-    popup:refresh(profileID, options, manualID(settings()))
+    popup:refresh(profileID, options, manualKey(settings()))
     if owner and owner.GetTop and owner.IsMouseOver then
         popup.owner = owner
         if GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
