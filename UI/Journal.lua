@@ -1851,64 +1851,32 @@ end)
 local function hideKillsTooltip(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end
 killsHelp:SetScript("OnLeave", hideKillsTooltip)
 killsHelp:SetScript("OnHide", hideKillsTooltip)
-local cardDetails
 chanceTrack:EnableMouse(true)
 chanceTrack:SetHitRectInsets(28, 3, 0, 0)
 chanceTrack:SetScript("OnEnter", function(self)
-    if killsHelp.riftProgress then return killsHelp:showRiftTooltip(self) end
-    if chanceTrack.islandMode then
-        if chanceTrack.islandCount == nil then return end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        ui.tooltipTitle(L("Попыток: %s", chanceTrack.islandCount), unpack(ui.gold))
-        ui.tooltipLine(L("Попытка засчитывается за завершение островной экспедиции или открытие одной из перечисленных для этого маунта сумок."),
-            1, 1, 1, true)
-        if chanceTrack.islandRate then
-            local rate = probabilityText(chanceTrack.islandRate)
-            ui.tooltipLine(L("Расчёт по %s за попытку. Фактический шанс может отличаться.",
-                rate), ui.muted[1], ui.muted[2], ui.muted[3], true)
-        end
-        killsHelp:shareHint()
-        GameTooltip:Show()
-        return
-    end
-    if displayedProbability == nil then return end
+    if not selected then return end
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    local reward = ui.coloredMountName(selected)
+    local guaranteedTitle
     if summary.raidGuarantee then
-        local loot = summary.raidGuarantee
-        ui.tooltipTitle(L("Добыча рейда") .. " " .. probabilityText(1, true), unpack(ui.gold))
-        ui.tooltipSourceText(atlas.raidLootGuaranteeCondition(loot))
-    elseif summary.chainReward or summary.directQuestReward then
-        ui.tooltipTitle(L("При выполнении условий") .. " " .. probabilityText(1, true), unpack(ui.gold))
-        if summary.directQuestReward and atlas.questRewardHasExclusiveColours(selected, summary.directQuestReward) then
-            ui.tooltipLine(L("За эту цепочку можно бесплатно получить только один цвет."), 1, 1, 1, true)
-        end
-    elseif summary.sourceGuarantee then
-        ui.tooltipTitle(L("При выполнении условий") .. " " .. probabilityText(1, true), unpack(ui.gold))
-        local condition = summary.sourceGuarantee.condition or cardDetails.sourceText
-        if condition and condition ~= "" then ui.tooltipSourceText(atlas.sourceGuideText(selected, L(condition))) end
+        guaranteedTitle = "Добыча рейда"
+    elseif summary.chainReward or summary.directQuestReward or summary.sourceGuarantee or displayedReward then
+        guaranteedTitle = "При выполнении условий"
     elseif displayedPerAttempt == 1 then
-        ui.tooltipTitle(L(displayedReward and "При выполнении условий" or "Шанс выпадения") .. " " .. probabilityText(1, true), unpack(ui.gold))
-        ui.tooltipSourceText(displayedReward and displayedRewardCondition()
-            or L("За одну попытку: %s", probabilityText(1, true)), ui.paper)
+        guaranteedTitle = "Шанс выпадения"
+    end
+    if guaranteedTitle then
+        ui.tooltipTitle(L(guaranteedTitle) .. " " .. probabilityText(1, true), unpack(ui.gold))
     else
-        local step = math.max(1, math.min(#ui.chanceFlavors, math.ceil(displayedProbability * 10)))
-        ui.tooltipTitle(L("Прогресс (шанс)") .. " " .. probabilityText(displayedProbability), unpack(ui.gold))
-        if summary.openingChance then
-            ui.tooltipLine(L("Попыток с добычей") .. ": " .. tostring(displayedAttempts), 1, 1, 1)
-            ui.tooltipChanceLine("За одну попытку: %s", displayedPerAttempt)
-            ui.tooltipLine(L("Шанс при открытии") .. ": " .. probabilityText(summary.openingChance), 1, 1, 1)
+        local chance = chanceTrack.probability
+        local title = L("Прогресс (шанс)")
+        if chance ~= nil then title = title .. " " .. probabilityText(chance) end
+        ui.tooltipTitle(title, unpack(ui.gold))
+        if chance ~= nil then
+            local step = math.max(1, math.min(#ui.chanceFlavors, math.ceil(chance * 10)))
+            ui.tooltipLine(L(ui.chanceFlavors[step]), unpack(ui.muted))
         end
-        ui.tooltipChanceNotes(displayedPerAttempt, displayedProbability, summary.fixedRewardChance)
-        ui.tooltipLine(L(ui.chanceFlavors[step]), unpack(ui.muted))
     end
-    ui.tooltipSourceText(ui.rewardText(reward))
-    if killsHelp.count ~= nil then
-        if not summary.openingChance then
-            ui.tooltipLine(L("Попыток: %s", summary:attemptCountText(killsHelp.count)), 1, 1, 1)
-        end
-        killsHelp:addAttemptDetails()
-    end
+    ui.tooltipSourceText(ui.rewardText(ui.coloredMountName(selected)))
     GameTooltip:Show()
 end)
 chanceTrack:SetScript("OnLeave", hideOdds)
@@ -2041,11 +2009,12 @@ chanceTrack:Hide()
 function chanceTrack:setIslandMode(enabled)
     if self.islandMode == enabled then return end
     self.islandMode = enabled
-    self.islandCount, self.islandRate = nil, nil
+    self.islandCount = nil
     ui.setIcon(self.icon, enabled and "Loot" or "Chance")
 end
 
 function chanceTrack:setFill(probability, guaranteed)
+    self.probability = probability
     local fraction = probability and math.max(0, math.min(1, probability)) or 0
     local width = chanceRail:GetWidth()
     local fillWidth = math.min(guaranteed and width or width - 1, width * fraction)
@@ -2067,8 +2036,8 @@ end
 
 function atlas.refreshIslandExpeditionDetails(preparingCard)
     if not chanceTrack.islandMode or preparingCard ~= true and not chanceTrack:IsVisible() then return end
-    local count, cumulative, perAttempt = atlas.islandExpeditionProgress(selected)
-    chanceTrack.islandCount, chanceTrack.islandRate = count, perAttempt
+    local count, cumulative = atlas.islandExpeditionProgress(selected)
+    chanceTrack.islandCount = count
     kills:SetText(tostring(count or "—"))
     local percent = cumulative ~= nil and probabilityText(cumulative):gsub("^≈ ", "") or ""
     chanceTrack.value:SetText(percent)
@@ -2117,7 +2086,7 @@ do
     planButton:HookScript("OnHide", planButton.clearFlash)
     planButton:clearFlash()
 end
-cardDetails = atlas.cardDetails(card, ui.pagerArrow, setFooter)
+local cardDetails = atlas.cardDetails(card, ui.pagerArrow, setFooter)
 cardDetails:bindSourceLinks(detailArea)
 function cardDetails.setSummaryPlace(value)
     local text = summary.place.value

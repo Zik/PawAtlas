@@ -1360,7 +1360,23 @@ do
     flags[84256] = nil
     state, _, _, progress = season.planCharacterStatus(mammothEvent, current)
     assert(state == "partial" and progress.unknownAttempts == 1, "an unavailable boss flag stays unknown")
-    flags[84282], now = false, 1120
+    flags[84282] = false
+    records[current].planStatus[holiday.planKey] = nil
+    season.capturePlanSnapshot(true)
+    assert(records[current].planStatus[holiday.planKey].state == "available")
+    records[current].anniversaryLootLocks = { [84282] = 1120 }
+    state, _, expires = season.planCharacterStatus(holiday, current)
+    assert(state == "attempt" and expires == 1120, "confirmed Sha loot survives a false daily flag")
+    current, alt = alt, current
+    records[current].planStatus = {}
+    assert(season.planCharacterStatus(holiday, current) == "available", "the alt has its own daily attempt")
+    assert(season.planCharacterStatus(holiday, alt) == "attempt", "offline loot lock overrides the old available snapshot")
+    assert(season.planCharacterStatus(sha, alt) == "available", "Tanaris loot does not lock Kun-Lai")
+    current, alt = alt, current
+    season.capturePlanSnapshot(true)
+    assert(records[current].planStatus[holiday.planKey].state == "attempt", "logout snapshot retains the confirmed attempt")
+    records[alt].planStatus = records[current].planStatus
+    now = 1120
     assert(season.planCharacterStatus(holiday, alt) == "stale")
     assert(season.planCharacterStatus(holiday, current) == "available", "live daily flag resets")
     assert(season.planCharacterStatus(sha, current) == "available")

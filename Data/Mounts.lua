@@ -68,15 +68,18 @@ for _, mount in ipairs(atlas.rares) do
     atlas.mounts[#atlas.mounts + 1] = mount
 end
 local lowercase = {}
+for byte = string.byte("A"), string.byte("Z") do
+    lowercase[string.char(byte)] = string.char(byte + 32)
+end
 local upper = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
 local lower = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
 for i = 1, #upper, 2 do
     lowercase[upper:sub(i, i + 1)] = lower:sub(i, i + 1)
 end
 
--- string.lower only folds ASCII on a typical client.
+-- Locale-dependent string.lower can change individual bytes of UTF-8 letters.
 function atlas.searchKey(text)
-    return (text:lower():gsub("[\208\209][\128-\191]", lowercase)
+    return (text:gsub("[A-Z]", lowercase):gsub("[\208\209][\128-\191]", lowercase)
         :gsub("’", ""):gsub("'", ""):gsub("ё", "е"):match("^%s*(.-)%s*$"))
 end
 

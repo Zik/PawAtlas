@@ -1378,6 +1378,11 @@ end
 -- color escapes remain byte-for-byte intact; source data keeps its original form.
 local titleLetters = {}
 do
+    for byte = string.byte("A"), string.byte("Z") do
+        local letter = string.char(byte)
+        titleLetters[letter] = letter
+        titleLetters[string.char(byte + 32)] = letter
+    end
     local lower = "абвгдеёжзийклмнопрстуфхцчшщъыьэюя"
     local upper = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ"
     for i = 1, #lower, 2 do
@@ -1433,8 +1438,8 @@ function atlas.displayName(value, role)
         elseif token == "|r" or token == "|h" or token == "|t" or token == "|a" or token == "|n" or token == "||" then i = i + 2
         elseif titleLetters[token] then
             return text:sub(1, i - 1) .. titleLetters[token] .. text:sub(i + 2)
-        elseif text:sub(i, i):match("%a") then
-            return text:sub(1, i - 1) .. text:sub(i, i):upper() .. text:sub(i + 1)
+        elseif titleLetters[text:sub(i, i)] then
+            return text:sub(1, i - 1) .. titleLetters[text:sub(i, i)] .. text:sub(i + 1)
         else i = i + 1 end
     end
     return text

@@ -775,6 +775,9 @@ end
 local function anniversaryOpportunityGroups(mount, guid)
     local route = anniversaryRoute(mount.id)
     if not route or anniversaryActive() ~= true then return end
+    local db = savedAccount()
+    local record = db and type(db.characters) == "table" and db.characters[guid or playerGUID()]
+    local locks = type(record) == "table" and record.anniversaryLootLocks
     local groups, quests, unknownFaction, wrongFaction = {}, {}, false, false
     local function add(source)
         if source.kind ~= "loot" or source.frequency ~= "daily" or not number(source.quest) or source.quest <= 0
@@ -787,7 +790,8 @@ local function anniversaryOpportunityGroups(mount, guid)
             if faction ~= requiredFaction then return end
         end
         quests[source.quest] = true
-        groups[#groups + 1] = { key = "anniversary:" .. source.quest, npcs = { source.npc }, lootQuestID = source.quest }
+        groups[#groups + 1] = { key = "anniversary:" .. source.quest, npcs = { source.npc }, lootQuestID = source.quest,
+            confirmedUntil = type(locks) == "table" and locks[source.quest] or nil }
     end
     add(route)
     for _, source in ipairs(route.alternatives or {}) do add(source) end
@@ -861,7 +865,10 @@ function atlas.lootOpportunityExpires(mount, npc, frequency)
     return number(expires) and expires or nil
 end
 
-local function savedOpportunity(status, group, frequency, single)
+local function savedOpportunity(status, group, frequency, single, now)
+    if number(group.confirmedUntil) and group.confirmedUntil > now then
+        return { state = "attempt", expires = group.confirmedUntil, lootQuestID = group.lootQuestID }
+    end
     if type(status) ~= "table" then return end
     if status.frequency == frequency and type(status.opportunities) == "table" then
         local opportunity = status.opportunities[group.key]
@@ -902,8 +909,9 @@ local function currentOpportunities(mount, now, questCache, previous)
                 if number(previous) and (not number(value) or previous > value) then value = previous end
             end
         end
-        -- A covenant change can hide a previously observed loot flag.
-        local saved = requiredCovenant and savedOpportunity(previous, group, frequency, #groups == 1)
+        -- A later quest sample can lose an already confirmed personal lock.
+        local saved = (requiredCovenant or number(group.confirmedUntil) and group.confirmedUntil > now)
+            and savedOpportunity(previous, group, frequency, #groups == 1, now)
         if type(saved) == "table" and saved.state == "attempt" and number(saved.expires)
             and (not number(value) or saved.expires > value) then
             value = saved.expires
@@ -1022,7 +1030,7 @@ function atlas.planOpportunityProgress(mount, guid)
         totalAttempts = #groups, unknownAttempts = 0, availableAttempts = 0,
         stale = false, updated = type(status) == "table" and status.updated or nil }
     for _, group in ipairs(groups) do
-        local value = savedOpportunity(status, group, frequency, #groups == 1)
+        local value = savedOpportunity(status, group, frequency, #groups == 1, now)
         local state, expires = "unknown", type(value) == "table" and value.expires
         if type(value) == "table" and (value.state == "attempt" or eligible and value.state == "available") then
             if not number(expires) or expires <= now then

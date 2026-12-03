@@ -43,7 +43,7 @@ assert(loadfile("Data/Mounts.lua"))("PawAtlas", atlas)
 do
     local rare = { kind = "Рарка", expansion = "Midnight", key = "rare" }
     local unrelated = { expansion = "Legion", key = "midnight" }
-    for _, text in ipairs({ "midnight", " МИДНАЙТ " }) do
+    for _, text in ipairs({ "midnight", "MIDNIGHT", "миднайт", " МИДНАЙТ ", "МиДнАйТ" }) do
         local query = atlas.searchQuery(text)
         assert(atlas.matchesMountSearch(rare, query) and not atlas.matchesMountSearch(unrelated, query))
     end
@@ -51,8 +51,9 @@ do
     assert(atlas.matchesMountSearch(remix, atlas.searchQuery("легион ремикс")))
     assert(not atlas.matchesMountSearch(remix, atlas.searchQuery("легион")))
     assert(atlas.matchesMountSearch(unrelated, atlas.searchQuery("midn")))
-    local talbuk = { expansion = "BurningCrusade", key = "белый боевой талбук" }
-    for _, text in ipairs({ "burning", "burning c", "crus", "берн", "талбук tbc", "белый   талбук", "талбук белый" }) do
+    equal(atlas.searchKey("ЧЁРНЫЙ"), "черный", "uppercase Cyrillic normalizes to a readable search key")
+    local talbuk = { expansion = "BurningCrusade", key = atlas.searchKey("Белый боевой талбук") }
+    for _, text in ipairs({ "burning", "burning c", "crus", "берн", "талбук tbc", "белый   талбук", "талбук белый", "БеЛыЙ TbC" }) do
         assert(atlas.matchesMountSearch(talbuk, atlas.searchQuery(text)), text)
     end
     assert(not atlas.matchesMountSearch(talbuk, atlas.searchQuery("burning дракон")))
