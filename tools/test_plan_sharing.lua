@@ -1298,6 +1298,12 @@ do
     active = true
     assert(season.expireAnniversaryTargets() and saved.planAnniversaryOccurrence == 2026)
     assert(season.isPlanned(pvp) and not season.isPlanned(frostwolf) and not season.canAddMountToPlan(frostwolf))
+    local lookup = season.mountByID
+    season.mountByID = function(id) if id ~= pvp.id then return lookup(id) end end
+    season.resolveJournalMount = season.mountByID
+    local _, waiting = season.planTargets(true)
+    assert(waiting, "an anniversary-only target with a cold journal identity must be retried")
+    season.mountByID, season.resolveJournalMount = lookup, lookup
     assert(season.togglePlan(holiday) and season.isPlanned(sha))
     local targets = season.planTargets()
     assert(#targets == 3 and targets[1].id == 473 and targets[2].id == 1285 and targets[3].planRoute == "anniversary")

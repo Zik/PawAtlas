@@ -19,7 +19,7 @@ end
 
 local function showLinkTooltip(owner)
     if owner.guideShareHint then owner.guideShareHint:Show() else ui.shareLinkHint() end
-    GameTooltip:Show()
+    ui.showTooltip(owner)
 end
 
 -- Keep the owner and request together: a late item response must never reopen a
@@ -28,19 +28,19 @@ local function showItemTooltip(owner, itemID, fallback, link, append, fallbackQu
     owner.pendingItem = nil
     owner:UnregisterEvent("ITEM_DATA_LOAD_RESULT")
     local function render()
-        GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+        ui.setTooltipOwner(owner)
         GameTooltip:ClearLines()
         if C_Item.IsItemDataCachedByID(itemID) then
             if link and not link:match("^item:%d+$") then GameTooltip:SetHyperlink(link)
             else GameTooltip:SetItemByID(itemID) end
         end
-        if not GameTooltip:IsOwned(owner) then GameTooltip:SetOwner(owner, "ANCHOR_TOP") end
+        if not GameTooltip:IsOwned(owner) then ui.setTooltipOwner(owner) end
         if GameTooltip:NumLines() == 0 then
             local quality = select(3, atlas.sourceItemInfo(itemID))
             ui.tooltipTitle(atlas.qualityText(fallback and fallback ~= "" and fallback or RETRIEVING_ITEM_INFO, quality or fallbackQuality))
             if append then append() end
         end
-        if link then showLinkTooltip(owner) else GameTooltip:Show() end
+        if link then showLinkTooltip(owner) else ui.showTooltip(owner) end
     end
     render()
     if not C_Item.IsItemDataCachedByID(itemID) then
@@ -57,7 +57,7 @@ local function showItemTooltip(owner, itemID, fallback, link, append, fallbackQu
 end
 
 local function showAchievementTooltip(owner, id, text)
-    GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+    ui.setTooltipOwner(owner)
     GameTooltip:ClearLines()
     -- The player's Blizzard link carries the completion bits for individual criteria.
     local link = atlas.nativeAchievementLink(id)
@@ -105,9 +105,14 @@ function ui.criteriaProgressBar(parent, x, y)
                 local name, _, quality = atlas.sourceItemInfo(toy.item)
                 local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(toy.item) or toy.icon
                 local label = atlas.qualityText("[" .. (atlas.itemDisplayName(toy, name) or atlas.itemReferenceName(toy.item)) .. "]", quality or toy.quality)
-                ui.tooltipLine(ui.inlineName(("|T%s:16:16|t %s"):format(icon, label)))
-                ui.tooltipLine(TOY or L("Игрушка"), unpack(ui.muted))
-                if self.toyOwned then ui.tooltipLine(COLLECTED or L("Получено"), unpack(ui.mint)) end
+                local reward = ui.inlineName(("|T%s:16:16|t %s"):format(icon, label))
+                    .. " |cffffff00(" .. L("Игрушка") .. ")|r"
+                if self.toyOwned == true then
+                    reward = reward .. " |cff00ff00(" .. L("Получено") .. ")|r"
+                elseif self.toyOwned == false then
+                    reward = reward .. " |cffff2020(" .. L("Отсутствует") .. ")|r"
+                end
+                ui.tooltipLine(reward)
                 if self.branch then ui.tooltipLine(atlas.dataName(self.branch), unpack(ui.muted)) end
             end
             local tracked = self.guide.entry == "questProgress"
@@ -118,11 +123,9 @@ function ui.criteriaProgressBar(parent, x, y)
                     if not section.branch or self.guide.branches[section.branch] == self.branch then
                         index = index + 1
                         local done = atlas.progressGuideSectionCompleted(section)
-                        local active = not done and C_QuestLog and C_QuestLog.IsOnQuest
-                            and C_QuestLog.IsOnQuest(section.progressQuest.id)
-                        if issecretvalue and issecretvalue(active) then active = nil end
+                        local active = not done and atlas.progressGuideSectionActive(section)
                         local status = done and L("Выполнено") or active and L("В процессе")
-                            or done == false and L("Не выполнено") or "—"
+                            or done == false and active == false and L("Не выполнено") or "—"
                         local color = done and ui.mint or active and ui.paper or ui.muted
                         GameTooltip:AddDoubleLine(("%d. %s"):format(index, ui.questProgressHeading(section)),
                             ui.safeText(status), ui.gold[1], ui.gold[2], ui.gold[3], unpack(color))
@@ -332,8 +335,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         local name = text and (text:match("|h(.-)|h") or text):gsub("\194\160", " ")
         return name, point
     end
-    local function inlineZone(owner, link)
-        if not owner.atlasMountGuide then return end
+    local function inlineZone(link)
         local id = tonumber(link:match("^pawatlaszone:(%d+)$"))
         if id and id > 0 and id % 1 == 0 then return id end
     end
@@ -343,20 +345,20 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             self.guideShareHint:Hide()
             self.guideShareHint:SetText(L("Shift + ЛКМ — вставить ссылку в открытый чат"))
         end
-        local zone = inlineZone(self, link)
+        local zone = inlineZone(link)
         if zone then
             hideTooltip(self)
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            ui.setTooltipOwner(self)
             ui.tooltipTitle(atlas.guideZoneName(zone) or text and (text:match("|h(.-)|h") or text))
             ui.tooltipLine(L("ЛКМ — открыть карту"), unpack(ui.muted))
-            GameTooltip:Show()
+            ui.showTooltip(self)
             return
         end
         local npcName, npcPoint = inlineNPC(self, link, text)
         local point, _, group = inlinePoint(self, link)
         if point or npcName then
             hideTooltip(self)
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            ui.setTooltipOwner(self)
             local english = atlas.getLocale() ~= "ruRU"
             GameTooltip:ClearLines()
             point = point or npcPoint or {}
@@ -390,7 +392,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             if group and ui.waypointGroupSize(group) > 1 then
                 ui.tooltipLine(atlas.hasTomTomWaypoints() and L("ПКМ — поставить все метки этого пункта") or atlas.bulkWaypointUnavailableText(), unpack(ui.muted))
             end
-            GameTooltip:Show()
+            ui.showTooltip(self)
             return
         end
         local instanceID = atlas.sourceJournalInstanceID(link)
@@ -400,7 +402,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             title = title or (text and (text:match("|h(.-)|h") or text))
             if title and title ~= "" then
                 hideTooltip(self)
-                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                ui.setTooltipOwner(self)
                 ui.tooltipTitle(title)
                 if description and description ~= "" then ui.tooltipSourceText(description) end
                 showLinkTooltip(self)
@@ -416,9 +418,9 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
                 caption = coinText and coinText(id)
             end
             hideTooltip(self)
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            ui.setTooltipOwner(self)
             ui.tooltipTitle(caption or RETRIEVING_ITEM_INFO)
-            GameTooltip:Show()
+            ui.showTooltip(self)
             return
         end
         if not id or id <= 0 then return end
@@ -431,7 +433,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             showItemTooltip(self, id, fallback, link)
         elseif kind == "currency" then
             hideTooltip(self)
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            ui.setTooltipOwner(self)
             GameTooltip:ClearLines()
             GameTooltip:SetCurrencyByID(id)
             if GameTooltip:NumLines() == 0 then
@@ -441,10 +443,10 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             showLinkTooltip(self)
         elseif kind == "quest" or kind == "spell" then
             hideTooltip(self)
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            ui.setTooltipOwner(self)
             GameTooltip:ClearLines()
             GameTooltip:SetHyperlink(link)
-            if not GameTooltip:IsOwned(self) then GameTooltip:SetOwner(self, "ANCHOR_TOP") end
+            if not GameTooltip:IsOwned(self) then ui.setTooltipOwner(self) end
             if GameTooltip:NumLines() == 0 then
                 local title = text and (text:match("|h(.-)|h") or text)
                 if kind == "quest" then
@@ -464,14 +466,14 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             name = name or caption and (caption:match("^%[(.*)%]$") or caption)
             if name and name ~= "" then
                 hideTooltip(self)
-                GameTooltip:SetOwner(self, "ANCHOR_TOP")
+                ui.setTooltipOwner(self)
                 ui.tooltipTitle(name)
                 ui.tooltipLine(rank or RETRIEVING_DATA or RETRIEVING_ITEM_INFO, 1, 1, 1)
                 showLinkTooltip(self)
             end
         elseif kind == "pawatlasmission" then
             hideTooltip(self)
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            ui.setTooltipOwner(self)
             local title = C_Garrison and C_Garrison.GetMissionName and C_Garrison.GetMissionName(id)
             title = title or (text and (text:match("|h(.-)|h") or text))
             if title and title ~= "" then
@@ -485,7 +487,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
     end)
     journal:SetScript("OnHyperlinkClick", function(self, link, text, button)
         text = ui.sourceLinkText(text)
-        local zone = inlineZone(self, link)
+        local zone = inlineZone(link)
         if zone then
             if button == "LeftButton" and not IsModifierKeyDown() then
                 hideTooltip(self)

@@ -27,6 +27,7 @@ assert(loadfile("Data/ArgentTournamentMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/LegionClassMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/FalcosaurMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/GarrisonStablesMountGuides.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/UndermineMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/PuzzleMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/RecentMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Core/SourceDetails.lua"))("PawAtlas", atlas)
@@ -1292,9 +1293,19 @@ do
         has(body, "|Hpawatlaspoint:947:2|h|A:Waypoint-MapPin-Untracked:16:16|a 30.5, 28.0|h")
         local points = atlas.acquisitionNote(mount, choice).points
         assert(points[1].map == 627 and points[2].map == 52, "page and chest use different maps")
-        local recipe = atlas.acquisitionNoteText({ id = 1239, spell = 294143 },
-            { classification = { key = "purchase", state = "current" } })
-        for _, id in ipairs({ 167787, 169610, 166970, 168327 }) do has(recipe, "|Hitem:" .. id) end
+        local recipeLocale = locale
+        for _, language in ipairs({ "ruRU", "enUS" }) do
+            locale = language
+            local recipe = atlas.acquisitionNoteText({ id = 1239, spell = 294143 },
+                { classification = { key = "purchase", state = "current" } })
+            has(recipe, "|Hpawatlaszone:1462|h")
+            has(recipe, "|Hpawatlaspoint:1239:1")
+            has(recipe, "|Hitem:167787")
+            for id, amount in pairs({ [169610] = 8, [166970] = 5, [168327] = 4 }) do
+                has(recipe, amount .. " × |Hitem:" .. id)
+            end
+        end
+        locale = recipeLocale
         local note = atlas.acquisitionNoteText({ id = 961, spell = 247402 }, choice)
         has(note, "|Hpawatlaspoint:961:1|h|A:Waypoint-MapPin-Untracked:16:16|a 50.8, 54.0")
         local mossy = atlas.acquisitionNoteText({ id = 1634, spell = 374194 }, choice)
@@ -1309,7 +1320,6 @@ do
         for _, link in ipairs({ "item:201840", "item:201839", "item:201837" }) do
             has(harness, "|H" .. link)
         end
-        has(recipe, "|Hpawatlaspoint:1239:1")
         assert(not atlas.mountGuides[1239], "the Mechanocat recipe stays on the card")
     end
     do
@@ -1323,6 +1333,7 @@ do
     end
     do
         for _, id in ipairs({ 55, 186, 187, 188, 189, 190, 191, 311, 1043, 1249, 1320, 1329, 1414, 1569, 1639, 2560,
+            2274, 2281, 2283, 2288, 2289, 2290, 2291, 2292, 2293, 2294, 2295, 2303, 2334,
             682, 838, 883, 947, 961, 1025, 1260, 1430, 1434, 1441, 1482, 1503, 1545,
             1612, 1634, 1656, 1729, 1774, 1813, 1943, 1948, 2161, 2222, 2322, 2749, 2779, 2913, 2961, 2965 }) do
             assert(atlas.mountGuides[id], "missing guide " .. id)
@@ -1404,6 +1415,14 @@ do
             local serpentView = assert(atlas.questProgressGuide({ id = 448, spell = serpent.spell }, serpent))
             local egg = serpentView.sections[6]
             assert(#egg.progressAlternatives == 3 and not atlas.progressGuideSectionCompleted(egg))
+            local activeQuests = {}
+            C_QuestLog.IsOnQuest = function(id) return activeQuests[id] end
+            activeQuests[30139], activeQuests[30141] = false, false
+            assert(atlas.progressGuideSectionActive(egg) == nil, "one unreadable egg keeps the activity unknown")
+            activeQuests[30140] = true
+            assert(atlas.progressGuideSectionActive(egg), "accepting the second egg starts the same checkpoint")
+            activeQuests[30140] = false
+            assert(atlas.progressGuideSectionActive(egg) == false, "all egg alternatives are inactive")
             flags[30140], flags[30141] = true, true
             assert(atlas.progressGuideSectionCompleted(egg))
             local done, total = atlas.questRewardChainProgress(serpent, atlas.questRewardProgressSteps(serpent))
@@ -1415,6 +1434,32 @@ do
             local azmerlothMount = { id = 1591, spell = azmerloth.spell }
             local theme = setmetatable({}, { __index = atlas })
             assert(loadfile("UI/Theme.lua"))("PawAtlas", theme)
+            do
+                local savedTooltip, savedParent, savedCursor = GameTooltip, UIParent, GetCursorPosition
+                local anchor, left, top
+                UIParent = { GetEffectiveScale = function() return .75 end, GetSize = function() return 1600, 1000 end }
+                GameTooltip = {
+                    SetOwner = function(_, _, value) anchor = value end,
+                    GetEffectiveScale = function() return .5 end, GetSize = function() return 380, 320 end,
+                    Show = function() end, ClearAllPoints = function() end,
+                    SetPoint = function(_, point, parent, relative, x, y)
+                        assert(point == "TOPLEFT" and parent == UIParent and relative == "BOTTOMLEFT")
+                        left, top = x, y
+                    end,
+                }
+                GetCursorPosition = function() return 360, 300 end
+                local card, scroll = {}, { atlasMountGuide = true }
+                theme.ui.setTooltipOwner(card)
+                theme.ui.showTooltip(card)
+                assert(anchor == "ANCHOR_TOP" and not left, "ordinary cards keep their owner anchor")
+                theme.ui.setTooltipOwner(scroll)
+                theme.ui.showTooltip(scroll)
+                assert(anchor == "ANCHOR_NONE" and left == 732 and top == 588, "scroll tooltip opens below the scaled cursor")
+                GetCursorPosition = function() return 1190, 10 end
+                theme.ui.showTooltip(scroll)
+                assert(left == 2016 and top == 352, "refresh near the bottom right fits the tooltip above the cursor")
+                GameTooltip, UIParent, GetCursorPosition = savedTooltip, savedParent, savedCursor
+            end
             local savedLocale, savedQuestLink = atlas.getLocale, GetQuestLink
             local requested, loaded = {}, {}
             local titles = { ruRU = "В Гилнеас", enUS = "To Gilneas" }
@@ -1458,6 +1503,8 @@ do
                 local view = assert(atlas.questProgressGuide(gilneasMount, gilneas))
                 local section = view.sections[1]
                 assert(#view.sections == 11 and section.progressQuest.id == questID and not section.progressAlternatives)
+                activeQuests[questID], activeQuests[otherID] = false, true
+                assert(atlas.progressGuideSectionActive(section) == false, "only the visible faction's quest can be active")
                 assert(not section.progressQuest.name and not section.progressQuest.englishName)
                 assert(not atlas.sourceQuestReference(questID) and requested[questID], "the selected quest is requested when cold")
                 loaded[questID] = true

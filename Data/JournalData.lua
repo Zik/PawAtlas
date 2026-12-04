@@ -7283,7 +7283,6 @@ atlas.mountCalendarSources = {
     [430] = { spell = 102349, holiday = 181 },
     [431] = { spell = 102350, holiday = 335 },
     [434] = { spell = 103081, holiday = 479 },
-    [781] = { spell = 201098, holiday = 559 },
     [855] = { spell = 228919, holiday = 479 },
     [962] = { spell = 247448, holiday = 479 },
     [1941] = { spell = 427777, holiday = 335 },
@@ -7293,8 +7292,60 @@ atlas.mountCalendarSources = {
 atlas.mountCalendarHolidays = {
     [327] = { name = "Лунный фестиваль", englishName = "Lunar Festival" },
     [479] = { name = "Ярмарка Новолуния", englishName = "Darkmoon Faire" },
-    [559] = { name = "Путешествие во времени по подземельям", englishName = "Timewalking Dungeon Event",
-        ids = { 562, 587, 616, 617, 618, 622, 623, 624, 628, 629, 630, 643, 652, 654, 656, 1056, 1063, 1065, 1068, 1263, 1265, 1267, 1269, 1271, 1273, 1275, 1277, 1508, 1583, 1584, 1585, 1666, 1667, 1668, 1669, 1703, 1704, 1705, 1706, 1707, 1708, 1709, 1710, 1719, 1720, 1721, 1722 } },
+}
+atlas.timewalkingEvents = {
+    [1508] = { name = "Classic", englishName = "Classic", ids = { 1583, 1584, 1585 }, expansionIndex = 0, icon = "Interface\\AddOns\\PawAtlas\\Media\\Expansions\\Classic.tga" },
+    [559] = { name = "The Burning Crusade", englishName = "The Burning Crusade", ids = { 622, 623, 624 }, expansionIndex = 1, icon = "Interface\\AddOns\\PawAtlas\\Media\\Expansions\\BurningCrusade.tga" },
+    [562] = { name = "Wrath of the Lich King", englishName = "Wrath of the Lich King", ids = { 616, 617, 618 }, expansionIndex = 2, icon = "Interface\\AddOns\\PawAtlas\\Media\\Expansions\\WrathOfTheLichKing.tga" },
+    [587] = { name = "Cataclysm", englishName = "Cataclysm", ids = { 628, 629, 630 }, expansionIndex = 3, icon = "Interface\\AddOns\\PawAtlas\\Media\\Expansions\\Cataclysm.tga" },
+    [643] = { name = "Mists of Pandaria", englishName = "Mists of Pandaria", ids = { 652, 654, 656 }, expansionIndex = 4, icon = "Interface\\AddOns\\PawAtlas\\Media\\Expansions\\MistsOfPandaria.tga" },
+    [1056] = { name = "Warlords of Draenor", englishName = "Warlords of Draenor", ids = { 1063, 1065, 1068 }, expansionIndex = 5, icon = "Interface\\AddOns\\PawAtlas\\Media\\Expansions\\WarlordsOfDraenor.tga" },
+    [1263] = { name = "Legion", englishName = "Legion", ids = { 1265, 1267, 1269, 1271, 1273, 1275, 1277 }, expansionIndex = 6, icon = "Interface\\AddOns\\PawAtlas\\Media\\Expansions\\Legion.tga" },
+    [1669] = { name = "Battle for Azeroth", englishName = "Battle for Azeroth", ids = { 1666, 1667, 1668 }, expansionIndex = 7, icon = "Interface\\AddOns\\PawAtlas\\Media\\Expansions\\BattleForAzeroth.tga" },
+    [1703] = { name = "Shadowlands", englishName = "Shadowlands", ids = { 1704, 1705, 1706, 1707, 1708, 1709, 1710 }, expansionIndex = 8, icon = "Interface\\AddOns\\PawAtlas\\Media\\Expansions\\Shadowlands.tga" },
+    [1722] = { name = "Dragonflight", englishName = "Dragonflight", ids = { 1719, 1720, 1721 }, expansionIndex = 9, icon = "Interface\\AddOns\\PawAtlas\\Media\\Expansions\\Dragonflight.tga" },
+}
+atlas.timewalkingRewards = {
+    [2224] = { spell = 452643, item = 224398, name = "Блеклоперый гиппогриф", englishName = "Frayfeather Hippogryph", holiday = 1508 },
+    [778] = { spell = 194464, item = 129923, name = "Затмевающий солнце дракондор", englishName = "Eclipse Dragonhawk", holiday = 559 },
+    [2225] = { spell = 452645, item = 224399, name = "Аманийский охотничий медведь", englishName = "Amani Hunting Bear", holiday = 559 },
+    [552] = { spell = 142910, item = 129922, name = "Призрачный железный скакун", englishName = "Ironbound Wraithcharger", holiday = 562 },
+    [2317] = { spell = 468353, item = 231374, name = "Зачарованный ковер из колдовской ткани", englishName = "Enchanted Spellweave Carpet", holiday = 562 },
+    [2473] = { spell = 1214946, item = 234730, name = "Детеныш Синестры", englishName = "Broodling of Sinestra", holiday = 587 },
+    [476] = { spell = 127165, item = 87775, name = "Юй'лэй, дочь Нефритовой Змеи", englishName = "Yu'lei, Daughter of Jade", holiday = 643 },
+    [2474] = { spell = 1214974, item = 234740, name = "Медногривый цийлинь", englishName = "Copper-Maned Quilen", holiday = 643 },
+    [1242] = { spell = 294568, item = 167894, name = "Железнобивень Повелителя Зверей", englishName = "Beastlord's Irontusk", holiday = 1056 },
+    [1243] = { spell = 294569, item = 167895, name = "Боевой волк Повелителя Зверей", englishName = "Beastlord's Warwolf", holiday = 1056 },
+    [2470] = { spell = 1214920, item = 234716, name = "Сумеречный небесный разбойник", englishName = "Nightfall Skyreaver", holiday = 1056 },
+    [1521] = { spell = 359013, item = 187595, name = "Гиппогриф Валь'шары", englishName = "Val'sharah Hippogryph", holiday = 1263 },
+    [2471] = { spell = 1214940, item = 234721, name = "Ур'зул-шкуродер", englishName = "Ur'zul Fleshripper", holiday = 1263 },
+    [2586] = { spell = 1237631, item = 245695, name = "Лунный ночной саблезуб", englishName = "Moonlit Nightsaber", holiday = 1669 },
+    [2587] = { spell = 1237703, item = 245694, name = "Палевый лютогрив", englishName = "Ivory Savagemane", holiday = 1669 },
+    [2804] = { spell = 1263387, item = 258515, name = "Багровый люпин", englishName = "Crimson Lupine", holiday = 1703 },
+    [2815] = { spell = 1264988, item = 259463, name = "Снежнолапый мерцающий лисохвост", englishName = "Snowpaw Glimmerfur Prowler", holiday = 1703 },
+    [1470] = { spell = 350220, item = 192778, name = "Раскаленный магмовый слизень", englishName = "Liquid Hot Magma Slug", holiday = 1722 },
+    [1710] = { spell = 404018, item = 210140, name = "Черношкурый бакар", englishName = "Black-Furred Bakar", holiday = 1722 },
+    [781] = { spell = 201098, item = 133543, name = "Попиратель времен из рода Бесконечности", englishName = "Infinite Timereaver", holiday = 0 },
+    [1737] = { spell = 408654, item = 205208, name = "Песчаный глинокрыл", englishName = "Sandy Shalewing", holiday = 0 },
+    [2321] = { spell = 471538, item = 232624, name = "Своевременная пчела-жужжалка", englishName = "Timely Buzzbee", holiday = 0 },
+    [2518] = { spell = 1226144, item = 238739, name = "Хронокорсар", englishName = "Chrono Corsair", holiday = 0 },
+    [2795] = { spell = 1261668, item = 257511, name = "Бронзовый чащобник", englishName = "Bronze Wilderling", holiday = 0 },
+    [2796] = { spell = 1261671, item = 257513, name = "Бронзовый аквилон", englishName = "Bronze Aquilon", holiday = 0 },
+    [2797] = { spell = 1261677, item = 257514, name = "Бронзовая трупная муха", englishName = "Bronze Corpsefly", holiday = 0 },
+    [2798] = { spell = 1261681, item = 257516, name = "Бронзовый танатокрыл", englishName = "Bronze Gravewing", holiday = 0 },
+}
+-- Blizzard season VI announcement (regional weekly resets and eight expansions).
+-- https://news.blizzard.com/en-us/article/24315283
+atlas.turbulentTimeways = {
+    name = "Бурные потоки времени VI", englishName = "Turbulent Timeways VI",
+    icon = "Interface\\AddOns\\PawAtlas\\Media\\Controls\\EventClock",
+    ids = { 1425, 1458, 1459, 1460 },
+    firstWeekStart = { year = 2026, month = 12, monthDay = 1 },
+    weeks = { 1669, 1703, 1722, 1508, 559, 562, 587, 643 },
+    rewards = {
+        [3175] = { spell = 1323203, item = 287513, name = "Напугай Бесконечности", englishName = "Markeet of the Infinite", priority = 1, achievement = 64207 },
+        [2806] = { spell = 1264184, item = 258884, name = "Порождение Виранот", englishName = "Spawn of Vyranoth", priority = 2, currency = 1166, cost = 5000 },
+    },
 }
 
 -- END event reminder sources

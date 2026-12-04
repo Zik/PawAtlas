@@ -70,6 +70,8 @@ assert(icon, "Missing TOC icon")
 local iconPath = icon:gsub("\\", "/"):match("^Interface/AddOns/PawAtlas/(.+)$")
 assert(iconPath and tracked[iconPath], "Invalid or untracked TOC icon")
 read(safePath(iconPath))
+local calendarIcon = "Media/Brand/EventCalendar.tga"
+assert(tracked[calendarIcon] and #read(calendarIcon) > 18, "Missing catalog calendar artwork")
 
 -- These controls reference their textures from Lua rather than through the TOC.
 for _, name in ipairs({

@@ -2,12 +2,10 @@ local _, atlas = ...
 local recent = {}
 local lockoutsReady = false
 local suppressedCharacters = {}
-local observeStatisticGrowth = false
+local statisticCombatUntil
 local statisticSamples = {}
 local statisticVictories = {}
 local npcStatistics, encounterStatistics = {}, {}
-local brokerStatisticSamples = {}
-local brokerStatisticCreditUntil
 local questRefreshPending = false
 local raidRefreshPending = false
 local encounterTargets, visitTargets = {}, {}
@@ -385,9 +383,18 @@ local function confirmStatisticRise(observed, stat, value, candidate, victory, t
     return false
 end
 
+local function statisticFactionEligible(id)
+    local stages = atlas.attemptStages and atlas.attemptStages[id]
+    local reward = stages and stages.reward
+    if not reward or not (reward.requiresHorde or reward.requiresAlliance) then return true end
+    local faction = atlas.characterFaction()
+    return (reward.requiresHorde and faction == "Horde") or (reward.requiresAlliance and faction == "Alliance")
+end
+
 local function observeStatistic(id, previous, count, samples, observed)
     local increase, confirmed = 0, false
     local time = GetTime()
+    local duringGameplay = statisticCombatUntil and time <= statisticCombatUntil
     local singleStatistic = #atlas.killStatistics[id] == 1
     local worldBoss = singleStatistic and atlas.worldBossLocks and atlas.worldBossLocks[id]
     for statisticID, value in pairs(samples or {}) do
@@ -404,16 +411,20 @@ local function observeStatistic(id, previous, count, samples, observed)
             -- Outside combat, world bosses can update an already sampled total
             -- while the same kill's encounter or corpse is still being reported.
             local candidate = count > (previous or 0) and (baseline == false and value == 1
-                or worldBoss and not observeStatisticGrowth and validNumber(sampledBaseline) and value == baseline + 1)
+                or worldBoss and not duringGameplay and validNumber(sampledBaseline) and value == baseline + 1)
             if confirmStatisticRise(observed, statisticID, value, candidate, victory, time) then
                 increase, confirmed = increase + 1, true
-            elseif validNumber(baseline) and value > baseline and (observeStatisticGrowth or victory) then
+            elseif validNumber(baseline) and value > baseline and (duringGameplay or victory) then
                 increase = increase + value - baseline
-                if victory and not observeStatisticGrowth then confirmed = true end
+                -- A live rise can first be read by a card or an import, before the event scan.
+                if victory or validNumber(sampledBaseline) then confirmed = true end
             end
             observed[statisticID] = math.max(baseline or 0, value)
         end
     end
+    -- Rarity keeps the account statistic floor for both faction variants, but
+    -- only the current faction receives a new attempt on top of imported history.
+    if increase > 0 and not statisticFactionEligible(id) then return 0, false end
     return increase, confirmed
 end
 
@@ -422,13 +433,28 @@ local function statisticTotal(previous, count)
     return validNumber(previous) and math.max(math.floor(previous), count) or count
 end
 
-local function notifyStatistic(id, grew, confirmed, changed)
-    if confirmed and atlas.recordBrokerAttempt then atlas.recordBrokerAttempt(id) end
-    if grew and atlas.notifyKillStatistic then atlas.notifyKillStatistic(id) end
+local function statisticBrokerTargets(id)
+    if type(id) == "string" then return atlas.statisticStageMountIDs and atlas.statisticStageMountIDs(id) end
+    return id
+end
+
+local function notifyStatistic(id, grew, confirmed, changed, credited)
+    local eligible = (grew or confirmed) and statisticFactionEligible(id)
+    local targets = eligible and confirmed and atlas.recordBrokerAttempt and statisticBrokerTargets(id)
+    if targets then
+        if not credited then
+            atlas.recordBrokerAttempt(targets)
+        elseif type(targets) == "table" then
+            for mountID in pairs(targets) do credited[mountID] = true end
+        else
+            credited[targets] = true
+        end
+    end
+    if eligible and grew and atlas.notifyKillStatistic then atlas.notifyKillStatistic(id) end
     if changed and atlas.invalidateCatalogAttemptOrder then atlas.invalidateCatalogAttemptOrder() end
 end
 
-local function saveStatistic(record, id, count, samples)
+local function saveStatistic(record, id, count, samples, credited)
     if count == nil then return end
     local previous = record.statistics[id]
     local observed = statisticSamples[id] or {}
@@ -440,7 +466,7 @@ local function saveStatistic(record, id, count, samples)
     end
     record.statistics[id] = statisticTotal(previous, count)
     local changed = grew or record.statistics[id] ~= previous
-    notifyStatistic(id, grew, confirmed, changed)
+    notifyStatistic(id, grew, confirmed, changed, credited)
     return changed
 end
 
@@ -508,37 +534,23 @@ function atlas.applyRarityStatistics(characters, observations, samples)
 end
 
 function atlas.notifyRarityStatistics(observations)
+    local credited = {}
     for id, observation in pairs(observations) do
         local grew = observation.increase > 0
-        notifyStatistic(id, grew, observation.confirmed, grew or observation.total ~= observation.baseline)
+        notifyStatistic(id, grew, observation.confirmed, grew or observation.total ~= observation.baseline, credited)
     end
+    if next(credited) then atlas.recordBrokerAttempt(credited) end
 end
 
-local function syncStatistics(creditAttempts)
+local function syncStatistics()
     local record = characterCounts()
     if not record then return end
     local changed, credited = false, {}
-    local gameplay = creditAttempts and observeStatisticGrowth
-    local pendingGameplay = observeStatisticGrowth
-        and (inCombat() or (brokerStatisticCreditUntil and GetTime() <= brokerStatisticCreditUntil))
     for id, statistics in pairs(atlas.killStatistics) do
         local count, samples
         if not atlas.tracksBossLoot(id) then count, samples = readStatistics(statistics, statisticSamples[id]) end
         -- An unavailable API must not erase the last valid character snapshot.
-        if saveStatistic(record, id, count, samples) then changed = true end
-        -- A card can read the same statistic before the delayed gameplay scan.
-        -- Keep its display/import baseline separate from Broker credit.
-        local observed = brokerStatisticSamples[id] or {}
-        brokerStatisticSamples[id] = observed
-        for statisticID, value in pairs(samples or {}) do
-            if value ~= false then
-                local previous = observed[statisticID]
-                if gameplay and previous and value > previous then credited[id] = true end
-                if gameplay or not pendingGameplay or not previous then
-                    observed[statisticID] = previous and math.max(previous, value) or value
-                end
-            end
-        end
+        if saveStatistic(record, id, count, samples, credited) then changed = true end
     end
     if next(credited) and atlas.recordBrokerAttempt then atlas.recordBrokerAttempt(credited) end
     return changed
@@ -666,38 +678,33 @@ local scanGeneration = 0
 local statisticRetryGeneration = 0
 local pendingStatisticScans = {}
 
-local function refreshChangedStatistics(creditAttempts)
-    if not syncStatistics(creditAttempts) then return end
+local function refreshChangedStatistics()
+    if not syncStatistics() then return end
     refresh()
 end
 
-local function queueStatisticScan(delay, creditAttempts)
+local function queueStatisticScan(delay)
     local generation = scanGeneration
     local pending = pendingStatisticScans[delay]
-    if pending and pending.generation == generation then
-        pending.creditAttempts = pending.creditAttempts or creditAttempts
-        return
-    end
-    pending = { generation = generation, creditAttempts = creditAttempts }
-    pendingStatisticScans[delay] = pending
+    if pending == generation then return end
+    pendingStatisticScans[delay] = generation
     C_Timer.After(delay, function()
         if generation ~= scanGeneration then return end
         pendingStatisticScans[delay] = nil
-        refreshChangedStatistics(pending.creditAttempts)
+        refreshChangedStatistics()
     end)
 end
 
 local function queueStatisticRetries()
     -- Journal-only bosses and prerequisite items may have no encounter/NPC
     -- mapping. Keep Rarity's post-combat retries for delayed API statistics.
-    if observeStatisticGrowth then brokerStatisticCreditUntil = GetTime() + statisticRetryDelays[#statisticRetryDelays] end
-    queueStatisticScan(.25, true)
+    queueStatisticScan(.25)
     statisticRetryGeneration = statisticRetryGeneration + 1
     local generation, retryGeneration = scanGeneration, statisticRetryGeneration
     for _, delay in ipairs(statisticRetryDelays) do
         C_Timer.After(delay, function()
             if generation ~= scanGeneration or retryGeneration ~= statisticRetryGeneration then return end
-            refreshChangedStatistics(true)
+            refreshChangedStatistics()
         end)
     end
 end
@@ -759,7 +766,6 @@ end
 
 function atlas.refreshAccountStatistics()
     scanGeneration = scanGeneration + 1
-    brokerStatisticSamples, brokerStatisticCreditUntil = {}, nil
     syncStatistics()
     if atlas.refreshAccountSettings then atlas.refreshAccountSettings() end
     -- Like Rarity, re-read while login statistics reach the client.
@@ -795,17 +801,16 @@ function atlas.clearAttemptStatistics()
     -- locks and loot GUIDs remain intact so one loot window cannot count twice.
     scanGeneration = scanGeneration + 1
     statisticSamples, statisticVictories = {}, {}
-    brokerStatisticSamples, brokerStatisticCreditUntil = {}, nil
     bonusRollPrompts, activeBonusRoll = {}, nil
-    local observed = observeStatisticGrowth
-    observeStatisticGrowth = false
+    local combatUntil = statisticCombatUntil
+    statisticCombatUntil = nil
     if atlas.resetAttemptStageSession then atlas.resetAttemptStageSession() end
     if atlas.invalidateCatalogAttemptOrder then atlas.invalidateCatalogAttemptOrder() end
     -- Blizzard's lifetime history cannot be erased. Reload the current character
     -- silently; other character snapshots return when those characters log in.
     syncStatistics()
     refresh()
-    observeStatisticGrowth = observed
+    statisticCombatUntil = combatUntil
     if atlas.refreshAccountSettings then atlas.refreshAccountSettings() end
     return true
 end
@@ -1066,6 +1071,7 @@ local function saveAnniversaryLoot(boss, rewards, now, expires)
     for id in pairs(rewards) do
         atlas.notifyAnniversaryAttempt(id, boss)
     end
+    if atlas.recordBrokerAttempt then atlas.recordBrokerAttempt(rewards, nil, boss.npc) end
     return true
 end
 
@@ -1758,13 +1764,13 @@ local function onEvent(event, ...)
         if readable(fromItem) and not fromItem then recordLoot() end
     elseif event == "PLAYER_REGEN_DISABLED" then
         sampleAnniversaryLoot(false)
-        -- Establish the current character's baseline before the first fight.
-        -- A first login can reveal old kills already included in an import.
-        if not observeStatisticGrowth then
+        -- Pick up late history before opening a fresh combat observation window.
+        if not statisticCombatUntil or GetTime() > statisticCombatUntil then
             refreshChangedStatistics()
-            observeStatisticGrowth = true
         end
+        statisticCombatUntil = math.huge
     elseif event == "PLAYER_REGEN_ENABLED" then
+        if statisticCombatUntil then statisticCombatUntil = GetTime() + statisticConfirmationWindow end
         queueStatisticRetries()
     elseif event == "PLAYER_ENTERING_WORLD" then
         enteredWorld = true
@@ -1781,7 +1787,8 @@ local function onEvent(event, ...)
         -- Reloading during a fight has no PLAYER_REGEN_DISABLED event. The
         -- initial scan above establishes available baselines; unknown samples
         -- still cannot contribute growth until a real value has been observed.
-        if inCombat() then observeStatisticGrowth = true end
+        if inCombat() then statisticCombatUntil = math.huge
+        elseif statisticCombatUntil == math.huge then statisticCombatUntil = GetTime() + statisticConfirmationWindow end
         local _, instanceType, difficulty, _, _, _, _, map = GetInstanceInfo()
         -- A reload on the completed island preserves its marker. A confirmed
         -- map change lets the character count another run on that same island.
@@ -1801,7 +1808,7 @@ local function onEvent(event, ...)
         bindPendingBossRewards()
         refresh()
     elseif event == "CRITERIA_UPDATE" then
-        queueStatisticScan(.25, inCombat())
+        queueStatisticScan(.25)
     elseif event == "ACHIEVEMENT_EARNED" then
         local id, alreadyEarned = ...
         if readable(alreadyEarned) and alreadyEarned ~= true then recordCompletion(event, id) end

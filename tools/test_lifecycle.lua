@@ -664,10 +664,29 @@ do
     fire("PLAYER_REGEN_DISABLED")
     fire("PLAYER_REGEN_ENABLED")
     equal(lookups, 0, "unchanged statistics leave the journal cold")
+    local brokerCredits = 0
+    atlas.recordBrokerAttempt = function(id)
+        equal(id, 1040, "the Dazar statistic selects Tomb Stalker")
+        brokerCredits = brokerCredits + 1
+    end
     statistic = 12
+    atlas.rawKills({ id = 1040 })
+    equal(brokerCredits, 1, "a card reading a new boss attempt updates the bar immediately")
     fire("PLAYER_REGEN_ENABLED")
     fire("PLAYER_REGEN_ENABLED")
-    equal(character.statistics[1040], 12, "post-combat scan saves the new Dazar total")
+    equal(brokerCredits, 1, "post-combat scans cannot steal the bar back for the same attempt")
+    now, statistic = now + 60, 40
+    local history = atlas.planRarityStatistic(1040, {})
+    atlas.notifyRarityStatistics({ [1040] = history })
+    equal(brokerCredits, 1, "loading a historical total after the combat window cannot replace a live target")
+    equal(history.total, 40, "historical totals can still be imported")
+    statistic = 13
+    fire("PLAYER_REGEN_DISABLED")
+    equal(brokerCredits, 1, "the next fight first absorbs a total that loaded between fights")
+    fire("PLAYER_REGEN_ENABLED")
+    now, statistic = now - 60, 12
+    atlas.recordBrokerAttempt = nil
+    equal(character.statistics[1040], 13, "the saved Dazar total includes the late history")
     equal(chat[1], "Tomb Stalker #12", "a journal-only boss announces without opening the catalog")
     equal(#chat, 1, "post-combat retries announce the same increase once")
     equal(lookups, 1, "one exact journal lookup for the new attempt")
@@ -2757,6 +2776,7 @@ do
     local pendingIslandMap, salvageCount = nil, 2
     local giftCount = 0
     local corpse, npcItemReady
+    local bossCredits = {}
     local time = 0
     local settings = { rewardToast = false, chatMessages = false }
     local character = { stageAttempts = { ["mount:2"] = 5, ["mount:3"] = 8, ["mount:7"] = 60 } }
@@ -2806,6 +2826,11 @@ do
         currentAttemptCharacter = function() return character end,
         isCharacterSuppressed = function() return false end,
         pendingIslandExpeditionMap = function() return pendingIslandMap end,
+        recordBrokerAttempt = function(mounts)
+            for id in pairs(mounts) do
+                if id == 8201 or id == 8202 then bossCredits[id] = (bossCredits[id] or 0) + 1 end
+            end
+        end,
         killStatistics = {},
         attemptStages = {
             [2] = { reward = { key = "mount:2", item = 1002, method = "ENCOUNTER", encounters = { 100 } } },
@@ -2819,7 +2844,7 @@ do
     for _, path in ipairs({ "Data/JournalData.lua", "Data/LootSources.lua" }) do
         assert(loadfile(path))("PawAtlas", catalog)
     end
-    for _, id in ipairs({ 1313, 537, 538, 539, 540, 1501, 2192, 2786 }) do notifications.attemptStages[id] = catalog.attemptStages[id] end
+    for _, id in ipairs({ 1313, 537, 538, 539, 540, 1501, 2119, 2192, 2786 }) do notifications.attemptStages[id] = catalog.attemptStages[id] end
     notifications.islandSalvageMounts = {}
     for _, id in pairs(islandItems) do
         notifications.attemptStages[id] = catalog.attemptStages[id]
@@ -2832,6 +2857,47 @@ do
         setfenv(assert(loadfile(path)), env)("PawAtlas", notifications)
     end
     notifications.initializeAttemptStages()
+    equal(notifications.killStatistics["item:226683"][1], 40722, "the native boss statistic is keyed by the item stage")
+    local statisticMounts = notifications.statisticStageMountIDs("item:226683")
+    equal(next(statisticMounts), 2119, "the Stonevault prerequisite attempt can credit the Broker's numeric mount ID")
+    do
+        local targets, faction, messages = nil, nil, {}
+        local handlers, sample, deltas = {}, 10, {}
+        local probe = { mounts = {}, attemptStages = { [286] = catalog.attemptStages[286], [287] = catalog.attemptStages[287] },
+            killStatistics = { [286] = catalog.killStatistics[286], [287] = catalog.killStatistics[287] },
+            addTranslations = function() end,
+            RegisterEvent = function(_, event, handler) handlers[event] = handler end,
+            recordImportedStatistic = function(id, _, count) deltas[id] = (deltas[id] or 0) + count end,
+            recordBrokerAttempt = function(ids) targets = ids end }
+        local trackingEnv = setmetatable({ MountAtlasDB = {}, MountAtlasAccountDB = {},
+            UnitGUID = function() return "player" end, UnitFactionGroup = function() return faction end,
+            GetStatistic = function(id) return id == 1753 and sample or 0 end }, { __index = _G })
+        setfenv(assert(loadfile("Core/AttemptStages.lua")), trackingEnv)("PawAtlas", probe)
+        probe.statisticStageMountIDs = notifications.statisticStageMountIDs
+        probe.notifyKillStatistic = function(id) messages[id] = true end
+        setfenv(assert(loadfile("Core/Tracking.lua")), trackingEnv)("PawAtlas", probe)
+        local live = { increase = 1, confirmed = true }
+        for _, side in ipairs({ "Horde", "Alliance" }) do
+            faction = side
+            messages = {}
+            probe.notifyRarityStatistics({ [286] = live, [287] = live, ["item:226683"] = live })
+            assert(targets[2119] and targets[side == "Horde" and 287 or 286])
+            assert(not targets[side == "Horde" and 286 or 287] and not targets["item:226683"])
+            assert(messages[side == "Horde" and 287 or 286] and not messages[side == "Horde" and 286 or 287])
+        end
+        probe.initializeTracking()
+        faction, messages = "Horde", {}
+        handlers.PLAYER_REGEN_DISABLED("PLAYER_REGEN_DISABLED")
+        sample = sample + 1
+        equal(probe.rawKills({ id = 286 }), 11, "the native account floor is shared, as in Rarity CE")
+        equal(probe.rawKills({ id = 287 }), 11, "the current faction reads the same eight source statistics")
+        probe.rawKills({ id = 287 })
+        assert(deltas[286] == nil and deltas[287] == 1 and not messages[286] and messages[287],
+            "only the eligible faction advances the imported delta and announces the new roll once")
+        local observation = probe.planRarityStatistic(286, {})
+        assert(observation.increase == 0 and not observation.confirmed and observation.total == 11,
+            "an import keeps the cross-account floor without replaying the other faction's roll")
+    end
     local function event(name, ...)
         for _, handler in ipairs(handlers) do
             if handler.events[name] then handler.onEvent(handler, name, ...) end
@@ -3093,6 +3159,8 @@ do
     bossLoot(2)
     equal(notifications.rawStageAttempts("mount:8201"), 1, "staged encounter is saved once before ownership arrives")
     equal(notifications.rawStageAttempts("mount:8202"), 2, "different corpses save two staged attempts before ownership arrives")
+    equal(bossCredits[8201], 1, "the staged encounter reaches the Broker exactly once")
+    equal(bossCredits[8202], 2, "each staged boss corpse reaches the Broker exactly once")
     equal(#chat, 10, "unknown boss mount ownership defers chat")
     loaded[8201], loaded[8202], mounted[8201], mounted[8202] = true, true, false, false
     advance(1)
@@ -3806,6 +3874,11 @@ do
     equal(#messages, 2, "two box lines keep the imported attempt history")
     equal(messages[1], "Island Thunderscale #26", "first box line starts at the imported count")
     equal(messages[2], "Island Thunderscale #27", "second box line advances the imported count")
+    setfenv(assert(loadfile("UI/ExpeditionTracker.lua")), env)("PawAtlas", probe)
+    local summary = probe.planTargetSummary({ id = 1212 })
+    local count, cumulative, chance = probe.islandExpeditionProgress({ id = 1212 })
+    assert(summary.attempts == count and summary.cumulative == cumulative and summary.perAttempt == chance,
+        "the plan row and Broker use the same expedition, salvage and import total as the card")
     print("PawAtlas fishing and salvage chat passed: cold ownership, rapid openings, exact totals, deduplication and cancellation")
 end
 
@@ -4158,14 +4231,14 @@ do
 end
 
 do
-    local turtle = { id = 312, spell = 64731, journalOnly = true }
+    local turtle = { id = 312, spell = 64731, journalOnly = true, indexed = true, kind = "Рыбалка" }
     local fishingKey, garrisonKey, ridingKey = "mount:312", "mount:312:garrison", "mount:125"
     local character = { stageAttempts = { [fishingKey] = 7 } }
     local previousAward = { item = 46109, attempts = 7 }
     local account = { characters = { player = character }, settings = { chatMessages = false },
         acquisitionAttempts = { [fishingKey] = previousAward } }
     local env = setmetatable({ MountAtlasAccountDB = account, MountAtlasDB = {} }, { __index = _G })
-    local callback, lootSource, itemLink, pool, nativeFishing
+    local callback, lootSource, itemLink, pool, nativeFishing, credit
     local lineID = 40
     local function link(item) return "|Hitem:" .. item .. ":0|h[Item]|h" end
     env._G = env
@@ -4185,6 +4258,8 @@ do
     local probe = { mounts = { turtle }, killStatistics = {},
         attemptStages = { [125] = statisticCatalog.attemptStages[125], [312] = statisticCatalog.attemptStages[312] },
         fishingPoolNames = statisticCatalog.fishingPoolNames, addTranslations = function() end,
+        recordBrokerAttempt = function(targets) credit = targets end,
+        verifiedRewardDropRoute = function() return statisticCatalog.rewardDropRoutes[312] end,
         currentAttemptCharacter = function() return character end,
         usesKillAPI = function() return false end }
     setfenv(assert(loadfile("Core/AttemptStages.lua")), env)("PawAtlas", probe)
@@ -4212,6 +4287,7 @@ do
         equal(count(garrisonKey), index, "each faction's cavedweller adds one garrison attempt")
         equal(count(ridingKey), index, "Riding Turtle gets its independent attempt on the same corpse")
         equal(count(fishingKey), 7, "looting cavedwellers never adds casts or alters fishing history")
+        equal(credit[312], garrisonKey, "the corpse credit identifies the garrison counter")
     end
     local route = probe.rewardAttemptProgress(turtle, garrisonKey)
     equal(route.attempts, 2, "the garrison route exposes its own counter")
@@ -4247,22 +4323,30 @@ do
     event("LOOT_CLOSED")
     receipt(env.LOOT_ITEM_SELF)
     equal(count(fishingKey), 8, "one pool catch counts despite two loot events")
+    equal(credit[312], fishingKey, "the pool credit identifies the fishing counter")
     equal(count(garrisonKey), 3, "fishing does not increment garrison attempts")
     award = assert(probe.acquisitionAttempts(fishingKey))
     equal(award.attempts, 8, "a late fishing receipt uses only the fishing counter")
     equal(award.routeKey, fishingKey, "the fishing success retains the pool source")
+    setfenv(assert(loadfile("UI/ExpeditionTracker.lua")), env)("PawAtlas", probe)
+    local combined = probe.planTargetSummary(turtle)
+    assert(combined.attempts == 11 and combined.perAttempt == nil and combined.cumulative == nil,
+        "a manual target shows both histories without mixing their drop rates")
+    local fishing, garrison = probe.planTargetSummary(turtle, fishingKey), probe.planTargetSummary(turtle, garrisonKey)
+    assert(fishing.attempts == 8 and fishing.perAttempt == .0001 and fishing.sourceLabel == "Рыбалка")
+    assert(garrison.attempts == 3 and garrison.perAttempt == nil and garrison.sourceLabel == "Гарнизон")
     print("PawAtlas Sea Turtle passed: distinct sources, both cavedwellers, corpse deduplication and confirmed route receipts")
 end
 
 do
     local saved = { brokerAutoTargets = { personal = 1, shared = 2 } }
-    local planned = { personal = { { id = 1, name = "Personal target" } }, shared = { { id = 2, name = "Shared target" } } }
+    local planned = { personal = { { id = 1, name = "Personal target" } }, shared = { { id = 2, name = "Shared target", indexed = true } } }
     local catalog = {
-        [3] = { id = 3, name = "Collected mount" },
-        [5] = { id = 5, name = "Tracked reward" },
-        [6] = { id = 6, name = "Same event reward" },
+        [3] = { id = 3, name = "Collected mount", indexed = true },
+        [5] = { id = 5, name = "Tracked reward", indexed = true },
+        [6] = { id = 6, name = "Same event reward", indexed = true },
     }
-    local display, brokerFrame
+    local display, brokerFrame, popup, bossSource, bossSnapshot, journalRetry
     local active, cold, journalAttempts = "personal", true, 0
     local timers = {}
     local env = setmetatable({
@@ -4278,7 +4362,11 @@ do
             return brokerFrame
         end,
         UIParent = { CreateFontString = function() return { Hide = function() end } end },
-        C_Timer = { After = function(_, callback) timers[#timers + 1] = callback end },
+        C_Timer = { After = function(_, callback) timers[#timers + 1] = callback end,
+            NewTimer = function(_, callback)
+                journalRetry = callback
+                return { Cancel = function() journalRetry = nil end }
+            end },
         CreateColor = function() return { WrapTextInColorCode = function(_, value) return value end } end,
     }, { __index = _G })
     local function refresh()
@@ -4291,24 +4379,39 @@ do
         L = function(value, ...) return value:format(...) end,
         activePlanID = function() return active end,
         planTargets = function(_, id) return planned[id], false end,
+        planTargetMount = function(id, route, base)
+            if not route then return base end
+            return { id = id, name = base.name, planRoute = route }
+        end,
+        refreshPlanSnapshot = function() bossSnapshot = bossSource ~= nil end,
+        createExpeditionWindow = function()
+            local function noop() end
+            popup = { events = {}, SetFrameStrata = noop, ClearAllPoints = noop, SetPoint = noop,
+                setResizeFromTop = noop, HookScript = noop, GetName = function() return "TestBroker" end,
+                IsShown = function(self) return self.shown end, Show = function(self) self.shown = true end,
+                refresh = function(self, _, mounts) self.checked = mounts[1].indexed and bossSnapshot end }
+            return setmetatable(popup, { __index = frame })
+        end,
         eventSourceForMount = function() end,
         eventSourcePlace = function() end,
         updateExpeditionAutoHeight = function() end,
         isPlanned = function(mount, id) return planned[id][1].id == mount.id end,
         mountByID = function(id) return catalog[id] end,
         resolveJournalMount = function(id)
+            if id == 1 then return bossSource end
             equal(id, 4, "resolve only the credited journal-only mount")
             journalAttempts = journalAttempts + 1
             if not cold then
-                catalog[id] = { id = id, name = "Late journal mount" }
+                catalog[id] = { id = id, name = "Late journal mount", indexed = true }
                 return catalog[id]
             end
         end,
         islandExpeditionProgress = function() end,
-        planTargetSummary = function(mount)
+        planTargetSummary = function(mount, stage)
+            if mount.id == 312 then return { attempts = stage == "mount:312" and 7 or 10 } end
             if mount.id == 2 then return { collected = 2, required = 5 } end
             if mount.id == 3 then return { attempts = 9, cumulative = .25 } end
-            if mount.id == 4 then return { attempts = 0 } end
+            if mount.id == 4 and mount.indexed then return { attempts = 0 } end
         end,
     }
     probe.ui.mint = { 0, 1, 0 }
@@ -4322,6 +4425,15 @@ do
 
     login()
     equal(display.text, "PawAtlas", "plan and legacy profile targets do not imply the latest event")
+    probe.openBrokerTargetMenu()
+    refresh()
+    assert(not popup.checked and brokerFrame.events.MOUNT_JOURNAL_SEARCH_UPDATED)
+    bossSource = { id = 1, name = "Personal target", indexed = true }
+    probe.queuePlanBrokerStatsRefresh()
+    refresh()
+    assert(popup.checked and not journalRetry and not brokerFrame.events.MOUNT_JOURNAL_SEARCH_UPDATED,
+        "late source data refreshes the defeated row in an already-open Broker without a planner")
+    planned.personal[1] = bossSource
     probe.recordBrokerAttempt({ [6] = true, [5] = true })
     refresh()
     equal(saved.brokerLastMountID, 5, "a shared credit selects by mount ID")
@@ -4342,16 +4454,50 @@ do
     equal(display.text, "2 / 5", "manual selection displays item progress without the mount name")
     equal(journalAttempts, 0, "a manual override defers journal resolution")
     saved.brokerTargetMode, saved.brokerMountID = "auto", nil
+    catalog[4] = { id = 4, name = "Partial journal row", journalOnly = true }
     login()
     equal(display.text, "PawAtlas", "a saved cold-journal target has a neutral display")
     equal(saved.brokerLastMountID, 4, "an unresolved journal target survives reload")
     assert(brokerFrame.events.MOUNT_JOURNAL_SEARCH_UPDATED, "wait for the credited mount's journal data")
     cold = false
-    brokerFrame.onEvent(brokerFrame, "MOUNT_JOURNAL_SEARCH_UPDATED")
+    assert(journalRetry, "the cold journal has a bounded retry even without a search event")()
     refresh()
     equal(display.text, "Попытки: 0", "loaded journal data resolves the same credited target")
     equal(brokerFrame.events.MOUNT_JOURNAL_SEARCH_UPDATED, nil, "the resolved target does not poll the journal")
     equal(journalAttempts, 2, "only the missing target is retried")
+    catalog[473] = { id = 473, name = "Serpent", indexed = true }
+    probe.ui.planSourcePlace = function(mount)
+        equal(mount.planRoute, "anniversary", "Sha credit selects the Tanaris source")
+        return "Tanaris"
+    end
+    probe.planLootCompletion = function() end
+    probe.anniversaryDropProgress = function(mount, entry)
+        equal(mount.id, 473, "the seasonal target is the serpent")
+        equal(entry.npc, 226646, "the broker uses the exact boss's seasonal counter")
+        return { attempts = 2 }
+    end
+    probe.recordBrokerAttempt({ [473] = true }, nil, 226646)
+    refresh()
+    equal(display.text, "Попытки: 2", "the bar shows the anniversary attempt")
+    login()
+    equal(display.text, "Попытки: 2", "the seasonal source survives reload")
+    probe.recordBrokerAttempt(3)
+    refresh()
+    equal(saved.brokerLastAnniversaryNPC, nil, "the next ordinary attempt clears the seasonal source")
+    catalog[312] = { id = 312, indexed = true, name = "Sea Turtle" }
+    probe.recordBrokerAttempt({ [312] = "mount:312" })
+    refresh()
+    equal(display.text, "Попытки: 7", "a stage credit displays its own route even with the planner closed")
+    login()
+    equal(display.text, "Попытки: 7", "the credited stage survives reload")
+    planned.shared[1] = catalog[312]
+    saved.brokerTargetMode, saved.brokerMountID = "manual", 312
+    probe.queuePlanBrokerRefresh()
+    refresh()
+    equal(display.text, "Попытки: 10", "manual selection uses the mount's combined count")
+    probe.recordBrokerAttempt(3)
+    refresh()
+    equal(saved.brokerLastAttemptStage, nil, "an unrelated credit clears the saved stage")
     print("PawAtlas Broker passed: global credit, event order, reload, cold journal and manual override")
 end
 
@@ -4360,6 +4506,7 @@ do
     local playerGUID, map, kind, now, reset = main, 71, "none", 1000, 1300
     local active, loot, restricted = true, nil, {}
     local sha, mammothA, mammothH, hawk, drake = 226646, 227257, 227257, 167749, 167749
+    local shaCredits = 0
     local flags = { [main] = { [84282] = true, [84256] = false, [60214] = false },
         [alt] = { [84282] = false, [84256] = false, [60214] = false } }
     local spells = { [286] = 61465, [287] = 61467, [293] = 62048, [473] = 127158, [1798] = 420097 }
@@ -4397,6 +4544,12 @@ do
         L = function(text) return text end, addTranslations = function() end,
         RegisterEvent = function(_, event, fn) handlers[event] = fn end,
         anniversaryActive = function() return active end,
+        recordBrokerAttempt = function(rewards, condition, npc)
+            if npc == sha then
+                assert(rewards[473] and not condition)
+                shaCredits = shaCredits + 1
+            end
+        end,
         getLocale = function() return "ruRU" end,
         recordImportedAttempt = function() error("anniversary attempts cannot debit Rarity imports") end }
     for _, file in ipairs({ "Data/JournalData.lua", "Data/LootSources.lua", "Data/QuestSources.lua",
@@ -4424,6 +4577,7 @@ do
     login(main)
     event("QUEST_LOG_UPDATE"); flush()
     equal(attempts(473, sha), 0, "a completed flag on login cannot backfill history")
+    equal(shaCredits, 0, "an old Sha lock cannot replace the last Broker target on login")
     local weekly = probe.rawKills({ id = 473 }, true)
     loot = "Creature-0-1-1-1-167749-00000001"
     event("PARTY_KILL", main, loot)
@@ -4472,6 +4626,23 @@ do
     flags[alt][84282] = true
     event("QUEST_LOG_UPDATE"); flush()
     equal(attempts(473, sha), 2, "a delayed readable flag preserves a known open opportunity after reset")
+    equal(shaCredits, 2, "each confirmed daily Sha roll reaches the Broker once, even with muted chat")
+    probe.ui = {}
+    setfenv(assert(loadfile("UI/ExpeditionTracker.lua")), env)("PawAtlas", probe)
+    local function planStats(id)
+        return probe.planTargetSummary({ id = id, planRoute = "anniversary", planRouteData = probe.anniversaryRoutes[id] })
+    end
+    local seasonalStats = planStats(473)
+    equal(seasonalStats.attempts, 2, "the Sha plan row and its tooltip use the Tanaris counter")
+    equal(seasonalStats.perAttempt, .01, "the Sha row uses its seasonal source chance")
+    equal(planStats(286).attempts, attempts(286, hawk) + attempts(286, mammothA), "multi-boss plan totals include both sources")
+    for _, id in ipairs({ 286, 287 }) do
+        local primary = probe.anniversaryDropProgress({ id = id }, { npc = mammothA })
+        local other = probe.anniversaryDropProgress({ id = id }, { npc = hawk })
+        assert(primary.perAttempt == .01 and other.perAttempt == nil and other.cumulative == nil
+            and other.attempts == attempts(id, hawk), "a mammoth's ordinary reference rate applies only to Archavon")
+    end
+    equal(planStats(1285), nil, "a PvP route has no boss loot counter")
     equal(#messages, previousMessages, "muted chat still records seasonal attempts")
     day()
     map = 379
@@ -4493,4 +4664,28 @@ do
     equal(attempts(473, sha), 0, "resetting attempt data clears the separate seasonal totals")
     assert(not account.rarityImport and not account.characters[alt].kills["473"])
     print("PawAtlas anniversary attempts passed: separate totals, maps, faction, asynchronous loot, resets and replays")
+end
+
+do
+    local clock, credits, listener = 100, 0
+    local env = setmetatable({ MountAtlasAccountDB = {}, GetServerTime = function() return clock end,
+        GetUnitName = function() return "Player-Realm" end,
+        C_DateAndTime = { GetSecondsUntilWeeklyReset = function() return 100 end },
+        CreateFrame = function() listener = CreateFrame(); return listener end }, { __index = _G })
+    local probe = { accountLootSources = statisticCatalog.accountLootSources, recordBrokerAttempt = function(id)
+        equal(id, 2950, "Rotmire's weekly ingredient selects Luminous Sporeglider")
+        credits = credits + 1
+    end }
+    setfenv(assert(loadfile("Core/Lockouts.lua")), env)("PawAtlas", probe)
+    local function receipt(recipient)
+        listener.onEvent(listener, "ENCOUNTER_LOOT_RECEIVED", 0, 269245, "", 1, recipient)
+    end
+    receipt("Other-Realm")
+    equal(credits, 0, "another player's reward cannot switch the bar")
+    receipt("Player-Realm")
+    receipt("Player-Realm")
+    equal(credits, 1, "the weekly account receipt switches the bar only once")
+    clock = 201
+    receipt("Player-Realm")
+    equal(credits, 2, "a new weekly receipt can switch the bar again")
 end

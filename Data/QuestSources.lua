@@ -981,8 +981,8 @@ atlas.acquisitionNotes = {
     [1239] = { spell = 294143, route = "purchase", finalRewardItem = 167751, vendorNPC = 150359,
         points = { { map = 1462, x = .6334, y = .4292, npc = 152321, displayID = 92052, npcName = "Корк Разохран", englishNpcName = "Cork Stuttguard",
             boss = "Корк Разохран", englishBoss = "Cork Stuttguard", place = "Мехагон · двор Бондо", englishPlace = "Mechagon · Bondo's Yard" } },
-        text = "На дворе Бондо в {zone:1462:Мехагоне} {npc:1} продаёт {item:167787:Чертеж: лазерная указка для механокота} за 500 " .. goldCoin .. ". Чертёж и материалы принимает {npcID:150359:Паскаль-К0Р0Л6} в Ржавоболте.\nРесурсы: {item:169610:Ящик \"ЗПЧСТ\"} ×8 · {item:166970:Аккумулятор} ×5 · {item:168327:Цепь зажигания} ×4",
-        englishText = "Buy {item:167787:Blueprint: Mechanocat Laser Pointer} for 500 " .. goldCoin .. " from {npc:1} in Bondo’s Yard on {zone:1462:Mechagon}. Take the blueprint and materials to {npcID:150359:Pascal-K1N6} in Rustbolt.\nMaterials: {item:169610:S.P.A.R.E. Crate} ×8 · {item:166970:Energy Cell} ×5 · {item:168327:Chain Ignitercoil} ×4" },
+        text = "На дворе Бондо в {zone:1462:Мехагоне} {npc:1} продаёт {item:167787:Чертеж: лазерная указка для механокота} за 500 " .. goldCoin .. ". Чертёж и материалы принимает {npcID:150359:Паскаль-К0Р0Л6} в Ржавоболте.\nРесурсы: 8 × {item:169610:Ящик \"ЗПЧСТ\"} · 5 × {item:166970:Аккумулятор} · 4 × {item:168327:Цепь зажигания}",
+        englishText = "Buy {item:167787:Blueprint: Mechanocat Laser Pointer} for 500 " .. goldCoin .. " from {npc:1} in Bondo’s Yard on {zone:1462:Mechagon}. Take the blueprint and materials to {npcID:150359:Pascal-K1N6} in Rustbolt.\nMaterials: 8 × {item:169610:S.P.A.R.E. Crate} · 5 × {item:166970:Energy Cell} · 4 × {item:168327:Chain Ignitercoil}" },
     -- https://warcraft.wiki.gg/wiki/Magmammoth_Harness
     [1612] = { spell = 373859, route = "purchase", finalRewardItem = 192601, vendorNPC = 191135,
         text = "{npc:3} принимает {item:201840:Прочные обсидиановые очки} + {item:201839:Лавонепроницаемые сапоги из кузни Пустоты} (по 800 " .. goldCoin .. ").\nНайди цель: {npc:4}. Оседлай его и примени {item:201837:Упряжь магмонта}.",
@@ -1667,7 +1667,71 @@ local function invasionSpoils(spell)
     }
 end
 
+local promotionHeadings = { "Промоакция", "Промоакция:", "Promotion", "Promotion:" }
+if BATTLE_PET_SOURCE_8 then
+    for _, suffix in ipairs({ "", ":", "：" }) do promotionHeadings[#promotionHeadings + 1] = BATTLE_PET_SOURCE_8 .. suffix end
+end
+local function promotionReward(spell, kind, source, englishSource, headings)
+    return { spell = spell, replacesKind = "Акция", replacesSource = headings or promotionHeadings,
+        kind = kind, source = source, englishSource = englishSource }
+end
+local function chinaPurchase(spell, kind, source, englishSource)
+    local detail = promotionReward(spell, kind, source, englishSource)
+    detail.region = 5 -- Cfg_Regions.Region_ID for mainland China Retail.
+    return detail
+end
+local function chinaTrade(spell)
+    return chinaPurchase(spell, "Покупка", "Проверь аукцион китайского сервера. Предмет маунта можно купить за золото, если другой игрок выставил его на продажу.",
+        "Check the Auction House on a mainland Chinese realm. You can buy the mount item for gold if another player has listed one.")
+end
+local retiredRecruit = { "Пригласи друга", "Recruit-a-Friend" }
+local retiredScroll = { "Промоакция: Свиток воскрешения", "Promotion: Scroll of Resurrection" }
+
 atlas.journalSourceDetails = {
+    -- Previous Trading Post rotations; only C_PerksProgram confirms a current offer.
+    -- https://worldofwarcraft.blizzard.com/en-us/news/24022618
+    -- https://worldofwarcraft.blizzard.com/en-us/news/24295383
+    -- https://worldofwarcraft.blizzard.com/en-gb/news/24294061
+    [224] = promotionReward(49322, "Торговая лавка", "Торговая лавка", "Trading Post", retiredRecruit),
+    [440] = promotionReward(107516, "Торговая лавка", "Торговая лавка", "Trading Post", retiredScroll),
+    [441] = promotionReward(107517, "Торговая лавка", "Торговая лавка", "Trading Post", retiredScroll),
+    [454] = promotionReward(171847, "Торговая лавка", "Торговая лавка", "Trading Post", retiredRecruit),
+    [1947] = promotionReward(428067, "Торговая лавка", "Торговая лавка", "Trading Post"),
+    -- https://eu.shop.battle.net/en-us/product/warcraft-remastered-battle-chest
+    [1193] = promotionReward(281554, "Магазин", "Входит в Warcraft Remastered Battle Chest.",
+        "Included in the Warcraft Remastered Battle Chest."),
+    -- https://eu.shop.battle.net/en-us/product/wow-classic-dark-portal-pack
+    [1444] = promotionReward(346136, "Магазин", "Входит в Anniversary Dark Portal Pack для Burning Crusade Classic.",
+        "Included in the Burning Crusade Classic Anniversary Dark Portal Pack."),
+    -- https://eu.shop.battle.net/en-us/product/world-of-warcraft-mount-sapphire-skyblazer
+    [1456] = promotionReward(347812, "Магазин", "Продаётся отдельно в магазине Battle.net.",
+        "Sold separately in the Battle.net Shop."),
+    -- https://news.blizzard.com/en-gb/article/23732452
+    [1513] = promotionReward(356488, "Акция", "В Hearthstone пройди пролог режима «Наемники» и начни выполнять поручение.",
+        "Complete the Mercenaries prologue in Hearthstone and start a Bounty."),
+    -- Unbound Retail item 227362 remained tradable after the 2025 box.
+    -- https://www.wowhead.com/item=227362  https://news.17173.com/content/02042026/172858171.shtml
+    [2255] = chinaTrade(459784),
+    -- https://www.warcraftmounts.com/mounts/voidforgedoverseer.php
+    [2612] = chinaPurchase(1243589, "Магазин", "Маунт продаётся в китайском магазине Battle.net.",
+        "Sold in the mainland Chinese Battle.net Shop."),
+    -- https://www.wowhead.com/item=269012  https://www.wowhead.com/item=269640
+    -- https://news.17173.com/content/04252026/095736375.shtml
+    [2949] = chinaTrade(1284679),
+    [2951] = chinaTrade(1285897),
+    -- https://gl.ali213.net/html/2026-3/1751697.html  https://www.wowhead.com/item=276245
+    [3044] = chinaTrade(1299156),
+    -- https://worldofwarcraft.blizzard.com/en-us/news/24245217
+    [2567] = promotionReward(1234303, "Магазин", "Входит в Midnight Epic Edition.", "Included in the Midnight Epic Edition."),
+    [2568] = promotionReward(1234305, "Магазин", "Входит в Midnight Heroic Edition и Epic Edition.",
+        "Included in the Midnight Heroic and Epic Editions."),
+    [2598] = promotionReward(1239138, "Магазин", "Входит в Midnight Epic Edition.", "Included in the Midnight Epic Edition."),
+    -- https://worldofwarcraft.blizzard.com/en-us/forever
+    -- https://worldofwarcraft.blizzard.com/en-us/news/24301508
+    [3107] = promotionReward(1309109, "Магазин", "Входит в Skyborne Heroic Pack и Epic Pack для WoW: Forever.",
+        "Included in the Skyborne Heroic and Epic Packs for WoW: Forever."),
+    [3125] = promotionReward(1309376, "Магазин", "Входит в Skyborne Epic Pack для WoW: Forever.",
+        "Included in the Skyborne Epic Pack for WoW: Forever."),
     -- The mount journal names the anniversary; the reward is achievement 40976.
     [2261] = { spell = 463133, replacesKind = "Событие", kind = "Достижение",
         source = "Достижение: Славные двадцать лет\nСобытие: Годовщина WoW",
@@ -1865,9 +1929,10 @@ atlas.journalSourceDetails = {
 
 -- https://www.wowhead.com/news/mounts-from-adventure-table-missions-and-venture-plan-addon-spotlight-320112
 local adventureSources = { "Приключения: Темные Земли", "Adventures: Shadowlands" }
+local adventureCampaign = { currency = 1889, required = 16 }
 for id, spell in pairs({ [1305] = 312763, [1309] = 312776, [1422] = 341766, [1423] = 341776 }) do
     atlas.journalSourceDetails[id] = { spell = spell, kind = "Добыча", replacesKind = "Добыча",
-        replacesSource = adventureSources,
+        replacesSource = adventureSources, adventureCampaign = adventureCampaign,
         source = adventureSources[1] .. "\nЗаверши 16 приключений кампании за столом своего ковенанта. Затем успешно выполни приключение, в наградах которого указан этот маунт.",
         englishSource = adventureSources[2] .. "\nComplete 16 campaign adventures at your covenant's command table. Then complete the adventure that lists this mount as a reward." }
 end

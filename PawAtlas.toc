@@ -9,7 +9,7 @@
 ## Category: Collections
 ## Category-ruRU: Коллекции отряда
 ## IconTexture: Interface\AddOns\PawAtlas\Media\Brand\MountAtlasHeader.tga
-## Version: 0.3.45
+## Version: 0.3.46
 ## SavedVariablesPerCharacter: MountAtlasDB
 ## SavedVariables: MountAtlasAccountDB
 Libs/LibStub/LibStub.lua
@@ -42,6 +42,7 @@ Data/ArgentTournamentMountGuides.lua
 Data/LegionClassMountGuides.lua
 Data/FalcosaurMountGuides.lua
 Data/GarrisonStablesMountGuides.lua
+Data/UndermineMountGuides.lua
 Data/PuzzleMountGuides.lua
 Data/RecentMountGuides.lua
 Data/Mounts.lua
@@ -76,6 +77,7 @@ UI/CardDetails.lua
 UI/MountGuide.lua
 UI/EmptyState.lua
 UI/CollectedState.lua
+UI/EventCalendar.lua
 UI/Journal.lua
 UI/GameTooltips.lua
 UI/Minimap.lua

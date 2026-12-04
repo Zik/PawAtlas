@@ -155,6 +155,29 @@ function ui.tooltipTitle(text, ...)
     GameTooltip:SetText(ui.inlineLinks(ui.safeText(ui.unavailableText(text))), ...)
 end
 
+function ui.setTooltipOwner(owner)
+    GameTooltip:SetOwner(owner, owner.atlasMountGuide and "ANCHOR_NONE" or "ANCHOR_TOP")
+end
+
+function ui.showTooltip(owner)
+    GameTooltip:Show()
+    if not owner.atlasMountGuide then return end
+
+    -- SetPoint offsets use the tooltip's scale. Measure after filling the native tooltip.
+    local scale = GameTooltip:GetEffectiveScale()
+    local ratio = UIParent:GetEffectiveScale() / scale
+    local screenWidth, screenHeight = UIParent:GetSize()
+    local width, height = GameTooltip:GetSize()
+    local x, y = GetCursorPosition()
+    x, y = x / scale, y / scale
+    local gap, inset = 12, 4
+    local left = math.max(inset, math.min(x + gap, screenWidth * ratio - width - inset))
+    local top = y - gap
+    if top - height < inset then top = math.min(screenHeight * ratio - inset, y + gap + height) end
+    GameTooltip:ClearAllPoints()
+    GameTooltip:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
+end
+
 function ui.tooltipLine(text, ...)
     GameTooltip:AddLine(ui.inlineLinks(ui.safeText(ui.unavailableText(text))), ...)
 end
@@ -281,6 +304,7 @@ function ui.historicalSourceBody(mount, source)
 end
 
 function ui.compactSourceBody(source, route)
+    if route and route.unconfirmedPromotion then return route.promotionText or atlas.L("Способ не указан") end
     if not route or source == "" then return source end
     local caption = route.subtype or route.label
     if not caption then return source end
@@ -1298,9 +1322,9 @@ function ui.crossButton(parent, x, y, width, height, onClick, tooltip)
     button:SetScript("OnEnter", function(self)
         glyph:SetVertexColor(unpack(ui.gold))
         if tooltip then
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            ui.setTooltipOwner(self)
             ui.tooltipTitle(atlas.L(tooltip))
-            GameTooltip:Show()
+            ui.showTooltip(self)
         end
     end)
     button:SetScript("OnLeave", idle)

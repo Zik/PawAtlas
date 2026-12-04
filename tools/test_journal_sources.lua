@@ -377,6 +377,9 @@ add(2817, 1, "Drop: Degentrius\nZone: Magisters' Terrace (Mythic)", 1265784)
 add(1369, 3, "Covenant: Necrolords\nVendor: Su Zettai\nZone: Maldraxxus\nCost: 3000", 332464)
 add(1484, 1, "Covenant: Night Fae\nZone: Ardenweald", 353856)
 add(1395, 1, "|cFFFFD200Ковенант: |rкирии|n|cFFFFD200Зона: |rБастион", 334386)
+for _, id in ipairs({ 1305, 1309, 1422, 1423 }) do
+    add(id, 1, "Приключения: Темные Земли", atlas.journalSourceDetails[id].spell)
+end
 add(1645, 1, "|cFFFFD200Источник:|r Приливы Снов", 374278)
 add(1671, 3, "Vendor: Celestine of the Harvest\nZone: Thaldraszus\nCost: 1000|Hitem:207026|h[Dreamsurge Coalescence]|h", 385262)
 add(2950, 1, "Drop: Rotmire\nLocation: Sporefall", 1284973)
@@ -1585,8 +1588,8 @@ do
     local probe = setmetatable({}, { __index = atlas })
     assert(loadfile("Core/AttemptStages.lua"))("PawAtlas", probe)
     for _, row in ipairs({
-        { 286, 227257, 0, .01 }, { 286, 167749, 3, .01 },
-        { 287, 227257, 4, .01 }, { 287, 167749, 0, .01 },
+        { 286, 227257, 0, .01 }, { 286, 167749, 3 },
+        { 287, 227257, 4, .01 }, { 287, 167749, 0 },
         { 473, 226646, 9, .01 }, { 293, 167749, 2, .10 },
         { 1798, 167749, 2, .01 },
     }) do
@@ -1600,8 +1603,12 @@ do
         end
         local progress = probe.anniversaryDropProgress({ id = id }, entry)
         equal(progress.attempts, count, "anniversary progress includes a visible zero")
-        assert(math.abs(progress.perAttempt - chance) < 1e-12, "holiday single-attempt chance")
-        assert(math.abs(progress.cumulative - (1 - (1 - chance) ^ count)) < 1e-12, "holiday cumulative chance")
+        if chance then
+            assert(math.abs(progress.perAttempt - chance) < 1e-12, "holiday single-attempt chance")
+            assert(math.abs(progress.cumulative - (1 - (1 - chance) ^ count)) < 1e-12, "holiday cumulative chance")
+        else
+            assert(progress.perAttempt == nil and progress.cumulative == nil, "Doomwalker has no reviewed mammoth rate")
+        end
     end
 end
 do
@@ -2323,7 +2330,31 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
     local phalynx = assert(atlas.mountByID(1394))
     phalynx.indexed = false
     entries[1394].source = kyrianJournal[locale]
+    for _, id in ipairs({ 1305, 1309, 1422, 1423 }) do
+        atlas.mountByID(id).indexed = false
+        entries[id].source = en and "Adventures: Shadowlands" or "Приключения: Темные Земли"
+    end
     atlas.syncJournal()
+    do
+        local previous, quantity = C_CurrencyInfo, nil
+        C_CurrencyInfo = { GetCurrencyInfo = function(id)
+            assert(id == 1889)
+            if quantity then return { quantity = quantity } end
+        end }
+        local label = en and "Adventure Campaign Progress: " or "Прогресс кампании приключений: "
+        for _, id in ipairs({ 1305, 1309, 1422, 1423 }) do
+            local mount = atlas.mountByID(id)
+            local view = atlas.mountSourceChoices(mount)[1].view or mount
+            for _, value in ipairs({ false, 0, 15, 16, 20, 1 }) do
+                quantity = value
+                local body = atlas.decorateSource(view)
+                assert(body:find(label .. (value and math.min(value, 16) or "—") .. " / 16", 1, true), body)
+                equal(body:find("ui-questtracker-tracker-check", 1, true) ~= nil, value and value >= 16,
+                    "only completed adventure campaigns get a check")
+            end
+        end
+        C_CurrencyInfo = previous
+    end
     for _, id in ipairs({ 1355, 1358 }) do
         local sources = atlas.mountSourceChoices(assert(atlas.mountByID(id)))
         equal(#sources, 1, "the runestag has one verified acquisition choice")
@@ -2961,6 +2992,98 @@ do
     entries[246].source, entries[246].name = "Drop: Alexstrasza's Gift\nZone: Other Zone", "Different zone"
     atlas.syncJournal()
     equal(atlas.mountByID(246).sourceGroups[1].lootContainer, nil, "the same chest name in a different zone cannot inherit the boss")
+    language = "ruRU"
+end
+do
+    local promotions = {
+        { 224, 49322, "Пригласи друга", "Recruit-a-Friend" },
+        { 440, 107516, "Промоакция:Свиток воскрешения", "Promotion: Scroll of Resurrection" },
+        { 441, 107517, "Промоакция: Свиток воскрешения", "Promotion: Scroll of Resurrection" },
+        { 454, 171847, "Пригласи друга", "Recruit-a-Friend" },
+        { 1947, 428067, "Промоакция", "Promotion" },
+    }
+    for _, row in ipairs(promotions) do add(row[1], 8, row[3], row[2]) end
+    add(1513, 8, "Промоакция", 356488)
+    local reviewedIDs = { 1517, 1579, 1946, 2232, 2255, 2262, 2478, 2612, 2832, 2837, 2838, 2843, 2849,
+        2914, 2949, 2951, 3044 }
+    local regional = { [2255] = true, [2612] = true, [2949] = true, [2951] = true, [3044] = true }
+    for _, id in ipairs(reviewedIDs) do add(id, 8, "Промоакция:", atlas.legacySources[id].spell) end
+    local originalOffer, originalRegion = atlas.tradingPostOffer, GetCurrentRegion
+    for _, locale in ipairs({ "ruRU", "enUS" }) do
+        language = locale
+        local title = locale == "enUS" and "Promotion" or "Промоакция"
+        for _, row in ipairs(promotions) do
+            entries[row[1]].source = row[locale == "enUS" and 4 or 3]
+            local mount = atlas.mountByID(row[1])
+            if mount then mount.indexed = false end
+        end
+        entries[1513].source = title
+        if atlas.mountByID(1513) then atlas.mountByID(1513).indexed = false end
+        for _, id in ipairs(reviewedIDs) do
+            entries[id].source = "|cFFFFD200" .. title .. ":|r |n"
+            local mount = atlas.mountByID(id)
+            if mount then mount.indexed = false end
+        end
+        GetCurrentRegion = function() return 4 end -- Taiwan is not mainland China.
+        atlas.syncJournal()
+        for _, row in ipairs(promotions) do
+            local mount = assert(atlas.mountByID(row[1]))
+            atlas.tradingPostOffer = function() return nil end
+            local choice = atlas.mountSourceChoices(mount)[1]
+            equal(mount.kind, "Торговая лавка", "former promotion has a reviewed Trading Post route")
+            equal(choice.classification.state, "unknown", "a past offer does not prove stock")
+            assert(not mount.unavailable and atlas.ui.sourceHistory(mount) ~= "")
+            atlas.tradingPostOffer = function() return { price = 500, frozen = true } end
+            local live = atlas.mountSourceChoices(mount)
+            equal(#live, 1, "the native offer replaces the historical rotation placeholder")
+            equal(live[1].classification.stock, "frozen", "player's frozen offer is respected")
+        end
+        atlas.tradingPostOffer = originalOffer
+        local unspecified = atlas.mountByID(1946)
+        local inactive = classify(unspecified)
+        equal(inactive.state, "unknown", "a bare promotion heading has no current route")
+        for _, id in ipairs(reviewedIDs) do
+            local mount = assert(atlas.mountByID(id))
+            local info = atlas.legacySources[id]
+            local body = locale == "enUS" and (info.englishHistory or info.englishPromotionNote)
+                or info.history or info.promotionNote
+            local route = atlas.mountSourceChoices(mount)[1].classification
+            equal(route.state, "unknown", "a past offer or teaching item is not a live acquisition " .. id)
+            assert(not mount.unavailable and body and body ~= "")
+            equal(atlas.ui.compactSourceBody(mount.journalSource, route), body, "the promotion is explained on the card " .. id)
+            if info.history then equal(atlas.ui.sourceHistory(mount), body, "history is available with other routes " .. id) end
+        end
+        local noReview = classify({ kind = "Акция", journalSourceRaw = title })
+        equal(atlas.ui.compactSourceBody(title, noReview), atlas.L("Способ не указан"), "an unreviewed heading has no method")
+        atlas.tradingPostOffer = function() return { bonus = true } end
+        local active = atlas.mountSourceChoices(unspecified)
+        equal(#active, 1, "the current bonus takes the place of an empty promotion heading")
+        equal(active[1].classification.key, "progress", "show the traveler's log reward as the primary route")
+        atlas.tradingPostOffer = originalOffer
+        local confirmed = atlas.mountByID(1513)
+        equal(classify(confirmed).state, "current", "verified Hearthstone reward remains available")
+        assert(confirmed.journalSourceOverride:find("Hearthstone", 1, true))
+        GetCurrentRegion = function() return 5 end
+        for id in pairs(regional) do atlas.mountByID(id).indexed = false end
+        atlas.syncJournal()
+        for id in pairs(regional) do
+            local mount = atlas.mountByID(id)
+            local choice = atlas.mountSourceChoices(mount)[1]
+            equal(choice.classification.key, "purchase", "mainland China store or player trade " .. id)
+            local details = atlas.journalSourceDetails[id]
+            equal(mount.journalSourceOverride, locale == "enUS" and details.englishSource or details.source,
+                "mainland China buying instructions in the active locale " .. id)
+        end
+        atlas.tradingPostOffer = function() return { bonus = true } end
+        equal(#atlas.mountSourceChoices(atlas.mountByID(2612)), 2, "a live offer coexists with the regional shop")
+        atlas.tradingPostOffer = originalOffer
+    end
+    GetCurrentRegion = originalRegion
+    entries[440].source, entries[454].spell = "Quest: New reward", 171848
+    atlas.mountByID(440).indexed = false
+    atlas.syncJournal()
+    equal(atlas.mountByID(440).kind, "Квест", "a later journal source supersedes the retired program")
+    assert(atlas.mountByID(454).kind ~= "Торговая лавка", "a new spell cannot inherit the old store rotation")
     language = "ruRU"
 end
 print("passed: journal caching, acquisition and availability updates, source filters, class alternatives, conditional rewards and respawn routes")

@@ -1853,6 +1853,15 @@ function atlas.decorateSource(mount)
         source = atlas.merchantPriceSource(mount, source, mount.vendorName)
     end
     local questDetail = atlas.journalSourceDetails and atlas.journalSourceDetails[mount.id]
+    if questDetail and questDetail.adventureCampaign and questDetail.spell == mount.spell
+        and (source == questDetail.source or source == questDetail.englishSource) then
+        local campaign = questDetail.adventureCampaign
+        local info = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(campaign.currency)
+        local quantity = readable(info) and type(info) == "table" and info.quantity
+        local count = number(quantity) and math.min(quantity, campaign.required) or nil
+        local progress = atlas.L("Прогресс кампании приключений: %s / %d", count or "—", campaign.required)
+        source = source .. "\n" .. objectiveLine(progress, count and count >= campaign.required)
+    end
     if questDetail and type(questDetail.quests) == "table" then
         local normalized = atlas.searchKey(source)
         local matching = (questDetail.source and normalized == atlas.searchKey(atlas.normalizeSource(atlas.L(questDetail.source))))

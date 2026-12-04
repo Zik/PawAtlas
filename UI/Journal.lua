@@ -116,7 +116,6 @@ do
         end
     end
 end
-ui.brandIcon(frame, 24, 15, 43)
 local guide = ui.text(frame, 74, 8, 325, 16, 10, "ПОЛЕВОЙ СПРАВОЧНИК   /   АЗЕРОТ", ui.gold)
 guide:SetMaxLines(1)
 local shared
@@ -211,7 +210,9 @@ do
     frame:HookScript("OnShow", atlas.refreshCharacterModes)
     atlas.refreshCharacterModes()
 end
-local commandHint = ui.text(frame, 25, 570, 350, 19, 11, "PAWATLAS     /     Открыть в игре: /paw", ui.muted)
+local footerPaw = ui.place(frame:CreateTexture(nil, "ARTWORK"), frame, 24, 572, 16, 16)
+footerPaw:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Brand\\MountAtlasHeader.tga")
+local commandHint = ui.text(frame, 44, 570, 331, 19, 11, "PAWATLAS     /     Открыть в игре: /paw", ui.muted)
 commandHint:SetWordWrap(false)
 local feedback = ui.text(frame, 530, 570, 481, 19, 11, "", ui.muted)
 feedback:SetWordWrap(false)
@@ -260,6 +261,31 @@ local found = ui.text(page, 258, 70, 33, 22, 12, "", ui.muted)
 found:SetJustifyH("RIGHT")
 found:SetWordWrap(false)
 local catalog = ui.scrollingList(page, 26, 105, 272, 46, 8, true, 10)
+catalog.calendar = ui.eventCalendar(frame, function()
+    local restore
+    if catalog.activeEventMounts then
+        restore = catalog.beforeEventMount
+        catalog.activeEventMounts, catalog.beforeEventMount = nil, nil
+    else
+        catalog.beforeEventMount = selected
+        catalog.activeEventMounts = select(3, atlas.activeAtlasEvents())
+    end
+    catalog.calendar:setActive(catalog.activeEventMounts ~= nil)
+    showPage(false, restore)
+end)
+function atlas.refreshActiveAtlasEvents()
+    if catalog.activeEventMounts then
+        local _, _, mounts = atlas.activeAtlasEvents()
+        local function different(a, b)
+            for id, spell in pairs(a) do if b[id] ~= spell then return true end end
+        end
+        if different(mounts, catalog.activeEventMounts) or different(catalog.activeEventMounts, mounts) then
+            catalog.activeEventMounts = mounts
+            if page:IsVisible() then refresh() end
+        end
+    end
+    catalog.calendar:refreshTooltip()
+end
 catalog.loading = true
 catalog.loadingLabel = ui.text(catalog, 8, 20, 248, 40, 15, "Загрузка коллекции…", ui.muted)
 catalog.loadingLabel:SetJustifyH("CENTER")
@@ -458,6 +484,7 @@ do
 end
 
 local showEmpty = atlas.emptyCatalog(page, function()
+    catalog.activeEventMounts = nil
     activeFilter, sourceSubtype, frequency, sourceFilter, expansionFilter = 1, nil, nil, nil, nil
     search:SetText("")
     refresh()
@@ -1134,17 +1161,19 @@ end
 bossCheck:SetScript("OnLeave", hideBossTooltip)
 bossCheck:SetScript("OnHide", hideBossTooltip)
 local function refreshBossCheck(view, visible, point, progress)
-    local route = selected.encounter and #sourceChoices <= 1 and selected or view
-    local killed = visible and not point and atlas.bossLockout
-        and (view.sourceKind == "Босс" or (route == selected and selected.encounter))
-        and atlas.bossLockout(selected, route) == "boss" or false
+    local killed = false
     local statusLabel, sharedAttempt = "Босс убит", false
     local choice = currentChoice()
     if visible and choice and choice.calendarEntry then
-        local quest = choice.calendarEntry.kind == "loot" and choice.calendarEntry.quest
-        killed = quest and C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted(quest) == true
+        point = choice.calendarEntry
+        progress = point.kind == "loot" and choice.planTarget
+            and atlas.planOpportunityProgress(choice.planTarget, UnitGUID("player"))
+    elseif visible and not point and atlas.bossLockout then
+        local route = selected.encounter and #sourceChoices <= 1 and selected or view
+        killed = (view.sourceKind == "Босс" or (route == selected and selected.encounter))
+            and atlas.bossLockout(selected, route) == "boss" or false
     end
-    if visible and point and point.npc and progress and view.trackingCompatible ~= false then
+    if visible and point and point.npc and progress then
         for _, entry in ipairs(progress.entries or {}) do
             for _, npc in ipairs(entry.npcs or {}) do
                 if npc == point.npc and entry.state == "attempt" then
@@ -2952,6 +2981,7 @@ function catalog:matchesCollection(id)
 end
 
 refresh = function(preferredMount)
+    catalog.calendar:setActive(catalog.activeEventMounts ~= nil)
     local text = search:GetText()
     if searchQuery.text ~= text then searchQuery = atlas.searchQuery(text) end
     local key = searchQuery.key .. "\n" .. (searchQuery.layout or "")
@@ -2967,7 +2997,7 @@ refresh = function(preferredMount)
         collectionBadge.count:SetText("—")
         collectionBadge.fill:Hide()
         showEmpty(false)
-        if not preferredMount and not selected and not shared and not catalog.wantsPlan and activeFilter == 1
+        if not preferredMount and not selected and not shared and not catalog.wantsPlan and not catalog.activeEventMounts and activeFilter == 1
             and searchQuery.key == "" and not (sourceFilter or sourceSubtype or frequency or expansionFilter) and atlas.mounts[1] then
             preferredMount = atlas.resolveJournalMount(atlas.mounts[1].id)
             catalog.loadingPreview = preferredMount
@@ -2983,6 +3013,7 @@ refresh = function(preferredMount)
     local queryChanged = lastKey ~= key
     local ordered = atlas.sortedCatalogMounts(sortMode, reversed)
     local filtersChanged = queryChanged or catalog.lastSortMode ~= sortMode or catalog.lastReversed ~= reversed
+        or catalog.lastEventMounts ~= catalog.activeEventMounts
         or lastFilter ~= activeFilter or lastSourceFilter ~= sourceFilter
         or lastSourceSubtype ~= sourceSubtype or lastFrequency ~= frequency or lastExpansion ~= expansionFilter
     if not filtersChanged and not catalog.needsRefresh and collection == lastCollection and catalog.lastOrder == ordered then
@@ -3020,12 +3051,13 @@ refresh = function(preferredMount)
     local matches, wanted, keep = ordered, preferredMount or selected, false
     if wanted == catalog.loadingPreview and not preferredMount and not catalog.revealAfterLoading then wanted = nil end
     catalog.loadingPreview = nil
-    if not shared and activeFilter == 1 and allSources and searchQuery.key == "" then
+    if not shared and activeFilter == 1 and allSources and searchQuery.key == "" and not catalog.activeEventMounts then
         keep = wanted and atlas.mountByID(wanted.id) == wanted
     else
         matches = {}
         for _, mount in ipairs(ordered) do
             if catalog:matchesCollection(mount.id)
+                and (not catalog.activeEventMounts or catalog.activeEventMounts[mount.id] == mount.spell and mount.spell ~= nil)
                 and (not sourceSubtype or (sourceSubtype == "rare" and mount.locations and mount.kind ~= "Исследование")
                 or (sourceSubtype == "raid" and (mount.isRaid or mount.kind == "Рейд")))
                 and atlas.matchesMountSearch(mount, searchQuery)
@@ -3038,6 +3070,7 @@ refresh = function(preferredMount)
         end
     end
     catalog.needsRefresh = nil
+    catalog.lastEventMounts = catalog.activeEventMounts
     catalog.lastSortMode, catalog.lastReversed = sortMode, reversed
     if filtersChanged then catalog:resetScroll() end
     lastExpansion = expansionFilter
@@ -3064,6 +3097,7 @@ local function openCatalogMount(mount, route)
     cardTabs.requestedRoute, cardTabs.requestedMount = route or mount and mount.planRoute, mount and mount.id
     if cardTabs.requestedRoute then mount = atlas.resolveJournalMount(mount.id) or mount end
     if shared then returnToCollection() end
+    catalog.activeEventMounts, catalog.beforeEventMount = nil, nil
     activeFilter = 1
     sourceSubtype, frequency = nil, nil
     sourceFilter = nil
@@ -3086,6 +3120,7 @@ function atlas.openMountCard(mountID, route)
 end
 
 local function openExpansion(expansion)
+    catalog.activeEventMounts = nil
     expansionFilter = expansion
     activeFilter, sourceSubtype, frequency, sourceFilter = expansion.event and 1 or 3, nil, nil, nil
     setCatalogSearch("")
@@ -3246,6 +3281,8 @@ returnToCollection = function()
     setSharedControls(false)
     activeFilter, sourceSubtype, frequency = ownCatalog.activeFilter, ownCatalog.sourceSubtype, ownCatalog.frequency
     sourceFilter, expansionFilter, selected = ownCatalog.sourceFilter, ownCatalog.expansionFilter, ownCatalog.selected
+    catalog.activeEventMounts = ownCatalog.eventsOnly and select(3, atlas.activeAtlasEvents()) or nil
+    catalog.beforeEventMount = ownCatalog.beforeEventMount
     setCatalogSearch(ownCatalog.search)
     local previous = ownCatalog
     ownCatalog = nil
@@ -3266,6 +3303,7 @@ end
 function atlas.showSharedCatalog(owner)
     if not shared then
         ownCatalog = {
+            eventsOnly = catalog.activeEventMounts ~= nil, beforeEventMount = catalog.beforeEventMount,
             activeFilter = activeFilter, sourceSubtype = sourceSubtype, frequency = frequency,
             sourceFilter = sourceFilter, expansionFilter = expansionFilter,
             search = search:GetText(), selected = selected, offset = catalog.offset, sortMode = catalog:sortMode(),
@@ -3275,6 +3313,7 @@ function atlas.showSharedCatalog(owner)
     end
     ui.hideTooltipIn(page)
     shared = { owner = owner, byID = {}, status = "Загрузка коллекции…" }
+    catalog.activeEventMounts, catalog.beforeEventMount = nil, nil
     catalog.needsRefresh = true
     activeFilter, sourceSubtype, frequency, sourceFilter, expansionFilter = 1, nil, nil, nil, nil
     selected = nil

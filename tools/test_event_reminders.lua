@@ -11,7 +11,7 @@ local callback,timers,messages,requests,loaded,collected={},{},{},{},{},{}
 local entryTimers, retryTimers = {}, {}
 local opens,offset,readyRows=0,nil,true
 function GetCVarBool(name)
-    assert(name == "calendarShowHolidays")
+    assert(name == "calendarShowHolidays" or name == "calendarShowWeeklyHolidays")
     return true
 end
 local function date(day,hour) return {year=2026,month=11,monthDay=day,hour=hour or 0,minute=0} end
@@ -50,11 +50,16 @@ C_Calendar={OpenCalendar=function() opens=opens+1 end,
     GetHolidayInfo=function(_,_,index) return calendarInfo(index) end,
     SetMonth=function() error("must not change visible calendar month") end,
     SetAbsMonth=function() error("must not change visible calendar month") end}
-local byItem={}
-for id,rule in pairs(atlas.eventReminderSources) do byItem[rule.item]=id;collected[id]=true end
+local byItem, rewardRules = {}, {}
+for _, rules in ipairs({ atlas.eventReminderSources, atlas.timewalkingRewards, atlas.turbulentTimeways.rewards }) do
+    for id,rule in pairs(rules) do
+        if rule.item then byItem[rule.item]=id end
+        collected[id], rewardRules[id] = true, rule
+    end
+end
 collected[202]=false
 C_MountJournal={GetMountInfoByID=function(id)
-    local rule=atlas.eventReminderSources[id]
+    local rule=rewardRules[id]
     return rule.name,rule.spell,123,nil,nil,nil,nil,nil,nil,nil,collected[id]
 end,GetMountFromItem=function(item)
     if item==33977 and not loaded[item] then return end
@@ -67,7 +72,7 @@ MountAtlasAccountDB={settings={}}
 assert(loadfile("Core/EventReminders.lua"))("PawAtlas",atlas)
 local holidays, bosses = 0, 0
 local configuredHolidays=0
-for _, rule in pairs(atlas.eventReminderSources) do if rule.holidays then configuredHolidays=configuredHolidays+1 end end
+for _, rule in pairs(rewardRules) do if not rule.worldQuest then configuredHolidays=configuredHolidays+1 end end
 for _, reward in ipairs(atlas.eventReminderRewards()) do
     if reward.worldQuest then
         assert(reward.mount == 1250 and reward.worldQuest == 52196, "Mollie uses Kraulok's active world quest")
@@ -531,7 +536,9 @@ do
     timer.run(); flush()
     assert(not activeName(2327, 472253) and activeName(430, 102349) == "Noblegarden calendar entry")
     for id in pairs(atlas.mountCalendarSources) do
-        assert(not atlas.setEventReminderMuted("mount:" .. id, true), "calendar-only reward cannot be configured as a reminder")
+        if not rewardRules[id] then
+            assert(not atlas.setEventReminderMuted("mount:" .. id, true), "calendar-only reward cannot be configured as a reminder")
+        end
     end
     assert(not atlas.setEventReminderGroupMuted("holiday:327", true) and not atlas.setEventReminderGroupMuted("holiday:479", true))
     assert(#group("holiday:335").rewards == 3 and #messages == 0, "calendar-only sources stay out of notifications")
@@ -559,28 +566,146 @@ do
     assert(active() == nil and timer.delay == 3600, "a regional Dragonflight week has an exact start")
     today = start
     timer.run(); flush()
-    assert(active() == "Timewalking Dungeon Event" and timer.delay == 3600, "the clock appears at the calendar start")
+    assert(active():find(atlas.timewalkingEvents[1722].englishName, 1, true) and timer.delay == 3600, "the clock names the active expansion")
     atlas.getLocale = function() return "ruRU" end
     read(calendarRows)
-    assert(active() == "Путешествие во времени по подземельям", "the clock has an exact localized fallback")
+    assert(active():find(atlas.timewalkingEvents[1722].name, 1, true), "the clock has an exact localized expansion")
     today = finish
     timer.run(); flush()
     assert(active() == nil, "the clock disappears at the exact calendar end")
 
     today = start
-    read({ { id = 559, name = "Zeitwanderungsdungeons" } })
-    assert(active() == "Zeitwanderungsdungeons", "the primary calendar row is locale-independent")
-    for _, alias in ipairs(atlas.mountCalendarHolidays[559].ids) do
-        read({ { id = alias, name = "Zeitwanderungsdungeons" } })
-        assert(active() == "Zeitwanderungsdungeons", "all verified regional aliases match by ID: " .. alias)
+    local dragonhawk = { id = 778, spell = 194464 }
+    for primary, week in pairs(atlas.timewalkingEvents) do
+        read({ { id = primary, name = "Zeitwanderungsdungeons" } })
+        local settings = group("timewalking:" .. primary)
+        assert(active() == "Zeitwanderungsdungeons · " .. week.name and settings.kind == "timewalking" and settings.expansionName == week.name)
+        for _, alias in ipairs(week.ids) do
+            read({ { id = alias, name = "Zeitwanderungsdungeons" } })
+            assert(active() == "Zeitwanderungsdungeons · " .. week.name, "each regional calendar ID identifies its own expansion: " .. alias)
+            assert((atlas.activeMountHoliday(dragonhawk) ~= nil) == (primary == 559), "Cupri only appears in BC weeks")
+        end
     end
     assert(atlas.activeMountHoliday({ id = 781, spell = 1 }) == nil, "the calendar reward requires its exact spell")
     read({ { id = 999999, name = "Timewalking Dungeon Event" } })
     assert(active() == nil, "unrelated events cannot match by their title")
     read({ { id = 1583, name = "Zeitwanderungsdungeons" } }, "CVAR_UPDATE", "calendarShowWeeklyHolidays")
-    assert(active() == "Zeitwanderungsdungeons", "showing weekly holidays updates the card")
+    assert(active():find(atlas.timewalkingEvents[1508].name, 1, true), "showing weekly holidays updates the card")
     read({}, "CVAR_UPDATE", "CALENDARSHOWWEEKLYHOLIDAYS")
     assert(active() == nil, "hiding weekly holidays updates the card")
-    assert(not atlas.setEventReminderMuted("mount:781", true) and #messages == 0, "the indicator does not add a reminder")
+    assert(atlas.setEventReminderMuted("mount:781", true) and #messages == 0, "collected rewards stay silent")
 end
-print("PawAtlas Timewalking calendar passed: regional schedules, exact boundaries, weekly filter and notification isolation")
+print("PawAtlas Timewalking calendar passed: exact expansion, regional aliases, boundaries and shared rewards")
+
+do
+    local season, common = atlas.turbulentTimeways, atlas.timewalkingRewards[781]
+    local seasonMount = { id = 3175, spell = 1323203 }
+    local weeklyShown = true
+    C_CVar = { GetCVarBool = function(name) return name == "calendarShowHolidays" or weeklyShown end }
+    local function when(month, day, hour)
+        return { year = month == 1 and 2027 or 2026, month = month, monthDay = day, hour = hour or 10, minute = 0 }
+    end
+    local function read(rows)
+        calendarRows = rows
+        callback(nil, "CALENDAR_UPDATE_EVENT_LIST"); flush()
+    end
+    local function header()
+        local names, ready, mounts = atlas.activeAtlasEvents()
+        return table.concat(names, " | "), ready, mounts
+    end
+    atlas.getLocale = function() return "enUS" end
+    C_Spell = { GetSpellLink = function(spell) return "|Hspell:" .. spell .. "|h[Spell]|h" end }
+    for id, rule in pairs(rewardRules) do
+        collected[id] = true
+        if rule.item then loaded[rule.item] = true end
+    end
+    messages, collected[781], collected[3175], worldQuestActive = {}, false, false, false
+    MountAtlasAccountDB = { settings = { eventRemindersEnabled = true } }
+    start, finish, today = when(12, 2), when(12, 9), when(12, 2, 9)
+    assert(loadfile("Core/EventReminders.lua"))("PawAtlas", atlas)
+    assert(not select(2, header()), "a missing initial calendar is unknown")
+    local seasonSettings = group("timeways:VI")
+    assert(seasonSettings.kind == "timeways" and group("timewalking:1669").kind == "timewalking")
+    assert(seasonSettings.rewards[1].mount == 3175 and seasonSettings.rewards[2].mount == 2806,
+        "the achievement mount is listed before the seasonal vendor mount")
+    local achievement, vendor = unpack(seasonSettings.rewards)
+    assert(achievement.achievement == 64207 and not achievement.currency and not vendor.achievement
+        and vendor.currency == 1166 and vendor.cost == 5000 and atlas.eventVendorCost(vendor):find("|Hcurrency:1166", 1, true),
+        "the two Timeways mounts retain distinct acquisition methods and the actual vendor price")
+    atlas.setEventReminderGroupMuted("timewalking:1669", true)
+    callback(nil, "PLAYER_ENTERING_WORLD"); read({ { id = 1668 } }); finishEntryDelay()
+    assert(not atlas.activeMountHoliday(seasonMount) and #messages == 0)
+    today = start
+    read({ { id = 1703 } })
+    assert(not atlas.activeMountHoliday(seasonMount), "a different expansion in the first week cannot identify VI")
+    messages = {}
+    read({ { id = 1668 }, { id = 1669 } })
+    assert(atlas.activeMountHoliday(seasonMount) == season.englishName and #messages == 1
+        and messages[1]:find(season.englishName, 1, true), "one seasonal reminder from two regional weekly aliases")
+    local text, ready, mounts = header()
+    assert(mounts[3175] == seasonMount.spell and mounts[781] == common.spell and mounts[2586] and not mounts[778],
+        "the catalog includes seasonal, shared and weekly mounts even when reminders are muted")
+    assert(ready and text:find(season.englishName, 1, true) and text:find(atlas.timewalkingEvents[1669].englishName, 1, true),
+        "the header includes each active group even when a group is muted")
+    atlas.setEventReminderGroupMuted("timewalking:1669", false); flush()
+    assert(#messages == 2, "one shared reward for the newly enabled expansion")
+    read({ { id = 1669 }, { id = 1458, name = "Native season", finish = when(1, 27) } })
+    assert(#messages == 2 and atlas.activeMountHoliday(seasonMount) == "Native season", "the exact native season takes precedence")
+    start, finish, today = when(12, 9), when(12, 16), when(12, 9)
+    read({ { id = 1703 } })
+    assert(atlas.activeMountHoliday(seasonMount) and #messages == 3, "the next week announces its reward but not the same season")
+    assert(common.holiday == 0 and not atlas.activeMountHoliday({ id = 3175, spell = 0 }))
+    start, finish, today = when(1, 21), when(1, 28), when(1, 21)
+    read({ { id = 643 } })
+    assert(atlas.activeMountHoliday(seasonMount), "the last Asian week crosses the new year")
+    collected[2806] = false
+    callback(nil, "CALENDAR_UPDATE_EVENT_LIST"); flush()
+    assert(messages[#messages]:find("5000", 1, true) and messages[#messages]:find("|Hcurrency:1166", 1, true),
+        "the seasonal vendor reminder advertises a purchase")
+    collected[2806] = true
+    today = finish
+    assert(not select(2, header()), "an overdue calendar refresh cannot confirm an empty list")
+    read({ { id = 643 } })
+    assert(not atlas.activeMountHoliday(seasonMount), "the fallback ends at the regional calendar finish")
+    start, finish = when(1, 28), when(1, 30)
+    read({ { id = 643 }, { id = 1425 } })
+    assert(not atlas.activeMountHoliday(seasonMount), "a later weekly event or reused native ID cannot activate VI")
+    read({})
+    worldQuestActive = true
+    atlas.setEventRemindersEnabled(false)
+    local bosses, complete, bossMounts = header()
+    assert(bossMounts[1250] == atlas.eventReminderSources[1250].spell and not bossMounts[3175],
+        "world boss mounts enter the catalog independently of chat and expired seasonal mounts leave")
+    assert(complete and bosses == atlas.eventSourceBoss(atlas.eventReminderSources[1250]), "world boss visible with chat turned off")
+    worldQuestActive = nil
+    assert(not select(2, header()), "unknown quest availability is distinguished from an empty list")
+    worldQuestActive = false
+    weeklyShown = false
+    callback(nil, "CVAR_UPDATE", "calendarShowWeeklyHolidays"); flush()
+    assert(not select(2, header()), "an empty filtered calendar is not a confirmed empty day")
+    C_CVar, C_Spell = nil, nil
+end
+print("PawAtlas Timeways VI passed: regional season, exact weeks, reward deduplication and active events header")
+
+do
+    local legacyMuted = { ["holiday:1808"] = true, ["worldQuest:52196"] = true, ["mount:202"] = true }
+    MountAtlasAccountDB = { settings = { eventRemindersEnabled = false, eventReminderMuted = legacyMuted } }
+    for id in pairs(rewardRules) do collected[id] = false end
+    local function relog()
+        assert(loadfile("Core/EventReminders.lua"))("PawAtlas", atlas)
+        callback(nil, "PLAYER_ENTERING_WORLD"); callback(nil, "CALENDAR_UPDATE_EVENT_LIST"); finishEntryDelay()
+    end
+    today, start, finish, messages, worldQuestActive = date(1, 11), date(1), date(2), {}, true
+    calendarRows = { { id = 590 }, { id = 559 } }
+    relog()
+    assert(#messages == 0 and not atlas.eventRemindersEnabled() and group("holiday:1808").muted
+        and group("worldQuest:52196").muted and group("holiday:372").mixed,
+        "an upgraded saved profile keeps global opt-out and existing per-holiday, boss and reward preferences")
+    assert(MountAtlasAccountDB.settings.eventReminderMuted == legacyMuted and not legacyMuted["timewalking:559"],
+        "reading the enlarged settings list does not rewrite a saved profile")
+    atlas.setEventReminderGroupMuted("timewalking:559", true)
+    atlas.setEventRemindersEnabled(true); flush()
+    relog()
+    assert(group("timewalking:559").muted and #messages == 0, "new and legacy group mutes persist across reload")
+end
+print("PawAtlas saved reminder preferences passed: opt-out and independently muted old and new groups across reload")

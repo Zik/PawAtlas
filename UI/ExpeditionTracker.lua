@@ -231,12 +231,52 @@ local function openTarget(mount)
     if not atlas.openMountCard(mount.id, mount.planRoute) then return L("Нет данных") end
 end
 
-function atlas.planTargetSummary(mount)
-    if mount.planRoute then return end
-    if not mount.kind or (mount.journalOnly and not mount.indexed) then return end
+local function alternateRewardSummary(mount, stages, stageKey)
+    local progress, label
+    if stageKey == stages.reward.key then
+        progress = atlas.rewardAttemptProgress(mount)
+        if stages.reward.method == "FISHING" then label = "Рыбалка" end
+    elseif stageKey == stages.alternateReward.key then
+        progress = atlas.rewardAttemptProgress(mount, stageKey)
+        local route = atlas.verifiedRewardDropRoute(mount)
+        local source = route and route.routes and route.routes[1]
+        label = source and (source.placeKind or source.sourceKind)
+    else
+        local primary = atlas.rewardAttemptProgress(mount)
+        local alternate = atlas.rewardAttemptProgress(mount, stages.alternateReward.key)
+        if primary and primary.attempts ~= nil and alternate and alternate.attempts ~= nil then
+            return { attempts = primary.attempts + alternate.attempts }
+        end
+    end
+    if progress then
+        return { attempts = progress.attempts, perAttempt = progress.perAttempt,
+            cumulative = progress.cumulative, sourceLabel = label }
+    end
+end
+
+function atlas.planTargetSummary(mount, stageKey)
+    if mount.planRoute then
+        local route = mount.planRouteData
+        if not route or route.kind ~= "loot" or not route.npc then return end
+        local progress = atlas.anniversaryDropProgress(mount, route)
+        local seen = { [route.npc] = true }
+        for _, other in ipairs(route.alternatives or {}) do
+            if other.kind == "loot" and other.npc and not seen[other.npc] then
+                -- The row covers both bosses. Their drop rates can differ.
+                progress = { attempts = progress.attempts + atlas.anniversaryAttempts(mount, other.npc) }
+                seen[other.npc] = true
+            end
+        end
+        return progress
+    end
     if mount.unavailable or mount.availability or mount.trackingCompatible == false then return end
+    if atlas.islandSalvageMounts and atlas.islandSalvageMounts[mount.id] then
+        local attempts, cumulative, perAttempt = atlas.islandExpeditionProgress(mount)
+        return { attempts = attempts, cumulative = cumulative, perAttempt = perAttempt }
+    end
+    if not mount.kind or (mount.journalOnly and not mount.indexed) then return end
     local stages = atlas.attemptStages and atlas.attemptStages[mount.id]
-    if stages and stages.alternateReward then return end
+    if stages and stages.alternateReward then return alternateRewardSummary(mount, stages, stageKey) end
     local vendor = mount.kind == "Торговец" and not atlas.verifiedRewardDropRoute(mount)
     if vendor then return end
     local perAttempt, cumulative, attempts = atlas.dropProbability(mount)
@@ -550,7 +590,6 @@ function atlas.createExpeditionWindow(name, onTargetClick)
         local place = mount.planRoute and ui.planSourcePlace(mount, nil, source) or atlas.eventSourcePlace(source)
         if place == "" then place = nil end
         row.routePlace = place
-        if place then row.displayName = row.displayName .. " · " .. place end
         row.name:SetTextColor(unpack(frame.pinnedKey == (mount.planKey or mount.id) and ui.gold or ui.paper))
         local textAlpha = complete and .7 or 1
         row.name:SetAlpha(textAlpha)

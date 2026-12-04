@@ -1,0 +1,83 @@
+local _, atlas = ...
+local ui, L = atlas.ui, atlas.L
+local artwork = "Interface\\AddOns\\PawAtlas\\Media\\Brand\\EventCalendar.tga"
+
+function ui.eventCalendar(parent, onClick)
+    local calendar = ui.place(CreateFrame("Button", nil, parent), parent, 24, 15, 43, 43)
+    local glow = calendar:CreateTexture(nil, "BACKGROUND")
+    ui.place(glow, calendar, -5, -2, 53, 47)
+    glow:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Controls\\SoftGlow.tga")
+    glow:SetVertexColor(.94, .64, .22, .65)
+    glow:Hide()
+    local marker = ui.fill(calendar, 6, 43, 31, 2, ui.gold)
+    marker:Hide()
+    local width, height = calendar:GetSize()
+    local seam = height * .35
+    local pageHeight = height - seam
+    local leaf = calendar:CreateTexture(nil, "ARTWORK")
+    leaf:SetTexture(artwork)
+    leaf:SetTexCoord(0, 1, seam / height, 1)
+    local rings = calendar:CreateTexture(nil, "OVERLAY")
+    ui.place(rings, calendar, 0, 0, width, seam)
+    rings:SetTexture(artwork)
+    rings:SetTexCoord(0, 1, 0, seam / height)
+
+    -- Keep the top of the leaf at the binding while its lower edge swings.
+    local function pose(angle, lift)
+        local h = pageHeight * (1 - .24 * lift)
+        leaf:SetSize(width, h)
+        leaf:SetPoint("CENTER", calendar, "TOP", h * .5 * math.sin(angle), -seam - h * .5 * math.cos(angle))
+        leaf:SetRotation(angle)
+        local shade = 1 - .12 * lift
+        leaf:SetVertexColor(shade, shade, shade)
+    end
+    local elapsed = 0
+    local function settle()
+        calendar:SetScript("OnUpdate", nil)
+        pose(0, 0)
+    end
+    local function animate(_, delta)
+        elapsed = elapsed + delta
+        local t = elapsed / .52
+        if t >= 1 then settle(); return end
+        local swing = math.sin(2 * math.pi * t) * (1 - t) ^ 2
+        pose(.21 * swing, math.max(0, swing))
+    end
+    pose(0, 0)
+    calendar:RegisterForClicks("LeftButtonUp")
+    local function tooltip(self)
+        local names, ready = atlas.activeAtlasEvents()
+        GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+        ui.tooltipTitle(L("Активные события"), 1, .80, .42)
+        for _, name in ipairs(names) do ui.tooltipLine(name, .94, .94, .89) end
+        if #names == 0 then
+            ui.tooltipLine(L(ready and "Сейчас нет активных событий" or "Ожидаем данные о событиях…"), .74, .77, .77)
+        end
+        ui.tooltipLine(L(self.active and "ЛКМ — снять фильтр" or "ЛКМ — показать маунтов событий"), .68, .74, .77)
+        GameTooltip:Show()
+    end
+    function calendar:setActive(active)
+        self.active = active
+        glow:SetShown(active)
+        marker:SetShown(active)
+    end
+    function calendar:refreshTooltip()
+        if GameTooltip:IsOwned(self) then tooltip(self) end
+    end
+    calendar:SetScript("OnEnter", tooltip)
+    calendar:SetScript("OnClick", function(self)
+        onClick()
+        elapsed = 0
+        calendar:SetScript("OnUpdate", animate)
+        self:refreshTooltip()
+    end)
+    local function hide(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end
+    calendar:SetScript("OnLeave", hide)
+    calendar:SetScript("OnHide", function(self)
+        settle()
+        hide(self)
+    end)
+    return calendar
+end

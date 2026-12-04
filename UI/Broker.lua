@@ -92,16 +92,34 @@ local function isCollected(id)
     return readable(collected) and collected == true
 end
 
+local indexedTargets = {}
 local function currentTargets(planID)
     local mounts, pending = atlas.planTargets(true, planID)
     if planID == atlas.activePlanID() then atlas.updateExpeditionAutoHeight(#mounts) end
-    local ordered, byKey = {}, {}
-    for _, mount in ipairs(mounts) do
+    local ordered, byKey, indexed = {}, {}, {}
+    local sourcesLoaded
+    for _, option in ipairs(mounts) do
+        local mount = option
         if not mount.unavailable and not isCollected(mount.id) then
-            ordered[#ordered + 1] = mount
-            byKey[mount.planKey or mount.id] = mount
+            -- A cold plan may contain only the journal ID and name.
+            if not mount.indexed then
+                local base = atlas.resolveJournalMount(mount.id)
+                if base then mount = atlas.planTargetMount(mount.id, mount.planRoute, base) end
+            end
+            if mount and not mount.unavailable then
+                local key = mount.planKey or mount.id
+                ordered[#ordered + 1], byKey[key] = mount, mount
+                if mount.indexed then
+                    indexed[key] = true
+                    if not indexedTargets[key] then sourcesLoaded = true end
+                else
+                    pending = true
+                end
+            end
         end
     end
+    indexedTargets = indexed
+    if sourcesLoaded then atlas.refreshPlanSnapshot() end
     return ordered, byKey, pending
 end
 
@@ -129,23 +147,25 @@ local function colored(value, color)
     return CreateColor(unpack(color)):WrapTextInColorCode(tostring(value))
 end
 
-local function targetDisplay(mount, lines)
+local function targetDisplay(mount, lines, anniversaryNPC, stageKey)
     if not mount then return title end
     local source = atlas.eventSourceForMount(mount)
     local place = atlas.eventSourcePlace(source)
+    local stats, status
     if mount.planRoute then
         place = ui.planSourcePlace(mount, nil, source)
         if place == "" then place = nil end
         if place then lines[#lines + 1] = place end
-        local status = atlas.planLootCompletion(mount)
+        status = atlas.planLootCompletion(mount)
         if status then lines[#lines + 1] = status end
-        return status or place or title
+        stats = anniversaryNPC and atlas.anniversaryDropProgress(mount, { npc = anniversaryNPC })
+            or atlas.planTargetSummary(mount)
+        if not stats then return status or place or title end
+    else
+        if place then lines[#lines + 1] = place end
+        stats = atlas.planTargetSummary(mount, stageKey)
     end
-    if place then lines[#lines + 1] = place end
-
-    local islandAttempts, islandCumulative, islandChance = atlas.islandExpeditionProgress(mount)
-    local stats = islandAttempts and { attempts = islandAttempts, cumulative = islandCumulative, perAttempt = islandChance }
-        or atlas.planTargetSummary(mount)
+    if stats and stats.sourceLabel then lines[#lines + 1] = L(stats.sourceLabel) end
     local attemptText = stats and stats.attempts ~= nil and L("Попытки: %s", stats.attempts)
     if attemptText then lines[#lines + 1] = L("Попытки: %s", colored(stats.attempts, ui.paper)) end
     if not stats then return title end
@@ -180,6 +200,25 @@ end
 local queued, resolveQueued
 local planID, ordered, byKey, pending
 local watchTargetBags
+local journalRetry, retryStep = nil, 1
+local retryDelays = { .5, 2, 5 }
+
+local function awaitJournal(waiting)
+    if waiting then
+        events:RegisterEvent(journalEvent)
+        if not journalRetry and retryStep <= #retryDelays then
+            journalRetry = C_Timer.NewTimer(retryDelays[retryStep], function()
+                journalRetry = nil
+                atlas.queuePlanBrokerRefresh()
+            end)
+            retryStep = retryStep + 1
+        end
+    else
+        events:UnregisterEvent(journalEvent)
+        if journalRetry then journalRetry:Cancel(); journalRetry = nil end
+        retryStep = 1
+    end
+end
 
 local function updateBagEvent()
     if watchTargetBags or (popup and popup:IsShown()) then events:RegisterEvent(bagsEvent)
@@ -198,8 +237,13 @@ local function chooseTarget(saved)
     local last = saved and saved.brokerLastMountID
     if validID(last) then
         local mount = atlas.mountByID(last)
-        if not mount then mount = atlas.resolveJournalMount(last) end
-        return mount, not mount, conditionLabels[saved.brokerLastCondition]
+        if not mount or not mount.indexed then mount = atlas.resolveJournalMount(last) or mount end
+        local waiting = not mount or not mount.indexed
+        if mount and validID(saved.brokerLastAnniversaryNPC) then
+            local seasonal = atlas.planTargetMount(last, "anniversary", mount)
+            if seasonal then return seasonal, waiting, nil, saved.brokerLastAnniversaryNPC end
+        end
+        return mount, waiting, conditionLabels[saved.brokerLastCondition], nil, saved.brokerLastAttemptStage
     end
 end
 
@@ -209,19 +253,19 @@ function atlas.queuePlanBrokerStatsRefresh()
     C_Timer.After(0, function()
         queued = nil
         local active = atlas.activePlanID()
-        if resolveQueued or active ~= planID or not ordered then
+        if active ~= planID then retryStep = 1 end
+        if resolveQueued or pending or active ~= planID or not ordered then
             resolveQueued = nil
             planID = active
             ordered, byKey, pending = currentTargets(active)
         end
-        local waiting, condition
-        target, waiting, condition = chooseTarget(settings())
-        if pending or waiting then events:RegisterEvent(journalEvent)
-        else events:UnregisterEvent(journalEvent) end
+        local waiting, condition, anniversaryNPC, stageKey
+        target, waiting, condition, anniversaryNPC, stageKey = chooseTarget(settings())
+        awaitJournal(pending or waiting)
         tooltipLines = {}
         if target and condition then tooltipLines[1] = L(condition) end
         local text
-        text, watchTargetBags = targetDisplay(target, tooltipLines)
+        text, watchTargetBags = targetDisplay(target, tooltipLines, anniversaryNPC, stageKey)
         updateBagEvent()
         display.text = ui.safeText(text)
         if popup and popup:IsShown() then popup:refresh(planID, ordered, manualKey(settings())) end
@@ -233,7 +277,7 @@ function atlas.queuePlanBrokerRefresh()
     atlas.queuePlanBrokerStatsRefresh()
 end
 
-function atlas.recordBrokerAttempt(mountIDs, condition)
+function atlas.recordBrokerAttempt(mountIDs, condition, anniversaryNPC)
     local winner
     if type(mountIDs) == "table" then
         for id in pairs(mountIDs) do
@@ -246,6 +290,9 @@ function atlas.recordBrokerAttempt(mountIDs, condition)
     -- Keep event order when multiple credits precede the same display refresh.
     local saved = settings(true)
     saved.brokerLastMountID, saved.brokerLastCondition = winner, condition
+    saved.brokerLastAnniversaryNPC = anniversaryNPC
+    local stage = type(mountIDs) == "table" and mountIDs[winner]
+    saved.brokerLastAttemptStage = type(stage) == "string" and stage or nil
     atlas.queuePlanBrokerStatsRefresh()
 end
 
@@ -307,10 +354,16 @@ end
 function atlas.openBrokerTargetMenu(owner)
     if popup and popup:IsShown() then popup:Hide(); return end
     local profileID = atlas.activePlanID()
-    local options = ordered
-    if resolveQueued or planID ~= profileID then options = currentTargets(profileID) end
+    if pending or resolveQueued or planID ~= profileID or not ordered then
+        retryStep = 1
+        resolveQueued = nil
+        planID = profileID
+        ordered, byKey, pending = currentTargets(profileID)
+        atlas.queuePlanBrokerStatsRefresh()
+    end
+    if #ordered > 0 or pending then RequestRaidInfo() end
     if not popup then popup = makePopup() end
-    popup:refresh(profileID, options, manualKey(settings()))
+    popup:refresh(profileID, ordered, manualKey(settings()))
     if owner and owner.GetTop and owner.IsMouseOver then
         popup.owner = owner
         if GameTooltip:IsOwned(owner) then GameTooltip:Hide() end

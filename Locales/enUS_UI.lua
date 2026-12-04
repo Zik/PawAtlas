@@ -1,5 +1,13 @@
 local _, atlas = ...
 atlas.addTranslations("enUS", {
+    ["Активные события"] = "Active events",
+    ["Бурные потоки времени"] = "Turbulent Timeways",
+    ["За достижение — %s"] = "Achievement reward — %s",
+    ["У торговца — %s (%s)"] = "Vendor — %s (%s)",
+    ["Сейчас нет активных событий"] = "No active events",
+    ["Ожидаем данные о событиях…"] = "Waiting for event data…",
+    ["ЛКМ — снять фильтр"] = "Click to clear the filter",
+    ["ЛКМ — показать маунтов событий"] = "Click to show event mounts",
     ["Цель удалена"] = "Target removed",
     ["%d с"] = "%ds",
     ["Отменить"] = "Undo",
@@ -139,6 +147,7 @@ atlas.addTranslations("enUS", {
     ["Этапы задания"] = "Quest steps",
     ["Игрушка"] = "Toy",
     ["Получено"] = "Collected",
+    ["Отсутствует"] = "Not collected",
     ["Награда за выполнение всех условий этого источника."] = "Awarded after completing all requirements for this source.",
     ["Выполнено: — / %d"] = "Completed: — / %d",
     ["Shift + ЛКМ — вставить имя в открытый чат"] = "Shift + left-click to insert the name into open chat",

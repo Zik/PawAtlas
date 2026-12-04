@@ -36,9 +36,11 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     title.atlasGameText = true
     title:SetMaxLines(1)
     local close = ui.crossButton(window, 0, 0, 24, 24, function() window:Hide() end, "Закрыть")
+    close.atlasMountGuide = true
     close:ClearAllPoints()
     close:SetPoint("TOPRIGHT", -6, -7)
     local fold = CreateFrame("Button", nil, window)
+    fold.atlasMountGuide = true
     fold:SetPoint("RIGHT", close, "LEFT", -2, 0)
     fold:SetSize(24, 24)
     local minus, plus = ui.fill(fold, 7, 11, 10, 2, ui.muted), ui.fill(fold, 11, 7, 2, 10, ui.muted)
@@ -46,9 +48,9 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     fold:SetScript("OnEnter", function()
         minus:SetColorTexture(unpack(ui.gold))
         plus:SetColorTexture(unpack(ui.gold))
-        GameTooltip:SetOwner(fold, "ANCHOR_TOP")
+        ui.setTooltipOwner(fold)
         ui.tooltipTitle(L(window.folded and "Развернуть" or "Свернуть"))
-        GameTooltip:Show()
+        ui.showTooltip(fold)
     end)
     local function leaveFold()
         minus:SetColorTexture(unpack(ui.muted))
@@ -198,21 +200,21 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         local heading = row.heading:GetText()
         local link = not row.progressAlternatives and atlas.sourceQuestReference(row.progressQuest.id, heading)
         local payload = link and link:match("|H([^|]+)|h")
-        tooltip:SetOwner(row.button, "ANCHOR_RIGHT")
+        ui.setTooltipOwner(row.button)
         tooltip:ClearLines()
         if payload then tooltip:SetHyperlink(payload) end
         if payload and tooltip:NumLines() > 0 then
-            tooltip:Show()
+            ui.showTooltip(row.button)
             return
         end
-        if not tooltip:IsOwned(row.button) then tooltip:SetOwner(row.button, "ANCHOR_RIGHT") end
+        if not tooltip:IsOwned(row.button) then ui.setTooltipOwner(row.button) end
         tooltip:ClearLines()
         if row.progressAlternatives then
             tooltip:AddLine(heading, ui.paper[1], ui.paper[2], ui.paper[3], true)
         else
             ui.tooltipTitle(heading)
         end
-        tooltip:Show()
+        ui.showTooltip(row.button)
     end
 
     local function updateRowCompletion(row)
@@ -302,6 +304,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
 
     local function makeQuestNode()
         local button = CreateFrame("Button", nil, content)
+        button.atlasMountGuide = true
         local icon = ui.icon(button, 12, 0, 18, "Quest")
         icon:ClearAllPoints()
         icon:SetPoint("LEFT", 12, 0)

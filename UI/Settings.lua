@@ -46,9 +46,9 @@ local function settingSlider(parent, name, x, y, width, minimum, maximum, step)
     return slider
 end
 
-local function makeReminderList(parent, x, label)
-    ui.text(parent, x, 129, 338, 24, 17, label, ui.gold)
-    local list = ui.scrollingList(parent, x, 162, 338, 38, 8)
+local function makeReminderList(parent, x, y, capacity, expansionLogos)
+    local step = 38
+    local list = ui.scrollingList(parent, x, y, 338, step, capacity)
     local function showRewards(row)
         local event = row.item
         if not event then return end
@@ -57,7 +57,10 @@ local function makeReminderList(parent, x, label)
         for _, reward in ipairs(event.rewards) do
             local icon = ("|T%s:16:16:0:0|t "):format(reward.icon or 134400)
             local name = ui.inlineName(icon .. atlas.displayName(reward.name))
-            ui.tooltipLine(atlas.qualityText(name, atlas.mountDisplayQuality(reward.mount)), ui.paper[1], ui.paper[2], ui.paper[3], false)
+            local label = atlas.qualityText(name, atlas.mountDisplayQuality(reward.mount))
+            if reward.achievement then label = L("За достижение — %s", label)
+            elseif reward.currency then label = L("У торговца — %s (%s)", label, atlas.eventVendorCost(reward)) end
+            ui.tooltipLine(label, ui.paper[1], ui.paper[2], ui.paper[3], false)
         end
         GameTooltip:Show()
     end
@@ -65,9 +68,14 @@ local function makeReminderList(parent, x, label)
         if GameTooltip:IsOwned(row) then GameTooltip:Hide() end
     end
     for _, row in ipairs(list.rows) do
-        ui.fill(row, 0, 33, 330, 1, ui.rule):SetAlpha(.55)
-        row.icon = ui.squareIcon(row, 4, 2, 30)
-        row.name = ui.text(row, 44, 0, 254, 33, 15, "")
+        ui.fill(row, 0, step - 5, 330, 1, ui.rule):SetAlpha(.55)
+        local inset = expansionLogos and 24 or 0
+        if expansionLogos then
+            row.icon = ui.place(row:CreateTexture(nil, "ARTWORK"), row, 0, 1, 62, 31)
+        else
+            row.icon = ui.squareIcon(row, 4, 2, 30)
+        end
+        row.name = ui.text(row, inset + 44, 0, 254 - inset, 33, 15, "")
         row.name.atlasGameText = true
         row.name:SetMaxLines(2)
         row.check = ui.place(CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate"), row, 301, 3, 26, 26)
@@ -79,10 +87,12 @@ local function makeReminderList(parent, x, label)
         row:SetScript("OnHide", hideRewards)
     end
     function list:render(row, event)
-        row.name:SetText(event.name)
+        row.name:SetText(event.expansionName or event.name)
         row.name:SetTextColor(unpack(event.muted and ui.muted or ui.paper))
         row.icon:SetTexture(event.icon or 134400)
-        if event.icon == 2176723 then
+        if event.kind == "timewalking" or event.kind == "timeways" then
+            row.icon:SetTexCoord(0, 1, 0, 1)
+        elseif event.icon == 2176723 then
             -- A square crop of Kraulok's head within the 128 × 64 portrait.
             row.icon:SetTexCoord(44 / 128, 108 / 128, 0, 1)
         elseif event.icon == 235442 or event.icon == 235485 then
@@ -413,6 +423,39 @@ local function settingTooltip(control, label, description)
     local function hide(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end
     control:HookScript("OnLeave", hide)
     control:HookScript("OnHide", hide)
+end
+
+local function makeEventSettings(section)
+    local reminders = ui.accountCheckbox(section, 0, 87, 706, "Напоминания о событиях", "eventRemindersEnabled")
+    settingTooltip(reminders, "Напоминания о событиях", "Сообщать в чат, когда действует событие, связанное с ещё не полученной наградой. Условия получения проверяются отдельно.")
+    reminders:SetScript("OnClick", function(self)
+        if atlas.setEventRemindersEnabled then atlas.setEventRemindersEnabled(self:GetChecked() == true) end
+    end)
+    ui.fill(section, 352, 131, 1, 330, ui.rule):SetAlpha(.65)
+    ui.text(section, 0, 129, 338, 24, 17, "Праздники", ui.gold)
+    ui.text(section, 0, 353, 338, 24, 17, "Мировые боссы", ui.gold)
+    ui.text(section, 368, 129, 338, 24, 17, "Путешествия во времени", ui.gold)
+    ui.text(section, 368, 353, 338, 24, 17, "Бурные потоки времени", ui.gold)
+    local holidays = makeReminderList(section, 0, 157, 5)
+    local worldBosses = makeReminderList(section, 0, 381, 2)
+    local timewalking = makeReminderList(section, 368, 157, 5, true)
+    local timeways = makeReminderList(section, 368, 381, 1)
+    atlas.refreshEventReminderSettings = function()
+        if not section:IsVisible() then return end
+        reminders:SetChecked(atlas.eventRemindersEnabled and atlas.eventRemindersEnabled() or false)
+        holidays.items, worldBosses.items, timewalking.items, timeways.items = {}, {}, {}, {}
+        for _, event in ipairs(atlas.eventReminderEvents and atlas.eventReminderEvents() or {}) do
+            local list = event.kind == "timewalking" and timewalking or event.kind == "timeways" and timeways
+                or type(event.worldQuest) == "number" and worldBosses or holidays
+            list.items[#list.items + 1] = event
+        end
+        table.sort(timewalking.items, function(a, b) return a.expansionIndex < b.expansionIndex end)
+        holidays:redraw()
+        worldBosses:redraw()
+        timewalking:redraw()
+        timeways:redraw()
+    end
+    section:SetScript("OnShow", atlas.refreshEventReminderSettings)
 end
 
 function atlas.makeSettings(parent)
@@ -869,11 +912,6 @@ function atlas.makeSettings(parent)
     end)
     ui.resetButton(fonts, resetX, 359, function() atlas.setWindowScale(100) end)
     local movementX = 368
-    local guideAutoMarks = ui.accountCheckbox(fonts, movementX, 254, 338, "Автоотметки в свитках", "guideAutoMarks",
-        atlas.applyGuideAutoMarks)
-    ui.setFont(guideAutoMarks.caption, 16)
-    settingTooltip(guideAutoMarks, "Автоотметки в свитках",
-        "PawAtlas пробует определить выполнение шагов по данным игры. Твои ручные отметки имеют приоритет.")
     local movementFade = ui.accountCheckbox(fonts, movementX, 93, 338, "Прозрачность при движении", "windowMovementFade",
         atlas.refreshWindowMovementAlpha)
     ui.setFont(movementFade.caption, 16)
@@ -908,7 +946,6 @@ function atlas.makeSettings(parent)
         choices:redraw()
         refreshSize()
         refreshGuideSize()
-        guideAutoMarks:SetChecked(atlas.guideAutoMarksEnabled())
         atlas.refreshWindowScaleSetting()
         refreshMovementTransparency()
     end
@@ -947,6 +984,11 @@ function atlas.makeSettings(parent)
         settingTooltip(gameTooltips, "Подсказки в игре", "Показывать в игровых подсказках связанных маунтов, статус коллекции и название плана.")
         ui.setFont(gameTooltips.caption, 16)
         gameTooltips.caption:SetMaxLines(2)
+        local guideAutoMarks = ui.accountCheckbox(tooltipSection, 368, 96, 338, "Автоотметки в свитках", "guideAutoMarks",
+            atlas.applyGuideAutoMarks)
+        ui.setFont(guideAutoMarks.caption, 16)
+        settingTooltip(guideAutoMarks, "Автоотметки в свитках",
+            "PawAtlas пробует определить выполнение шагов по данным игры. Твои ручные отметки имеют приоритет.")
         ui.fill(tooltipSection, 0, 143, 706, 1, ui.rule):SetAlpha(.65)
         local options = {}
         local function tooltipOption(x, y, width, label, key)
@@ -964,6 +1006,7 @@ function atlas.makeSettings(parent)
             local enabled = atlas.gameTooltipsEnabled()
             local alpha = enabled and 1 or .4
             gameTooltips:SetChecked(enabled)
+            guideAutoMarks:SetChecked(atlas.guideAutoMarksEnabled())
             for key, checkbox in pairs(options) do
                 checkbox:SetChecked(atlas.gameTooltipOption(key))
                 checkbox:SetEnabled(enabled)
@@ -1023,26 +1066,7 @@ function atlas.makeSettings(parent)
         if name == "TomTom" and self:IsVisible() then atlas.refreshIntegrationSettings() end
     end)
 
-    local reminders = ui.accountCheckbox(eventSection, 0, 87, 706, "Напоминания о событиях", "eventRemindersEnabled")
-    settingTooltip(reminders, "Напоминания о событиях", "Сообщать в чат, когда действует событие, связанное с ещё не полученной наградой. Условия получения проверяются отдельно.")
-    reminders:SetScript("OnClick", function(self)
-        if atlas.setEventRemindersEnabled then atlas.setEventRemindersEnabled(self:GetChecked() == true) end
-    end)
-    ui.fill(eventSection, 352, 131, 1, 330, ui.rule):SetAlpha(.65)
-    local holidays = makeReminderList(eventSection, 0, "Праздники")
-    local worldBosses = makeReminderList(eventSection, 368, "Мировые боссы")
-    atlas.refreshEventReminderSettings = function()
-        if not eventSection:IsVisible() then return end
-        reminders:SetChecked(atlas.eventRemindersEnabled and atlas.eventRemindersEnabled() or false)
-        holidays.items, worldBosses.items = {}, {}
-        for _, event in ipairs(atlas.eventReminderEvents and atlas.eventReminderEvents() or {}) do
-            local group = type(event.worldQuest) == "number" and worldBosses.items or holidays.items
-            group[#group + 1] = event
-        end
-        holidays:redraw()
-        worldBosses:redraw()
-    end
-    eventSection:SetScript("OnShow", atlas.refreshEventReminderSettings)
+    makeEventSettings(eventSection)
     local expedition = ui.accountCheckbox(expeditionSection, 0, 96, 245, "Режим похода", "expeditionEnabled", atlas.refreshExpeditionTracker)
     settingTooltip(expedition, "Режим похода", "Показывать окно слежения за целями текущего плана.")
     atlas.refreshExpeditionEnabledSetting = function(enabled) expedition:SetChecked(enabled) end

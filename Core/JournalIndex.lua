@@ -355,6 +355,7 @@ local function journalSourceDetail(id, spell, kind, source)
     local reward = atlas.questMountRewards and atlas.questMountRewards[id]
     local detail = atlas.journalSourceDetails and atlas.journalSourceDetails[id] or reward and reward.journalDetail
     if not detail or detail.spell ~= spell or (detail.replacesKind ~= kind and detail.alternateKind ~= kind) then return end
+    if detail.region and (not GetCurrentRegion or GetCurrentRegion() ~= detail.region) then return end
     if not detail.replacesSource then return detail end
     if source == nil then return end
     local normalized = atlas.normalizeSource(source)

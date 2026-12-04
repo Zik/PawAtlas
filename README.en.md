@@ -44,10 +44,11 @@
 | Enable the tracker | Settings → Expedition mode |
 | Show mounts when hovering over an enemy or item | Settings → In-game tooltips. Enable “Active plan only” to show just that plan’s targets |
 | Hide or show a character in the Warband planner | Settings → Statistics → eye icon next to the character |
-| Choose holiday and world boss reminders | Settings → Events. Hover over an event to see its mounts |
+| Choose event reminders | Settings → Events. Select holidays, world bosses, individual Timewalking expansions, and Turbulent Timeways. Hover over an event to see its mounts |
+| Find mounts from active events | Hover over the calendar to the left of PawAtlas to see active events. Click to filter the catalog, and click again to clear the event filter |
 | See an active holiday | Hover over the clock on a mount card. For anniversary rewards, click the clock to switch sources. Adding the anniversary source to a plan keeps it there until the holiday ends |
 | Open a mount guide | Click the scroll on the mount card. Left-click a step heading to expand it. Right-click to mark or unmark it for your Warband. Change the guide font size in Interface settings. Shift-click an item to link it in an open chat. Minimize the guide, drag its title to move it, or drag the lower-right corner to resize it |
-| Enable automatic guide checkmarks | In Interface settings, enable “Automatic guide checkmarks”. PawAtlas remembers steps confirmed by the game for your warband. Manual marks take priority. Right-click a step and choose “Clear manual mark” to use its automatic status again. |
+| Enable automatic guide checkmarks | In Settings → In-game tooltips, enable “Automatic guide checkmarks”. PawAtlas remembers steps confirmed by the game for your warband. Manual marks take priority. Right-click a step and choose “Clear manual mark” to use its automatic status again. |
 | Check quest progress | Click the progress counter in the Quest panel. The game marks completed quests automatically. Hover over a quest for its tooltip or click to mark its starting location |
 | See anniversary attempts | On the Loot tab, use the arrows beside Tanaris when multiple bosses drop the mount. The counter and progress bar show attempts for the selected mount and boss |
 | Rename or delete a plan you created or imported | Open the plan list and right-click the plan name |

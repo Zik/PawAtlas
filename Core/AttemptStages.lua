@@ -342,7 +342,8 @@ function atlas.anniversaryDropProgress(mount, entry)
     local attempts = atlas.anniversaryAttempts(mount, entry.npc)
     local bossRates = atlas.anniversaryLootRates[entry.npc]
     local item = atlas.lootItems[mount.id]
-    local rate = route.ordinaryRateReference and item and item.rate or bossRates and bossRates[mount.id]
+    local rate = bossRates and bossRates[mount.id]
+    if not rate and entry.npc == route.npc and route.ordinaryRateReference and item then rate = item.rate end
     local perAttempt, cumulative = probability(rate, attempts)
     return { attempts = attempts, perAttempt = perAttempt, cumulative = cumulative }
 end
@@ -430,6 +431,11 @@ end
 function atlas.stageAttemptDefinition(key)
     local entry = stages[key]
     if entry and supported(entry.definition) then return entry.definition end
+end
+
+function atlas.statisticStageMountIDs(key)
+    local entry = stages[key]
+    return entry and entry.mountIDs
 end
 
 local function progress(definition, fallback, savedStatistics, forCatalog)
@@ -1341,10 +1347,17 @@ local function increment(entry, variant, amount, credited, character, fromLoot, 
         end
     end
     if definition.cooldownSeconds then character.stageCooldowns[definition.key] = serverTime() + definition.cooldownSeconds end
-    if credited then
-        for id in pairs(entry.mountIDs) do credited[id] = true end
-    elseif atlas.recordBrokerAttempt then
-        atlas.recordBrokerAttempt(entry.mountIDs)
+    if credited or atlas.recordBrokerAttempt then
+        local targets = credited or {}
+        for mountID in pairs(entry.mountIDs) do
+            local stagesForMount = atlas.attemptStages[mountID]
+            local alternate = stagesForMount and stagesForMount.alternateReward
+            local key = alternate and (definition == alternate or definition == stagesForMount.reward) and definition.key
+            -- A batch can include more than one stage for the same mount.
+            if key and (targets[mountID] == nil or targets[mountID] == key) then targets[mountID] = key
+            else targets[mountID] = true end
+        end
+        if not credited then atlas.recordBrokerAttempt(targets) end
     end
     local count = rift and atlas.rawStageAttempts(definition.key) or total(definition.key)
     if loot then

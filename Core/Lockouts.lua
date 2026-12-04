@@ -28,7 +28,7 @@ end
 
 local accountLootSources = atlas.accountLootSources or {}
 local accountLootByItem = {}
-for _, rule in pairs(accountLootSources) do accountLootByItem[rule.item] = rule end
+for id, rule in pairs(accountLootSources) do accountLootByItem[rule.item] = id end
 
 local function accountLootRecord(itemID)
     local records = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.accountLootLocks
@@ -53,7 +53,8 @@ if next(accountLootByItem) then
     -- Blizzard_FrameXML/BossBannerToast.lua consumes argument 5 as playerName;
     -- LootDocumentation's itemName/fileName labels do not describe that usage.
     loot:SetScript("OnEvent", function(_, _, _, itemID, _, quantity, recipient)
-        local rule = number(itemID) and accountLootByItem[itemID]
+        local mountID = number(itemID) and accountLootByItem[itemID]
+        local rule = accountLootSources[mountID]
         if not rule or not number(quantity) or quantity <= 0 or not readable(recipient)
             or type(recipient) ~= "string" or recipient == "" then return end
         local player = GetUnitName and GetUnitName("player", true)
@@ -65,6 +66,7 @@ if next(accountLootByItem) then
         if type(MountAtlasAccountDB) ~= "table" then MountAtlasAccountDB = {} end
         if type(MountAtlasAccountDB.accountLootLocks) ~= "table" then MountAtlasAccountDB.accountLootLocks = {} end
         MountAtlasAccountDB.accountLootLocks[itemID] = { expires = expires, updated = now }
+        if atlas.recordBrokerAttempt then atlas.recordBrokerAttempt(mountID) end
         if atlas.refreshPlanSnapshot then atlas.refreshPlanSnapshot() end
         if atlas.refreshDetails then atlas.refreshDetails() end
     end)

@@ -628,6 +628,7 @@ end
 
 function atlas.planTargets(includeJournal, profileID)
     local db, targets, ranks, seen = planRecord(savedAccount(), profileID), {}, {}, {}
+    local pendingRoute = false
     if not db or not next(db.plan) then return targets, false end
     if type(db.planOrder) == "table" then
         for i, id in ipairs(db.planOrder) do
@@ -641,7 +642,10 @@ function atlas.planTargets(includeJournal, profileID)
         if enabled and id and type(key) == "string" then
             local base = atlas.mountByID(id)
             if not route then mount = base
-            elseif base or includeJournal then mount = atlas.planTargetMount(id, route, base) end
+            elseif base or includeJournal then
+                mount = atlas.planTargetMount(id, route, base)
+                if includeJournal and not mount and anniversaryRoute(id) then pendingRoute = true end
+            end
         end
         if mount then
             targets[#targets + 1], seen[key] = mount, true
@@ -660,7 +664,7 @@ function atlas.planTargets(includeJournal, profileID)
         if a.id ~= b.id then return a.id < b.id end
         return aKey < bKey
     end)
-    return targets, pending
+    return targets, pending or pendingRoute
 end
 
 function atlas.planShareData(profileID)

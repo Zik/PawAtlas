@@ -114,6 +114,7 @@ local sourceTypes = {
     ["Квест"] = { "quest" }, ["Достижение"] = { "achievement" },
     ["Великий подвиг"] = { "achievement", "Великий подвиг" },
     ["Торговец"] = { "purchase", "Торговец" }, ["Магазин"] = { "purchase", "Внутриигровой магазин" },
+    ["Покупка"] = { "purchase" },
     ["Торговая лавка"] = { "purchase", "Торговая лавка" },
     ["Чёрный рынок"] = { "purchase", "Чёрный рынок" },
     ["PvP"] = { "pvp" }, ["Событие"] = { "event" },
@@ -742,7 +743,8 @@ function atlas.guideRouteProgress(view)
         if a.done * b.total > b.done * a.total then best = i end
     end
     local count = counts[best]
-    local owned = PlayerHasToy and PlayerHasToy(view.toy.item) == true
+    local owned = PlayerHasToy and PlayerHasToy(view.toy.item)
+    if (issecretvalue and issecretvalue(owned)) or type(owned) ~= "boolean" then owned = nil end
     return not count.unknown and count.done or nil, count.total, best, owned
 end
 
@@ -814,6 +816,18 @@ function atlas.progressGuideSectionCompleted(section)
     if section.countComplete then return section.countComplete() end
     local step = section.completionStep or section.progressQuest or section.completionFlag
     return step and atlas.questProgressStepCompleted(step, section.account)
+end
+
+function atlas.progressGuideSectionActive(section)
+    local onQuest = C_QuestLog and C_QuestLog.IsOnQuest
+    if not section.progressAlternatives then return questBoolean(onQuest, section.progressQuest.id) end
+    local known = true
+    for _, alternative in ipairs(section.progressAlternatives) do
+        local active = questBoolean(onQuest, alternative.progressQuest.id)
+        if active then return true end
+        if active == nil then known = false end
+    end
+    if known then return false end
 end
 
 local function progressQuestSection(record, alternatives)
@@ -1095,6 +1109,17 @@ local function directGrantForSource(mount, choice, primary)
     if choice.grant == grant or primary and not choice.verifiedDrop and not grant.alternate then return grant end
 end
 
+local function barePromotion(view)
+    if (view.sourceKind or view.kind) ~= "Акция" then return false end
+    local source = view.journalSource
+    if not source then
+        source = (view.journalSourceRaw or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|n", "\n")
+    end
+    local heading = source:match("^%s*(.-)%s*$"):gsub("：$", ""):gsub(":$", ""):match("^%s*(.-)%s*$")
+    return heading == "" or heading == "Промоакция" or heading == "Акция" or heading == "Promotion"
+        or heading == BATTLE_PET_SOURCE_8
+end
+
 -- `choice` is the route being displayed. Its category, when supplied, is the
 -- existing renderer group; it is never evidence for unrelated alternatives.
 function atlas.classifyMountSource(mount, choice)
@@ -1178,6 +1203,16 @@ function atlas.classifyMountSource(mount, choice)
     else
         local tag = sourceTypes[kind]
         result = tag and sourceResult(choice, unpack(tag)) or sourceResult(choice)
+        if barePromotion(view) then
+            result.state = "unknown"
+            result.unconfirmedPromotion = true
+            local review = mount.sourceReview
+            if review and review.spell == mount.spell then
+                local english = atlas.getLocale() == "enUS"
+                result.promotionText = english and (review.englishPromotionNote or review.englishHistory)
+                    or review.promotionNote or review.history
+            end
+        end
     end
     if primary and (result.key == "loot" or result.key == "event" or result.key == "quest") then
         result.eventID = eventForSource(mount)
@@ -1515,7 +1550,7 @@ local sourceCategoryByKind = {
     ["Подземелье"] = "loot", ["Добыча"] = "loot", ["Сокровище"] = "loot", ["Исследование"] = "loot",
     ["Взаимодействие"] = "loot",
     ["Квест"] = "quest", ["Достижение"] = "achievement", ["Великий подвиг"] = "achievement",
-    ["Торговец"] = "vendor", ["Торговая лавка"] = "vendor",
+    ["Торговец"] = "vendor", ["Торговая лавка"] = "vendor", ["Покупка"] = "vendor",
 }
 local function classifySourceChoices(mount, choices)
     for _, choice in ipairs(choices) do
@@ -1721,7 +1756,13 @@ function atlas.mountSourceChoices(mount)
         end
     end
     local offer = atlas.extraTradingPostSource(mount)
-    if offer then choices[#choices + 1] = tradingPostChoice(mount, offer) end
+    if offer then
+        if #choices == 1 and atlas.classifyMountSource(mount, choices[1]).unconfirmedPromotion then
+            choices[1] = tradingPostChoice(mount, offer)
+        else
+            choices[#choices + 1] = tradingPostChoice(mount, offer)
+        end
+    end
     local grant = atlas.extraDirectGrantSource(mount)
     if grant then table.insert(choices, 1, grant) end
     local questReward = not hasQuest and atlas.extraQuestRewardSource(mount)
