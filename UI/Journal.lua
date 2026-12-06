@@ -938,10 +938,40 @@ do
         local icon = button:CreateTexture(nil, "ARTWORK")
         icon:SetAllPoints(halo)
         icon:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Controls\\GuideScroll.tga")
+        local motion = button:CreateTexture(nil, "ARTWORK")
+        motion:SetAllPoints(halo)
+        motion:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Controls\\GuideScrollMotion.tga")
+        motion:Hide()
+        local progress, target, frameIndex = 0, 0, 0
+        local function drawScroll(value)
+            progress = value
+            local index = math.floor(value * 31 + .5)
+            if index == frameIndex then return end
+            frameIndex = index
+            -- Only the closed roll matches the original high-resolution icon and glow.
+            halo:SetShown(index == 0)
+            icon:SetShown(index == 0)
+            motion:SetShown(index > 0)
+            local col, row = index % 8, math.floor(index / 8)
+            motion:SetTexCoord(col / 8, (col + 1) / 8, row / 4, (row + 1) / 4)
+        end
         local function updateGlow()
             local window = details.noteWindow
             local active = window and window:IsShown() and window.guide == button.guide
             halo:SetAlpha(active and .95 or button:IsMouseOver() and .78 or .52)
+            local finish = active and 1 or 0
+            if target == finish then return end
+            target = finish
+            if ui.reduceMotion or not button:IsVisible() then
+                ui.stopTransition(button)
+                drawScroll(finish)
+                return
+            end
+            local start = progress
+            local duration = math.max(.08, math.abs(finish - start) * (active and .62 or .48))
+            ui.transition(button, duration, function(t)
+                drawScroll(start + (finish - start) * t)
+            end)
         end
         button.updateGlow = updateGlow
         details.updateGuideGlow = updateGlow
@@ -961,7 +991,11 @@ do
             updateGlow()
             hideTabTooltip(self)
         end)
-        button:SetScript("OnHide", hideTabTooltip)
+        button:SetScript("OnHide", function(self)
+            hideTabTooltip(self)
+            ui.stopTransition(self)
+            drawScroll(target)
+        end)
         return button
     end
     function cardTabs:updateGuide(mount, details)
@@ -2595,13 +2629,7 @@ local function refreshSources(collected, choices)
 
     local progress = not vendor and not interaction and view.trackingCompatible ~= false
         and atlas.planOpportunityProgress and atlas.planOpportunityProgress(selected, UnitGUID("player"))
-    local multipleSources = progress and progress.totalAttempts > 1
-    if progress and not multipleSources then
-        for _, entry in ipairs(progress.entries or {}) do
-            if #entry.npcs > 1 then multipleSources = true; break end
-        end
-    end
-    local showProgress = showTarget and not collected and multipleSources == true and progress.totalAttempts > 0
+    local showProgress = showTarget and not collected and progress and progress.totalAttempts > 1
     sourceProgress.progress = showProgress and progress or nil
     sourceProgress:SetShown(showProgress == true)
     if showProgress then
