@@ -351,6 +351,22 @@ end
 
 -- Retail offers whose journal text omits the location or still names an old route.
 atlas.reviewedVendorOffers = {
+    -- https://warcraft.wiki.gg/wiki/Reins_of_the_Crimson_Water_Strider
+    [488] = { spell = 127271, item = 87791, priceItem = 117397, amount = 100,
+        currencyName = "Счастливая монетка Ната", englishCurrencyName = "Nat's Lucky Coin",
+        merchants = {
+            { npc = 85984, name = "Нат Пэгл", englishName = "Nat Pagle", faction = "Alliance",
+                map = 582, x = .538, y = .152, place = "Зашедшая Луна", englishPlace = "Lunarfall" },
+            { npc = 85984, name = "Нат Пэгл", englishName = "Nat Pagle", faction = "Horde",
+                map = 590, x = .388, y = .730, place = "Ледяные скалы", englishPlace = "Frostwall" },
+        },
+        condition = "Репутация: Нат Пэгл — лучший друг. Повысь рыбацкую хижину до 3-го уровня и пригласи Ната в гарнизон.",
+        englishCondition = "Reputation: Nat Pagle — Best Friend. Upgrade the Fishing Shack to level 3 and recruit Nat to your garrison.",
+        native = {
+            "Торговец: Нат Пэгл\nЗона: гарнизон: рыбацкая хижина\nФракция: Нат Пэгл – уважение\nЦена: 100|Hitem:117397|h|TINTERFACE\\ICONS\\INV_Misc_Coin_19.blp:0|t|h",
+            "Vendor: Nat Pagle\nZone: Garrison: Fishing Shack\nFaction: Nat Pagle - Honored\nCost: 100|Hitem:117397|h|TINTERFACE\\ICONS\\INV_Misc_Coin_19.blp:0|t|h",
+        },
+    },
     -- https://www.wowhead.com/news/how-to-obtain-the-temperamental-skyclaw-secret-mount-in-dragonflight-330267
     -- https://raw.githubusercontent.com/ATTWoWAddon/AllTheThings/bab4c3ddab11ddec2143d3c589b29c51c9e0c4a2/db/Standard/Categories/Zones.lua
     [1674] = { spell = 385738, item = 201454, npc = 190892, map = 2024, x = .190, y = .240,

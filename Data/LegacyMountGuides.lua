@@ -10,6 +10,122 @@ local function portal(map, x, y, place, englishPlace)
     return point(map, x, y, "Грань реальности", "Edge of Reality", place, englishPlace)
 end
 
+-- https://www.wowhead.com/guide/garrisons/buildings/guide-to-the-garrison-fishing-shack
+-- https://warcraft.wiki.gg/wiki/Draenor_Angler
+do
+    local function fishingPoints()
+        return {
+            point(582, .539, .134, "Рон Эштон", "Ron Ashton", "Зашедшая Луна", "Lunarfall", 77733),
+            point(590, .381, .722, "Мак'джин", "Mak'jin", "Ледяные скалы", "Frostwall", 79892),
+        }
+    end
+    local shack = { title = "Рыбацкая хижина", englishTitle = "Fishing Shack",
+        text = "Развей гарнизон до 2-го уровня и изучи рыбную ловлю Дренора. Выполни цепочку у пруда.\n{side:Alliance} {npc:1} — от {quest:34194:Поиск помощников} до {quest:36202:Рыбалка в нашем гарнизоне}.\n{side:Horde} {npc:2} — от {quest:34758:Поиск помощников} до {quest:36132:Гарнизонная рыбалка}.",
+        englishText = "Upgrade your garrison to level 2 and learn Draenor Fishing. Complete the quest chain by the pond.\n{side:Alliance} {npc:1} — from {quest:34194:Looking For Help} to {quest:36202:Anglin' In Our Garrison}.\n{side:Horde} {npc:2} — from {quest:34758:Looking For Help} to {quest:36132:Anglin' In Our Garrison}." }
+    local upgrade = { title = "Хижина 3-го уровня", englishTitle = "Level 3 Fishing Shack",
+        text = "Повысь гарнизон до 3-го уровня. Лови огромную рыбу семи видов для достижения {achievement:9462:Рыболов Дренора}. Купи у торговца чертежами {item:111928:Рыбацкая хижина, уровень 3}. Изучи чертёж, закажи улучшение за столом архитектора и заверши строительство у хижины.",
+        englishText = "Upgrade your garrison to level 3. Catch all seven kinds of enormous fish for {achievement:9462:Draenor Angler}. Buy {item:111928:Fishing Shack, Level 3} from the blueprint vendor. Learn it, order the upgrade at the architect's table and finalize construction at the shack." }
+    local bait = { title = "Наживка из пруда", englishTitle = "Bait from the pond",
+        text = "Рыбачь в пруду гарнизона, пока не попадётся нужная рыба.\n{side:Alliance} {item:116158:Карп Зашедшей Луны}.\n{side:Horde} {item:112633:Ледоспинка студеных глубин}.",
+        englishText = "Fish in the garrison pond until you catch the bait for your faction.\n{side:Alliance} {item:116158:Lunarfall Carp}.\n{side:Horde} {item:112633:Frostdeep Minnow}." }
+    local cave = { title = "Обитатель пещер", englishTitle = "Cavedweller",
+        text = "Используй рыбу у пруда и победи появившегося противника.\n{side:Alliance} {npcID:85715:Обитатель пещер Зашедшей Луны}.\n{side:Horde} {npcID:81171:Обитатель ледяных пещер}.\nВ добыче могут быть {item:46109:Морская черепаха} и {item:23720:Верховая черепаха}. Если не повезло, поймай ещё одну рыбу и повтори призыв.",
+        englishText = "Use the fish by the pond and defeat the creature that appears.\n{side:Alliance} {npcID:85715:Lunarfall Cavedweller}.\n{side:Horde} {npcID:81171:Frostdeep Cavedweller}.\nBoth can drop the {item:46109:Sea Turtle} and the {item:23720:Riding Turtle}. If you miss out, catch another fish and summon again." }
+    atlas.mountGuides[125] = { spell = 30174, points = fishingPoints(), sections = { shack, upgrade, bait, cave } }
+    atlas.mountGuides[312] = { spell = 64731, points = fishingPoints(), sections = {
+        { title = "Два способа ловли", englishTitle = "Two fishing routes",
+            text = "Морскую черепаху можно выловить прямо из рыбных косяков Нордскола, Пандарии и зон Катаклизма. Для этого гарнизон не нужен. Следующие этапы описывают второй способ — призыв обитателей пещер в гарнизоне Дренора.",
+            englishText = "You can fish up the Sea Turtle directly from schools in Northrend, Pandaria and Cataclysm zones without a garrison. The remaining steps cover the alternative route of summoning cavedwellers in your Draenor garrison." },
+        shack, upgrade, bait, cave,
+    } }
+
+    -- https://warcraft.wiki.gg/wiki/Reins_of_the_Crimson_Water_Strider
+    local points = fishingPoints()
+    points[3] = point(418, .684, .435, "Нат Пэгл", "Nat Pagle", "Красарангские джунгли", "Krasarang Wilds", 63721)
+    atlas.mountGuides[488] = { spell = 127271, points = points, sections = {
+        shack, upgrade,
+        { title = "Приманка для Ната", englishTitle = "Luring Nat",
+            text = "Доведи навык рыбной ловли Дренора до 100. Возьми задание в хижине и поймай особую рыбу.\n{side:Alliance} {npcID:85708:Сегуми} даёт {quest:36870:Приманка для Ната}. Рыбачь в {zone:539:Долине Призрачной Луны}.\n{side:Horde} {npcID:79971:Рак'джин} даёт {quest:36612:Наживка для Ната}. Рыбачь на {zone:525:Хребте Ледяного Огня}.",
+            englishText = "Reach 100 Draenor Fishing. Pick up the quest at the shack and catch the special fish.\n{side:Alliance} Get {quest:36870:Luring Nat} from {npcID:85708:Segumi}. Fish in {zone:539:Shadowmoon Valley}.\n{side:Horde} Get {quest:36612:Luring Nat} from {npcID:79971:Rak'jin}. Fish in {zone:525:Frostfire Ridge}." },
+        { title = "Поездка в Пандарию", englishTitle = "A trip to Pandaria",
+            progressQuest = { id = 36608, name = "Поиски Ната Пэгла", englishName = "Finding Nat Pagle", point = 3 },
+            text = "Возьми {quest:36608:Поиски Ната Пэгла} и отправляйся в {zone:418:Красарангские джунгли}. На причале Рыболовов тебя ждёт {npc:3}. Покажи ему улов и вернись в гарнизон.",
+            englishText = "Accept {quest:36608:Finding Nat Pagle} and travel to {zone:418:Krasarang Wilds}. Show your catch to {npc:3} at Anglers Wharf and return to your garrison." },
+        { title = "Нат в команде", englishTitle = "Recruit Nat",
+            progressQuest = { id = 36616, name = "Рыбак в команде", englishName = "An Angler on Our Team" },
+            text = "У хижины возьми {quest:36611:Настоящий дренорский рыбак}. Поймай по одной особой рыбе в каждой указанной зоне. Заверши {quest:36616:Рыбак в команде} и назначь Ната в рыбацкую хижину.",
+            englishText = "Pick up {quest:36611:A True Draenor Angler} at the shack. Catch one lunker in each listed zone. Complete {quest:36616:An Angler on Our Team} and assign Nat to the Fishing Shack." },
+        { title = "Дружба и монетки", englishTitle = "Friendship and coins",
+            text = "Лови гигантскую рыбу в водоёмах Дренора за пределами гарнизона и сдавай её Нату в хижине. Стань его лучшим другом и накопи 100 × {item:117397:Счастливая монетка Ната}. За них {npcID:85984:Нат Пэгл} продаст {item:87791:Поводья багрового водного долгонога}.",
+            englishText = "Fish for lunkers in Draenor outside the garrison and turn them in to Nat at the shack. Reach Best Friend and collect 100 × {item:117397:Nat's Lucky Coin} to buy {item:87791:Reins of the Crimson Water Strider} from {npcID:85984:Nat Pagle}." },
+    } }
+end
+
+-- https://www.wowhead.com/quest=59615/every-dog-has-its-day
+atlas.mountGuides[1366] = { spell = 332457,
+    points = {
+        point(1536, .701, .408, "Жнец душ Анка", "Soul Harvester Anka", "Малдраксус", "Maldraxxus", 175510),
+        point(1536, .693, .406, "Ниина", "Neena", "Малдраксус", "Maldraxxus", 162151),
+        point(1536, .550, .688, "Стол для сшивания поганищ", "Abominable Stitching Table", "Малдраксус", "Maldraxxus", 167042),
+        point(1536, .442, .512, "Тахонта", "Tahonta", "Малдраксус", "Maldraxxus", 162586),
+        point(1536, .551, .688, "Рафан", "Rathan", "Малдраксус", "Maldraxxus", 167150),
+    },
+    sections = {
+        { title = "Фабрика поганищ", englishTitle = "Abomination Factory",
+            text = "Вступи в ковенант некролордов в {zone:1536:Малдраксусе}. Развей фабрику поганищ до 2-го уровня и пройди обучение сшиванию поганищ.",
+            englishText = "Join the Necrolords in {zone:1536:Maldraxxus}. Upgrade the Abomination Factory to rank 2 and finish the Abominable Stitching introduction." },
+        { title = "Освободи Ниину", englishTitle = "Free Neena",
+            progressQuest = { id = 59615, name = "Где собака зарыта", englishName = "Every Dog Has Its Day", point = 2 },
+            text = "Тебе нужен {item:184354:Ключ жнеца душ}. Его носит {npc:1}. Открой клетку рядом с ней. На холме тебя будет ждать {npc:2}. Возьми {quest:59615:Где собака зарыта} и расспроси Ниину о будущем теле. На фабрике задание примет {npc:5}.",
+            englishText = "Defeat {npc:1} for the {item:184354:Soul Harvester Key}. Unlock the nearby cage and follow {npc:2} to the hill. Accept {quest:59615:Every Dog Has Its Day} and ask Neena about her new body. Turn the quest in to {npc:5} at the factory." },
+        { title = "Сшей тело Ниины", englishTitle = "Stitch Neena's body",
+            text = "Собери 20 × {item:178061:Податливая плоть}. На фабрике используй {npc:3}. Выбери рецепт {spell:326379:Тело кадавра: \"Ниина\"}.",
+            englishText = "Gather 20 × {item:178061:Malleable Flesh}. Use the {npc:3} at the factory to craft {spell:326379:Construct Body: \"Neena\"}." },
+        { title = "На охоту с Нииной", englishTitle = "Hunt with Neena",
+            text = "Призови Ниину и убедись, что она сопровождает тебя. Твоя цель — {npc:4}. Победи её с активной Нииной и проверь добычу на {item:182075:Костекопытный таурал}.",
+            englishText = "Summon Neena and make sure she is following you. Defeat {npc:4} with Neena active and check the loot for the {item:182075:Bonehoof Tauralus}." },
+    },
+}
+
+-- https://warcraft.wiki.gg/wiki/Harika_the_Horrid
+atlas.mountGuides[1310] = { spell = 332882,
+    points = {
+        point(1525, .463, .777, "Крылобой", "Wingsmash", "Ревендрет", "Revendreth", 165327),
+        point(1525, .432, .777, "Болт из Жуткой Лощины", "Dredhollow Bolt", "Ревендрет", "Revendreth", nil, nil, true),
+        point(1525, .460, .785, "Харика Ужасающая", "Harika the Horrid", "Ревендрет", "Revendreth", 165290),
+    },
+    sections = {
+        { title = "Холм Сумрачной Крипты", englishTitle = "Wanecrypt Hill",
+            text = "В святилище вентиров открой проводник анимы 1-го уровня и направь аниму на холм Сумрачной Крипты в {zone:1525:Ревендрете}. Если другой игрок уже начал событие, присоединяйся к бою.",
+            englishText = "Unlock the rank 1 Anima Conductor in the Venthyr sanctum and channel anima to Wanecrypt Hill in {zone:1525:Revendreth}. If another player has already started the event, join the fight." },
+        { title = "Болт для баллисты", englishTitle = "A bolt for the ballista",
+            text = "У баллисты ждёт {npc:1}. Возьми {quest:59607:Убить чудовище}. Ищи {item:176397:Болт из Жуткой Лощины} на земле в Жуткой Лощине {point:2}. Место появления меняется.",
+            englishText = "Accept {quest:59607:Takin' Down the Beast} from {npc:1} by the ballista. Look for a {item:176397:Dredhollow Bolt} on the ground in Dredhollow {point:2}. Its location varies." },
+        { title = "Выстрел по Харике", englishTitle = "Bring Harika down",
+            text = "Отдай болт Крылобою и поговори с ним ещё раз, чтобы он выстрелил. Когда {npc:3} спустится, победи её и проверь добычу на {item:180461:Ужасающий грознокрыл}.",
+            englishText = "Give Wingsmash the bolt and speak to him again to fire the ballista. When {npc:3} lands, defeat her and check for the {item:180461:Horrid Dredwing}." },
+    },
+}
+
+-- https://warcraft.wiki.gg/wiki/Sabriel_the_Bonecleaver
+atlas.mountGuides[1370] = { spell = 332466,
+    points = {
+        point(1536, .536, .476, "Ау'нарим", "Au'narim", "Малдраксус", "Maldraxxus", 159830),
+        point(1536, .507, .474, "Сабриэль Косторуб", "Sabriel the Bonecleaver", "Малдраксус", "Maldraxxus", 168147),
+    },
+    sections = {
+        { title = "Театр Боли", englishTitle = "Theater of Pain",
+            text = "В святилище некролордов повысь проводник анимы до 3-го уровня. Направь аниму в Театр Боли в {zone:1536:Малдраксусе}. Отправляйся на открытую арену у входа в подземелье.",
+            englishText = "Upgrade the Anima Conductor in the Necrolord sanctum to rank 3. Channel anima to the Theater of Pain in {zone:1536:Maldraxxus}. Go to the outdoor arena by the dungeon entrance." },
+        { title = "Пять противников", englishTitle = "Five contenders",
+            text = "Ежедневное задание {quest:58454:Задира} выдаёт {npc:1}. Выйди на арену и победи пятерых претендентов.",
+            englishText = "Accept the daily quest {quest:58454:Spoiling For A Fight} from {npc:1}. Enter the arena and defeat five contenders." },
+        { title = "Бой с Сабриэль", englishTitle = "Fight Sabriel",
+            text = "Останься на арене. После пятой победы появится {npc:2}. Победи её и проверь добычу на {item:181815:Бронированный костекопытный таурал}.",
+            englishText = "Stay in the arena. After the fifth victory, {npc:2} appears. Defeat her and check the loot for the {item:181815:Armored Bonehoof Tauralus}." },
+    },
+}
+
 -- https://www.wowhead.com/quest=29032/get-them-while-theyre-young
 -- https://www.wowhead.com/quest=29034/they-grow-up-so-fast
 atlas.mountGuides[55] = { spell = 17229,

@@ -48,6 +48,23 @@ local function respawnText(window)
     return text, window.condition and atlas.L(window.condition)
 end
 
+function atlas.glimmeroggWindow()
+    local region = GetCurrentRegion and GetCurrentRegion()
+    if region ~= 1 and region ~= 3 then return end
+    local now = GetServerTime and GetServerTime()
+    local reset = C_DateAndTime and C_DateAndTime.GetSecondsUntilDailyReset
+        and C_DateAndTime.GetSecondsUntilDailyReset()
+    if type(now) ~= "number" or now <= 0 or type(reset) ~= "number" or reset <= 0 or reset > 90000 then return end
+    -- Both regions reset within the UTC date of their realm day. Use the date
+    -- of the next regional reset to avoid dependence on client time or locale.
+    local day = 86400
+    -- https://docs.google.com/spreadsheets/d/e/2PACX-1vRrnjYASgBC_8UD9PKE0AORnigDgQ9K2QJZTXQGifBxUH-YBfafxzVP4RKqtj1JTACbSjju367eSSod/pubhtml
+    local inactiveDay = 1796342400 / day -- 2026-12-04 UTC
+    local phase = (math.floor((now + reset) / day) - 1 - inactiveDay) % 4
+    if phase == 0 then return false, reset end
+    return true, reset + (3 - phase) * day
+end
+
 function atlas.npcRespawnText(npcID)
     return respawnText(atlas.npcRespawns and atlas.npcRespawns[npcID])
 end
@@ -73,6 +90,125 @@ local function readable(value)
 end
 local function number(value)
     return readable(value) and type(value) == "number" and value >= 0 and value < math.huge
+end
+
+local day = 86400
+local week = 7 * day
+local function resetRemaining(getReset, limit)
+    local seconds = getReset and getReset()
+    if number(seconds) and seconds > 0 and seconds <= limit then return seconds end
+end
+
+-- HandyNotes: The War Within (zones/Hallowfall.lua). The transition finishes
+-- 61 minutes after the region's daily reset and repeats every three hours.
+local function beledarWindow()
+    local region = GetCurrentRegion and GetCurrentRegion()
+    if region ~= 1 and region ~= 3 then return end
+    local reset = resetRemaining(C_DateAndTime and C_DateAndTime.GetSecondsUntilDailyReset, day + 3600)
+        or resetRemaining(GetQuestResetTime, day + 3600)
+    if not reset then return end
+    local elapsed = (-(reset + 3660)) % 10800
+    if elapsed < 1800 then return true, 1800 - elapsed end
+    return false, 10800 - elapsed
+end
+
+local function kraulokWindow()
+    local rule = atlas.eventReminderSources[1250]
+    local quest = rule.worldQuest
+    local reset = resetRemaining(C_DateAndTime and C_DateAndTime.GetSecondsUntilWeeklyReset, week + 3600)
+    local active = C_TaskQuest and C_TaskQuest.IsActive and C_TaskQuest.IsActive(quest)
+    if readable(active) and active == true then return true, reset end
+    -- The WQ may be hidden after looting the boss or before unlocking world quests.
+    -- Kraulok weeks of 22 Dec 2026 (US) / 23 Dec (EU): wowhead.com/npc=138794#comments
+    local region = GetCurrentRegion and GetCurrentRegion()
+    local now = GetServerTime and GetServerTime()
+    if (region ~= 1 and region ~= 3) or not reset or not number(now) or now == 0 then return end
+    -- Group the next US Tuesday and EU Wednesday reset into the same rotation week.
+    local phase = math.floor((now + reset - 1798416000) / week) % 6 -- Monday, 28 Dec UTC
+    if phase == 0 then return true, reset end
+    return false, (5 - phase) * week + reset
+end
+
+-- HandyNotes: Visions of N'Zoth, zones/{uldum,vale}.lua. These map overlays
+-- identify the active assault independently of the character's assault quest.
+local assaultMap = { mogu = 1530, amathet = 1527, aqir = 1527 }
+local assaultQuest = { mogu = 57008, amathet = 55350, aqir = 56308 }
+local assaultOverlays = {
+    [1530] = { [3155826] = "mantid", [3155832] = "mogu", [3155841] = "blackEmpire" },
+    [1527] = { [3165083] = "aqir", [3165092] = "blackEmpire", [3165098] = "amathet" },
+}
+local function assaultWindow(key, map)
+    local textures = C_MapExplorationInfo and C_MapExplorationInfo.GetExploredMapTextures
+        and C_MapExplorationInfo.GetExploredMapTextures(map)
+    if not readable(textures) or type(textures) ~= "table" then return end
+    local current
+    for _, texture in ipairs(textures) do
+        local ids = readable(texture) and texture.fileDataIDs
+        if readable(ids) and type(ids) == "table" then
+            for _, id in ipairs(ids) do
+                local phase = number(id) and assaultOverlays[map][id]
+                if phase then
+                    if current and current ~= phase then return end
+                    current = phase
+                end
+            end
+        end
+    end
+    if not current then return end
+    if current ~= key then return false end
+    -- The overlay survives quest turn-in. The native countdown may no longer be available.
+    local remaining = C_TaskQuest and C_TaskQuest.GetQuestTimeLeftSeconds
+        and C_TaskQuest.GetQuestTimeLeftSeconds(assaultQuest[key])
+    if number(remaining) and remaining > 0 then return true, remaining end
+    return true
+end
+
+-- Countdown to the next scheduled start only. The end depends on the shard.
+local hourlyStarts = { timeRift = 0, bigDig = 1800, researchers = 1800 }
+local tormentorStarts = { [1] = 1728263160, [3] = 1729908000 } -- MasterCollector, Events.lua
+function atlas.nextSourceEvent(key)
+    local start, period = hourlyStarts[key], 3600
+    if key == "tormentors" then
+        start, period = tormentorStarts[GetCurrentRegion and GetCurrentRegion()], 7200
+    end
+    if not start then return end
+    local now = GetServerTime and GetServerTime()
+    if number(now) and now > 0 then return period - (now - start) % period end
+end
+
+-- HandyNotes Shadowlands common.lua identifies the Hunt: Shadehounds map
+-- marker. Its absence alone cannot distinguish another hunt from missing data.
+local huntMarker
+local function hasHuntMarker(id)
+    local api = C_VignetteInfo
+    if not (api and api.GetVignettes and api.GetVignetteInfo) then return false end
+    local guids = api.GetVignettes()
+    if not readable(guids) or type(guids) ~= "table" then return false end
+    for _, guid in ipairs(guids) do
+        local info = readable(guid) and api.GetVignetteInfo(guid)
+        if readable(info) and info and number(info.vignetteID) and info.vignetteID == id then return true end
+    end
+    return false
+end
+
+function atlas.shadehoundHuntWindow(source)
+    local task = C_TaskQuest and C_TaskQuest.IsActive and C_TaskQuest.IsActive(source.hunt)
+    local log = C_QuestLog and C_QuestLog.IsOnQuest and C_QuestLog.IsOnQuest(source.hunt)
+    if not (readable(task) and task == true or readable(log) and log == true) then
+        if huntMarker == nil then huntMarker = hasHuntMarker(source.vignette) end
+        if not huntMarker then return end
+    end
+    local left = C_TaskQuest and C_TaskQuest.GetQuestTimeLeftSeconds
+        and C_TaskQuest.GetQuestTimeLeftSeconds(source.hunt)
+    if number(left) and left > 0 then return true, left end
+    return true
+end
+
+function atlas.sourceWindowStatus(key)
+    if key == "glimmerogg" then return atlas.glimmeroggWindow() end
+    if key == "beledar" then return beledarWindow() end
+    if key == "kraulok" then return kraulokWindow() end
+    if assaultMap[key] then return assaultWindow(key, assaultMap[key]) end
 end
 local function guideLabel(value)
     if readable(value) and type(value) == "string" and value ~= "" and not value:find("[|\r\n]") then
@@ -1271,13 +1407,44 @@ local function covenantData(id)
     return { id = id, name = name, texture = "Interface\\Icons\\UI_Sigil_" .. kit }
 end
 
+-- The map can hide assaults before the campaign unlock or after turn-in.
+-- A positive POI timer identifies the attacker even if the pin is hidden.
+local mawCovenants = { [6989] = 4, [6990] = 2, [6991] = 1, [6992] = 3 }
+function atlas.mawAssault()
+    local api = C_AreaPoiInfo
+    if not api or not api.GetAreaPOISecondsLeft then return end
+    local current, remaining
+    for poi in pairs(mawCovenants) do
+        local seconds = api.GetAreaPOISecondsLeft(poi)
+        if number(seconds) and seconds > 0 then
+            if current then return end
+            current, remaining = poi, seconds
+        end
+    end
+    if not current then return end
+    local info = api.GetAreaPOIInfo and api.GetAreaPOIInfo(1543, current)
+    if readable(info) and not info and api.GetAreaPOIInfo then info = api.GetAreaPOIInfo(1550, current) end
+    local attacker = covenantData(mawCovenants[current])
+    if readable(info) and type(info) == "table" then
+        attacker.atlas = guideLabel(info.atlasName)
+        attacker.title = guideLabel(info.name)
+        if readable(info.description) and type(info.description) == "string" then
+            attacker.description = info.description
+        end
+    end
+    return attacker, remaining
+end
+
 function atlas.covenantSourceID(name)
     return covenantIDs[covenantKits[key(name)]]
 end
 
+function atlas.covenantName(covenant)
+    return atlas.L(covenantDefaults[covenant].name)
+end
+
 function atlas.covenantRenownSource(covenant, renown)
-    local data = covenantDefaults[covenant]
-    local source = ("%s: %s"):format(atlas.L("Ковенант"), atlas.L(data.name))
+    local source = ("%s: %s"):format(atlas.L("Ковенант"), atlas.covenantName(covenant))
     if renown then source = source .. ("\n%s: %d"):format(atlas.L("Известность"), renown) end
     return source
 end
@@ -1853,14 +2020,14 @@ function atlas.decorateSource(mount)
         source = atlas.merchantPriceSource(mount, source, mount.vendorName)
     end
     local questDetail = atlas.journalSourceDetails and atlas.journalSourceDetails[mount.id]
+    local campaignDone, campaignTotal
     if questDetail and questDetail.adventureCampaign and questDetail.spell == mount.spell
         and (source == questDetail.source or source == questDetail.englishSource) then
         local campaign = questDetail.adventureCampaign
         local info = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(campaign.currency)
         local quantity = readable(info) and type(info) == "table" and info.quantity
-        local count = number(quantity) and math.min(quantity, campaign.required) or nil
-        local progress = atlas.L("Прогресс кампании приключений: %s / %d", count or "—", campaign.required)
-        source = source .. "\n" .. objectiveLine(progress, count and count >= campaign.required)
+        campaignTotal = campaign.required
+        campaignDone = number(quantity) and math.min(quantity, campaignTotal) or nil
     end
     if questDetail and type(questDetail.quests) == "table" then
         local normalized = atlas.searchKey(source)
@@ -1986,7 +2153,7 @@ function atlas.decorateSource(mount)
         if line:match("^%s*$") then currentFaction, currentCovenant = nil, nil end
         lines[#lines + 1] = line
     end
-    return atlas.displaySourceText(table.concat(lines, "\n"))
+    return atlas.displaySourceText(table.concat(lines, "\n")), campaignDone, campaignTotal
 end
 
 function atlas.openAchievement(id)
@@ -2012,12 +2179,24 @@ end
 local events = CreateFrame("Frame")
 for _, event in ipairs({ "UPDATE_FACTION", "MAJOR_FACTION_RENOWN_LEVEL_CHANGED", "MAJOR_FACTION_UNLOCKED",
     "COVENANT_CHOSEN", "COVENANT_SANCTUM_RENOWN_LEVEL_CHANGED", "PLAYER_ENTERING_WORLD", "ACHIEVEMENT_EARNED",
-    "NEUTRAL_FACTION_SELECT_RESULT", "PLAYER_GUILD_UPDATE",
+    "NEUTRAL_FACTION_SELECT_RESULT", "PLAYER_GUILD_UPDATE", "VIGNETTES_UPDATED",
     "PLAYER_MONEY", "BAG_UPDATE_DELAYED", "CURRENCY_DISPLAY_UPDATE", "RECEIVED_ACHIEVEMENT_LIST",
     "QUEST_DATA_LOAD_RESULT", "ITEM_DATA_LOAD_RESULT", "SPELL_DATA_LOAD_RESULT", "CRITERIA_UPDATE", "PLAYER_LEVEL_UP" }) do
     events:RegisterEvent(event)
 end
 events:SetScript("OnEvent", function(_, event, id, success)
+    if event == "PLAYER_ENTERING_WORLD" then huntMarker = nil end
+    if event == "VIGNETTES_UPDATED" then
+        local source = atlas.rotationLoot and atlas.rotationLoot[1304]
+        if source and huntMarker ~= nil then
+            local visible = hasHuntMarker(source.vignette)
+            if visible ~= huntMarker then
+                huntMarker = visible
+                if atlas.queueAttemptRefresh then atlas.queueAttemptRefresh(true) end
+            end
+        end
+        return
+    end
     -- Base item links can contain the player's level. Rebuild them after a level-up.
     if event == "PLAYER_LEVEL_UP" then itemDetails = {}; notify(); return end
     if event == "PLAYER_GUILD_UPDATE" and (not readable(id) or id ~= "player") then return end

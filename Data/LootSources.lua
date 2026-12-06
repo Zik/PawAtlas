@@ -1,10 +1,33 @@
 local _, atlas = ...
 
+-- A barter reagent has a separate source from the mount sold by the vendor.
+-- https://www.wowhead.com/ru/npc=157162 and ATT Battle for Azeroth Expansion Features.
+atlas.vendorReagentSources = {
+    [1313] = { spell = 315427, item = 174230, npc = 157162,
+        boss = "Жэй Лунь", englishBoss = "Rei Lun",
+        map = 1530, x = .219, y = .124,
+        place = "Вечноцветущий дол", englishPlace = "Vale of Eternal Blossoms" },
+}
+
 -- Drops shared by multiple creatures, zones, or instances.
 -- Battle for Azeroth zone drops: Rarity CE's BattleForAzeroth.lua.
 -- Nesting Swarmite spawn: https://www.wowhead.com/npc=239581
 local zoneCreatures = { text = "Существа в локации", englishText = "Creatures in the zone" }
 atlas.zoneDropNotes = {
+    -- https://warcraft.wiki.gg/wiki/Profession_mounts
+    [46109] = { route = "fishing",
+        text = "Лови в рыбных косяках Нордскола, Пандарии или зон Катаклизма. Забросы в открытую воду не засчитываются.",
+        englishText = "Fish in schools in Northrend, Pandaria or Cataclysm zones. Casts in open water do not count." },
+    [152912] = { route = "fishing",
+        text = "Рыбачь в водоёмах Скверны на {zone:905:Аргусе}. Рыбный косяк не нужен.",
+        englishText = "Fish in fel pools on {zone:905:Argus}. You do not need a school of fish." },
+    [163131] = { route = "fishing",
+        text = "Лови в морской воде у берегов Кул-Тираса или Зандалара.",
+        englishText = "Fish in coastal waters around Kul Tiras or Zandalar." },
+    -- https://warcraft.wiki.gg/wiki/Mail_Muncher
+    [174653] = {
+        text = "Открывай почтовые ящики в жутких видениях Штормграда и Оргриммара. Если появится {npcID:160708:Письмоед}, победи его и забери добычу.",
+        englishText = "Open mailboxes in the Horrific Visions of Stormwind and Orgrimmar. If the {npcID:160708:Mail Muncher} appears, defeat it and loot it." },
     -- https://worldofwarcraft.blizzard.com/en-us/news/19913791/623-patch-preview
     [133543] = { route = "event", text = "Может выпасть с любого босса подземелья в режиме путешествия во времени.",
         englishText = "Can drop from any Timewalking dungeon boss." },
@@ -48,6 +71,19 @@ atlas.islandSalvage = {
 -- https://www.wowhead.com/item=224553/beledars-attunement
 -- Stromgarde control phases are listed on the exact NPC coordinates in Rarity CE's BattleForAzeroth.lua.
 atlas.rareEncounterNotes = {
+    -- https://warcraft.wiki.gg/wiki/Zandalari_Warbringer
+    [69841] = {
+        text = "Эти поводья могут выпасть только у завоевателя верхом на янтарном дикороге.",
+        englishText = "These reins can only drop from a Warbringer riding an amber direhorn.",
+    },
+    [69769] = {
+        text = "Эти поводья могут выпасть только у завоевателя верхом на сланцевом дикороге.",
+        englishText = "These reins can only drop from a Warbringer riding a slate direhorn.",
+    },
+    [69842] = {
+        text = "Эти поводья могут выпасть только у завоевателя верхом на нефритовом дикороге.",
+        englishText = "These reins can only drop from a Warbringer riding a jade direhorn.",
+    },
     [142739] = {
         text = "Алдрин появляется, когда Орда контролирует Стромгард.",
         englishText = "Aldrin spawns when the Horde controls Stromgarde.",
@@ -59,6 +95,31 @@ atlas.rareEncounterNotes = {
         englishText = "Helgrim spawns when the Alliance controls Stromgarde.",
         hint = "Фаза Нагорья Арати: Стромгард под контролем Альянса.",
         englishHint = "Arathi Highlands phase: the Alliance controls Stromgarde.",
+    },
+    -- https://warcraft.wiki.gg/wiki/Bonehoof_Tauralus
+    [162586] = {
+        text = "Требуется активный спутник {npcID:162151:Ниина}.",
+        englishText = "{npcID:162151:Neena} must be your active companion.",
+    },
+    -- https://warcraft.wiki.gg/wiki/Gieger
+    [162741] = {
+        text = "Для призыва направь аниму в Дом Конструктов. Рядом с Гигером появится {npcID:162815:Последняя нить}. Потяни за неё, чтобы разбудить его.",
+        englishText = "Channel anima to the House of Constructs. Pull the {npcID:162815:Final Thread} next to Gieger to wake him up.",
+    },
+    -- https://warcraft.wiki.gg/wiki/Harika_the_Horrid
+    [165290] = {
+        text = "Направь аниму на холм Сумрачной Крипты. Сбить Харику поможет {npcID:165327:Крылобой}.",
+        englishText = "Channel anima to Wanecrypt Hill and help Wingsmash bring Harika down.",
+    },
+    -- https://warcraft.wiki.gg/wiki/Sabriel_the_Bonecleaver
+    [168147] = {
+        text = "Для призыва направь аниму в Театр Боли и возьми {quest:58454:Задира}.",
+        englishText = "Channel anima to the Theater of Pain and accept {quest:58454:Spoiling For A Fight}.",
+    },
+    -- https://www.wowhead.com/npc=168647/valfir-the-unrelenting
+    [168647] = {
+        text = "Направь аниму в Тирна Скитт. Подбери сияющее анимасемя рядом с Валфиром и сними его защиту способностью {spell:338045:Свет анимасемени}. Это может сделать и другой игрок Ночного народца.",
+        englishText = "Channel anima to Tirna Scithe. Pick up the Sparkling Animaseed near Valfir and use {spell:338045:Animaseed Light} to remove his veil. Another Night Fae player can do this too.",
     },
     [207802] = {
         text = "Когда кристалл Беледар темнеет, рарка появляется в одной из отмеченных точек. Тёмная фаза длится 30 минут и повторяется каждые 3 часа. Шанс на маунта — раз в день на персонажа.",
@@ -690,8 +751,37 @@ atlas.sharedLootLockouts = { [1437] = "theaterOfPain", [1229] = "arachnoidHarves
 -- https://www.wowhead.com/npc=257199/hardin-steellock
 -- https://www.wowhead.com/npc=257231/garchak-skullcleave
 atlas.npcSourceFactions = {
+    [142739] = "Horde", [142741] = "Alliance", -- Arathi
+    [149652] = "Alliance", [149660] = "Horde", -- Blackpaw
+    [147701] = "Alliance", [148037] = "Horde", -- Umber Nightsaber
+    [149655] = "Alliance", [149663] = "Horde", -- Kaldorei Nightsaber
     [213665] = "Alliance", [218738] = "Horde", -- Daetan Swiftplume, Noblegarden
     [257199] = "Horde", [257231] = "Alliance",
+}
+
+-- Horde contribution IDs. ATT ExpansionFeatures.lua (bab4c3d) assigns questIDA/H
+-- explicitly. Rarity CE BattleForAzeroth.lua supplies the matching NPC variants.
+-- https://github.com/StevenSeegal/WarfrontRareTracker/blob/HEAD/WarfrontRareTracker.lua
+atlas.warfrontLoot = {
+    [1173] = { front = 11, Horde = 53088 },
+    [1174] = { front = 11, Alliance = 53085 },
+    [1180] = { front = 11, Alliance = 53083, Horde = 53504 },
+    [1182] = { front = 11, Alliance = 53014, Horde = 53518 },
+    [1183] = { front = 11, Alliance = 53022, Horde = 53526 },
+    [1185] = { front = 11, Alliance = 53091, Horde = 53517 },
+    [1199] = { front = 118, Alliance = 54883, Horde = 54890 },
+    [1200] = { front = 118, Alliance = 54695, Horde = 54696 },
+    [1203] = { front = 118, Alliance = 54277, Horde = 54431 },
+    [1205] = { front = 118, Alliance = 54886, Horde = 54892 },
+}
+
+-- Rarity CE and ATT Zones.lua (bab4c3d). Hunt completion (63180) and
+-- Karokta's other quest (75334) are not personal mount loot flags.
+-- https://worldofwarcraft.blizzard.com/en-us/news/23580183/hotfixes-january-11-2021
+-- https://worldofwarcraft.blizzard.com/en-us/news/23948562
+atlas.rotationLoot = {
+    [1304] = { npc = 174861, quest = 63433, hunt = 63180, vignette = 4460 },
+    [1732] = { npc = 203625, quest = 75333, window = "glimmerogg" },
 }
 
 -- Ancient Salamanther (1619): Rarity provides no reset/loot quest, and reports

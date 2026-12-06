@@ -1128,6 +1128,10 @@ do
             end
         end
         assert(found.purchase and found.drop and found.gift, "each route has the correct faction, price, or gift item")
+        for _, choice in ipairs(choices) do
+            equal(atlas.sourceWindowKey(mount, choice), choice.verifiedDrop and "timeRift" or nil,
+                "only the faction's drop has a Time Rift countdown")
+        end
         mount.spell = 1
         assert(not atlas.factionMountSourceChoices(mount), "a different spell cannot inherit a faction gift")
     end
@@ -1951,6 +1955,15 @@ local locatedRares = {
     [2038] = { count = 1, npc = 208029, map = 2024, x = .278, y = .46 },
 }
 for _, rare in ipairs(rares.rares) do
+    if rare.id == 1366 then
+        local point = atlas.mountLocations(rare, nil, true)[1]
+        local note = assert(atlas.rareEncounterNotes[point.npc])
+        assert(not note.hint and not note.englishHint, "Tahonta's tooltip must not repeat the card requirement")
+        for _, body in ipairs({ note.text, note.englishText }) do
+            assert(atlas.sourceGuideText(rare, body):find("|Hpawatlasnpcid:1366:162151|h", 1, true),
+                "Neena must be an interactive NPC link in both locales")
+        end
+    end
     if warfrontFactions[rare.id] then
         local counts = {}
         for _, point in ipairs(atlas.mountLocations(rare, nil, true)) do
@@ -2345,13 +2358,15 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
         for _, id in ipairs({ 1305, 1309, 1422, 1423 }) do
             local mount = atlas.mountByID(id)
             local view = atlas.mountSourceChoices(mount)[1].view or mount
-            for _, value in ipairs({ false, 0, 15, 16, 20, 1 }) do
+            for _, value in ipairs({ false, 0, 2, 15, 16, 20, 1 }) do
                 quantity = value
-                local body = atlas.decorateSource(view)
-                assert(body:find(label .. (value and math.min(value, 16) or "—") .. " / 16", 1, true), body)
-                equal(body:find("ui-questtracker-tracker-check", 1, true) ~= nil, value and value >= 16,
-                    "only completed adventure campaigns get a check")
+                local body, done, total = atlas.decorateSource(view)
+                assert(not body:find(label, 1, true), "campaign progress belongs in the bar")
+                equal(done, value and math.min(value, 16) or nil, "adventure campaign bar value")
+                equal(total, 16, "adventure campaign bar threshold")
             end
+            local _, _, unrelatedTotal = atlas.decorateSource({ id = id, spell = mount.spell, journalSourceRaw = "Vendor: Other" })
+            equal(unrelatedTotal, nil, "other sources do not inherit campaign progress")
         end
         C_CurrencyInfo = previous
     end
@@ -2568,6 +2583,16 @@ do
         equal(final.method, "purchase", "exact mount is a conditional purchase")
         equal(final.item, 174649, "purchased mount is distinct from its 174230 payment")
         equal(atlas.attemptStages[1313].item.rate, 50, "exchange does not change the scale drop chance")
+        local choices = atlas.mountSourceChoices(warserpent)
+        equal(#choices, 2, "the native seller has a separate scale source")
+        equal(atlas.sourceWindowKey(warserpent, choices[1]), nil, "the vendor does not depend on the assault")
+        local scale = choices[2]
+        equal(atlas.sourceWindowKey(warserpent, scale), "mogu", "the scale drops during the mogu assault")
+        equal(scale.view.npc, 157162, "the scale source displays Rei Lun")
+        equal(scale.waypoints[1].item, 174230, "the route is for the scale")
+        equal(scale.waypoints[1].map, 1530, "the route points to the assaulted Vale")
+        equal(scale.view.separateReward, true, "the scale route does not display the mount as loot")
+        equal(guaranteed(warserpent, scale), nil, "looting the scale does not guarantee a direct mount drop")
     end
     equal(guaranteed(warserpent, { vendor = { name = "Zhang Ku", conditions = "Cost: ?" } }), nil,
         "a merchant without a known price is not inferred to grant the mount")
@@ -2606,8 +2631,12 @@ do
     end
     language = previousLanguage
     for _, id in ipairs({ 1776, 1777, 1778, 1779, 1781, 1782, 1783 }) do
-        local mount = { id = id }
+        local mount = { id = id, spell = atlas.journalVendorRoutes[id][1] }
         local route = assert(atlas.verifiedRewardDropRoute(mount), "missing Time Rift drop tab " .. id)
+        local drops = {}
+        atlas.addVerifiedDropSource(mount, drops, true, false)
+        equal(atlas.sourceWindowKey(mount, drops[1]), "timeRift", "Time Rift countdown " .. id)
+        equal(atlas.sourceWindowKey(mount, { vendor = {} }), nil, "Time Rift merchant " .. id)
         equal(route.item, atlas.attemptStages[id].reward.item, "Time Rift drop tracks the corresponding mount")
         equal(route.faction, atlas.timeRiftSources[id].faction, "Time Rift faction matches the eligible finale")
         equal(guaranteed(mount, { verifiedDrop = true }), nil, "Time Rift drop does not inherit the vendor guarantee")
@@ -2640,6 +2669,67 @@ do
 end
 
 do
+    local windows = {
+        { 1250, 298367, 138794, "kraulok" },
+        { 1297, 312751, 157153, "mogu" },
+        { 1311, 315014, 163042, "mogu" },
+        { 1313, 315427, 157162, "mogu" },
+        { 1317, 316275, 157146, "amathet" },
+        { 1319, 316337, 162147, "aqir" },
+        { 1327, 316722, 157160, "mogu" },
+        { 1328, 316723, 157466, "mogu" },
+        { 1732, 408647, 203625, "glimmerogg" },
+        { 2038, 432610, 208029, "bigDig" },
+        { 2192, 448941, 207802, "beledar" },
+    }
+    for _, values in ipairs(windows) do
+        local id, spell, npc, key = unpack(values)
+        local mount = { id = id, spell = spell, kind = "Добыча" }
+        local choice = { classification = { key = "loot", state = "current" } }
+        equal(atlas.sourceWindowKey(mount, choice, mount, { npc = npc }), key, "window for NPC " .. npc)
+        equal(atlas.sourceWindowKey(mount, choice, mount, { npc = 1 }), nil, "another NPC cannot inherit a window")
+        equal(atlas.sourceWindowKey(mount, choice, mount, { npc = npc, map = 1 }), nil, "another map cannot inherit a window")
+        equal(atlas.sourceWindowKey(mount, choice, mount, { npcs = { npc, 1 } }), nil, "an ambiguous point cannot inherit a window")
+        equal(atlas.sourceWindowKey(mount, choice, mount), id ~= 1313 and key or nil, "a primary source can work without waypoints")
+        equal(atlas.sourceWindowKey(mount, { blackMarket = true }, mount, { npc = npc }), nil, "auction source has no window")
+        choice.classification.state = "historical"
+        equal(atlas.sourceWindowKey(mount, choice, mount, { npc = npc }), nil, "historical source has no window")
+        choice.classification.state = "current"
+        mount.spell = 1
+        equal(atlas.sourceWindowKey(mount, choice, mount, { npc = npc }), nil, "another spell cannot inherit a window")
+    end
+    equal(atlas.sourceWindowKey(atlas.mountByID(1735), {}), "researchers", "Researchers event source")
+    equal(atlas.sourceWindowKey({ id = 1475, spell = 352309, kind = "Добыча" }, {}), "tormentors", "Tormentor's Cache")
+    local previousPOI, timers = C_AreaPoiInfo, {}
+    C_AreaPoiInfo = {
+        GetAreaPOISecondsLeft = function(id) return timers[id] end,
+        GetAreaPOIInfo = function(map, id)
+            if map == 1543 and id == 6991 then
+                return { atlasName = "kyrianassaults-64x64", name = "Kyrian Assault", description = "Cocyrus" }
+            end
+        end,
+    }
+    equal(atlas.mawAssault(), nil, "hidden assaults give no attacker")
+    for _, row in ipairs({ { 1378, 332904, 6990 }, { 1476, 352441, 6992 }, { 1477, 352742, 6989 } }) do
+        local mount = { id = row[1], spell = row[2], kind = "Добыча" }
+        equal(atlas.sourceWindowKey(mount, {}), "mawAssault", "Maw chest " .. mount.id)
+        timers = { [row[3]] = 6789 }
+        local attacker, remaining = atlas.mawAssault()
+        equal(attacker.id, atlas.sourceWindows[mount.id].covenant, "chest matches attacker")
+        equal(remaining, 6789, "timer available without a visible map pin")
+    end
+    timers = { [6991] = 125, [6989] = 0 }
+    local kyrian = atlas.mawAssault()
+    equal(kyrian.atlas, "kyrianassaults-64x64", "use the live attacker even for another covenant's chest")
+    equal(kyrian.description, "Cocyrus", "native map description")
+    timers[6990] = 1
+    equal(atlas.mawAssault(), nil, "conflicting timers at rotation")
+    C_AreaPoiInfo = previousPOI
+    local reliwik = { id = 1509, spell = 354360, kind = "Добыча" }
+    equal(atlas.sourceWindowKey(reliwik, {}, reliwik, { npc = 180160 }), nil, "Korthia is outside the supported windows")
+end
+
+do
     local turtle = { id = 312, spell = 64731, kind = "Профессия", journalSourceRaw = "Profession: Fishing" }
     local primary = atlas.attemptStages[turtle.id].reward
     local alternate = atlas.attemptStages[turtle.id].alternateReward
@@ -2655,6 +2745,9 @@ do
     equal(#choices, 3, "the garrison supplements the fishing and both faction options")
     equal(atlas.classifyMountSource(turtle, choices[1]).key, "fishing", "keep the fishing tab as the primary route")
     equal(atlas.classifyMountSource(turtle, choices[2]).key, "loot", "the garrison also appears in the Loot filter")
+    local routes = atlas.mountSourceChoices(turtle)
+    assert(atlas.zoneDropNote(turtle, routes[1]), "the fishing route explains where to find schools")
+    equal(atlas.zoneDropNote(turtle, routes[2]), nil, "the garrison does not require fishing in schools")
     equal(choices[2].tabOverride, "garrison", "both cavedwellers share the Garrison tab")
     equal(choices[3].tabOverride, "garrison", "the extra faction option stays in the Garrison tab")
     equal(choices[2].view.npc, 81171, "the player's garrison appears first")
@@ -2974,6 +3067,122 @@ do
     atlas.syncJournal()
     changed = assert(atlas.mountByID(627))
     equal(atlas.sourceRespawnText(changed, changed.sourceGroups[1]), "2–8 ч", "the Russian native source has the same timer")
+end
+do
+    local oldRegion, oldTime, oldDate = GetCurrentRegion, GetServerTime, C_DateAndTime
+    local day, dec4 = 86400, 1796342400
+    local now, region, seconds
+    GetCurrentRegion = function() return region end
+    GetServerTime = function() return now end
+    C_DateAndTime = { GetSecondsUntilDailyReset = function() return seconds end }
+    local function expect(r, timestamp, hour, active, remaining)
+        region, now = r, timestamp
+        seconds = day - (now - hour * 3600) % day
+        local actual, left = atlas.glimmeroggWindow()
+        equal(actual, active, "Glimmerogg phase in region " .. r)
+        equal(left, remaining, "time until Glimmerogg changes in region " .. r)
+    end
+    expect(3, dec4 + 4 * 3600 - 1, 4, true, 1)
+    expect(3, dec4 + 4 * 3600, 4, false, day)
+    expect(1, dec4 + 4 * 3600, 15, true, 11 * 3600)
+    expect(1, dec4 + 15 * 3600, 15, false, day)
+    for phase = 1, 3 do
+        expect(1, dec4 + phase * day + 15 * 3600, 15, true, (4 - phase) * day)
+    end
+    expect(1, dec4 + 4 * day + 15 * 3600, 15, false, day)
+    expect(2, dec4, 4, nil, nil)
+    region, seconds = 3, nil
+    equal(atlas.glimmeroggWindow(), nil, "unloaded reset has no estimated status")
+    GetCurrentRegion, GetServerTime, C_DateAndTime = oldRegion, oldTime, oldDate
+end
+do
+    local oldRegion, oldTime, oldDate, oldQuestReset = GetCurrentRegion, GetServerTime, C_DateAndTime, GetQuestResetTime
+    local oldTask, oldMap = C_TaskQuest, C_MapExplorationInfo
+    local region, now, daily, weekly, live, textures
+    local day, week = 86400, 604800
+    GetCurrentRegion = function() return region end
+    GetServerTime = function() return now end
+    C_DateAndTime = {
+        GetSecondsUntilDailyReset = function() return daily end,
+        GetSecondsUntilWeeklyReset = function() return weekly end,
+    }
+    GetQuestResetTime = nil
+    C_TaskQuest = { IsActive = function(id) assert(id == 52196); return live end }
+    C_MapExplorationInfo = { GetExploredMapTextures = function(map) return textures and textures[map] end }
+    local function expect(key, active, remaining, scenario)
+        local state, timeLeft = atlas.sourceWindowStatus(key)
+        equal(state, active, scenario)
+        equal(timeLeft, remaining, scenario .. " countdown")
+    end
+    equal(atlas.nextSourceEvent("bigDig"), nil, "no server clock")
+    now = 1797984000 + 1799
+    equal(atlas.nextSourceEvent("bigDig"), 1, "Big Dig starts at half past")
+    equal(atlas.nextSourceEvent("researchers"), 1, "Researchers starts at half past")
+    equal(atlas.nextSourceEvent("timeRift"), 1801, "Time Rifts start on the hour")
+    now = now + 1
+    equal(atlas.nextSourceEvent("bigDig"), 3600, "count down to the following start")
+    region, now = 1, 1728263160 - 1
+    equal(atlas.nextSourceEvent("tormentors"), 1, "US Tormentors estimate")
+    region, now = 3, 1729908000 + 1
+    equal(atlas.nextSourceEvent("tormentors"), 7199, "EU Tormentors estimate")
+    region = 5
+    equal(atlas.nextSourceEvent("tormentors"), nil, "unverified Tormentors region")
+    -- Same 05:10 UTC instant; the daily resets in these fixtures are 04:00 EU and 15:00 US.
+    region, daily = 3, day - 70 * 60
+    expect("beledar", true, 21 * 60, "EU shadow at 05:10 UTC")
+    region, daily = 1, (9 * 60 + 50) * 60
+    expect("beledar", false, 111 * 60, "US light at 05:10 UTC")
+    for _, sample in ipairs({ { 3659, false, 1 }, { 3660, true, 1800 },
+        { 5459, true, 1 }, { 5460, false, 9000 }, { 14460, true, 1800 } }) do
+        daily = day - sample[1]
+        expect("beledar", sample[2], sample[3], "shadow phase boundary " .. sample[1])
+    end
+    daily = nil
+    expect("beledar", nil, nil, "missing daily reset")
+    GetQuestResetTime = function() return day - 3660 end
+    expect("beledar", true, 1800, "native fallback reset")
+    region = 5
+    expect("beledar", nil, nil, "unverified Beledar region")
+
+    -- Between US and EU resets, the same instant belongs to different boss weeks.
+    now, live = 1797984000, false -- Wednesday, 23 Dec 2026 00:00 UTC
+    region, weekly = 1, 1798556400 - now
+    expect("kraulok", true, weekly, "US Kraulok after quest completion or without unlocked WQs")
+    region, weekly = 3, 4 * 3600
+    expect("kraulok", false, weekly, "EU before boss week")
+    now, weekly = now + weekly, week
+    expect("kraulok", true, week, "EU boss week begins")
+    now = now + week
+    expect("kraulok", false, 5 * week, "Kraulok leaves after one week")
+    live = true
+    expect("kraulok", true, week, "live world quest wins over projected cycle")
+    weekly = nil
+    expect("kraulok", true, nil, "live world quest without a countdown")
+    live = false
+    expect("kraulok", nil, nil, "hidden WQ without a regional reset")
+
+    local timeByQuest = { [57008] = 7200, [55350] = 145, [56308] = 1999 }
+    C_TaskQuest.GetQuestTimeLeftSeconds = function(id) return assert(timeByQuest[id]) end
+    for _, sample in ipairs({ {1530,3155826}, {1530,3155832,"mogu"}, {1530,3155841},
+        {1527,3165083,"aqir"}, {1527,3165092}, {1527,3165098,"amathet"} }) do
+        textures = { [sample[1]] = { {fileDataIDs = {1}}, {fileDataIDs = {sample[2]}} } }
+        for _, key in ipairs(sample[1] == 1530 and {"mogu"} or {"aqir","amathet"}) do
+            local active = key == sample[3]
+            local timers = { mogu = 7200, amathet = 145, aqir = 1999 }
+            expect(key, active, active and timers[key] or nil, "map phase " .. sample[2] .. " for " .. key)
+        end
+    end
+    C_TaskQuest.GetQuestTimeLeftSeconds = function() return 0 end
+    expect("amathet", true, nil, "turned-in assault remains active without a quest timer")
+    textures = { [1530] = {{fileDataIDs = {3155832,3155841}}}, [1527] = {} }
+    expect("mogu", nil, nil, "conflicting map overlays")
+    expect("aqir", nil, nil, "empty map")
+    textures[1527] = {{fileDataIDs = {123}}}
+    expect("amathet", nil, nil, "unrecognised map overlay")
+    C_MapExplorationInfo = nil
+    expect("amathet", nil, nil, "unavailable map API")
+    GetCurrentRegion, GetServerTime, C_DateAndTime, GetQuestResetTime = oldRegion, oldTime, oldDate, oldQuestReset
+    C_TaskQuest, C_MapExplorationInfo = oldTask, oldMap
 end
 do
     language = "enUS"

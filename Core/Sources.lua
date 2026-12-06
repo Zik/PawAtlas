@@ -1663,6 +1663,24 @@ function atlas.mountSourceChoices(mount)
         end
     end
     atlas.addVerifiedDropSource(mount, choices, hasVendor, hasDrop)
+    local reagent = (atlas.vendorReagentSources or {})[mount.id]
+    local stages = reagent and (atlas.attemptStages or {})[mount.id]
+    if hasVendor and reagent and reagent.spell == mount.spell
+        and stages and stages.item and stages.item.item == reagent.item then
+        local english = atlas.getLocale() == "enUS"
+        local boss = english and reagent.englishBoss or reagent.boss
+        local place = english and reagent.englishPlace or reagent.place
+        choices[#choices + 1] = {
+            separated = true, scopedPoints = true, waypoints = { reagent },
+            view = {
+                id = mount.id, spell = mount.spell, kind = "Добыча", sourceKind = "Добыча",
+                npc = reagent.npc, boss = reagent.boss, englishBoss = reagent.englishBoss,
+                sourceMap = reagent.map, place = place, sourcePlaceKind = "Открытый мир",
+                noJournalEncounter = true, separateReward = true, hasSourcePanels = true,
+                journalSourceRaw = "Источник: " .. boss .. "\nЗона: " .. place,
+            },
+        }
+    end
     if #choices == 0 then choices = atlas.achievementRouteChoices(mount) or { {} } end
     local saddle = atlas.extraSaddlePurchase(mount)
     if saddle then choices[#choices + 1] = { vendor = saddle, view = mount } end
@@ -2242,6 +2260,36 @@ function atlas.sourceCreatureID(mount, view, point)
     if sources and #sources == 1 then return sourceNpc(sources[1]) end
     local stages = atlas.attemptStages[mount.id]
     return stages and stages.reward and sourceNpc(stages.reward)
+end
+
+function atlas.sourceWindowKey(mount, choice, view, point)
+    local window = mount and (atlas.sourceWindows or {})[mount.id]
+    local rift = mount and atlas.timeRiftSources and atlas.timeRiftSources[mount.id]
+    if not (window or rift) or not choice or choice.contextOnly
+        or choice.vendor or choice.blackMarket or choice.tradingPost then return end
+    view = view or choice.view or mount
+    local route = choice.classification or atlas.classifyMountSource(mount, choice)
+    if route.state ~= "current" or route.requirement then return end
+    if rift then
+        local vendor = atlas.journalVendorRoutes[mount.id]
+        if vendor and vendor[1] == mount.spell and route.key == "loot" and choice.verifiedDrop then
+            return "timeRift"
+        end
+        return
+    end
+    if window.spell ~= mount.spell or (route.key ~= "loot" and route.key ~= "event") then return end
+    local map = point and point.map or view.sourceMap
+    if map and map ~= window.map then return end
+    if not window.npc then
+        if primaryAcquisitionSource(mount, choice, view) then return window.key end
+        return
+    end
+    local npc = atlas.sourceCreatureID(mount, view, point)
+    if point and not npc and (point.npc or point.npcs) then return end
+    npc = npc or atlas.sourceCreatureID(mount, view)
+    if npc == window.npc or not npc and not window.reagent and primaryAcquisitionSource(mount, choice, view) then
+        return window.key
+    end
 end
 
 function atlas.journalRespawnSource(mount, view, point)

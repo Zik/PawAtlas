@@ -811,6 +811,28 @@ local function opportunityGroups(mount, guid)
     -- prerequisites. NPC opportunities require reviewed reset metadata.
     if accountLootSources[mount.id] then return end
     local frequency = atlas.lootFrequencies and atlas.lootFrequencies[mount.id]
+    if frequency == "rotation" then
+        local source = atlas.rotationLoot and atlas.rotationLoot[mount.id]
+        if not source then return end
+        return { { key = atlas.lootOpportunityKey(mount, source.npc, frequency), npcs = { source.npc },
+            lootQuestID = source.quest, rotation = source } }, frequency
+    end
+    if frequency == "warfront" then
+        local source = atlas.warfrontLoot and atlas.warfrontLoot[mount.id]
+        local faction = atlas.characterFaction(guid)
+        if not source or not faction then return nil, frequency, true end
+        if not source[faction] then return nil, frequency, false, nil, true end
+        local reward = atlas.attemptStages[mount.id].reward
+        for _, variant in ipairs(reward.variants or { reward }) do
+            local npc = variant.npcs[1]
+            local required = atlas.npcSourceFactions[npc]
+            if not required or required == faction then
+                return { { key = atlas.lootOpportunityKey(mount, npc, frequency), npcs = { npc },
+                    lootQuestID = source[faction], front = source.front, control = required } }, frequency
+            end
+        end
+        return
+    end
     if frequency ~= "daily" and frequency ~= "weekly" then return end
     if mount.encounter then return end
     local definition, npcs = opportunitySource(mount)
@@ -889,6 +911,28 @@ local function savedOpportunity(status, group, frequency, single, now)
     end
 end
 
+-- Both IDs track Horde contributions. A phase change invalidates an offline
+-- sample, but only the character's live loot flag can establish a new attempt.
+local function frontPhase(front, now)
+    local getState = C_ContributionCollector and C_ContributionCollector.GetState
+    if not getState then return end
+    local ok, state, _, change, start = pcall(getState, front)
+    if not ok or not number(state) or state < 1 or state > 4
+        or number(change) and change > 0 and change <= now then return end
+    local phase = number(start) and start > 0 and start <= now and (front .. ":" .. state .. ":" .. start) or nil
+    return phase, state <= 2 and "Alliance" or "Horde"
+end
+
+-- A used roll and an open event can have different deadlines. The hunt
+-- can disappear before weekly reset. Glimmerogg has a dormant day between runs.
+function atlas.rotationLootReset(source, now)
+    if source.hunt then return resetTime("weekly", now) end
+    if not atlas.sourceWindowStatus then return end
+    local active, left = atlas.sourceWindowStatus(source.window)
+    if type(active) ~= "boolean" or not number(left) or left <= 0 then return end
+    return now + left + (active and 86400 or 0), active, now + left
+end
+
 local function currentOpportunities(mount, now, questCache, previous)
     local groups, frequency, _, requiredCovenant = opportunityGroups(mount)
     if not groups then return end
@@ -904,10 +948,14 @@ local function currentOpportunities(mount, now, questCache, previous)
     local quests = atlas.npcLootQuests and atlas.npcLootQuests[mount.id]
     local questReady = IsLoggedIn and IsLoggedIn() == true and C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted
     for _, group in ipairs(groups) do
-        local value = type(attempts) == "table" and attempts[group.key]
+        local value = not group.front and type(attempts) == "table" and attempts[group.key]
         -- Explicit alias/shared metadata can be added after an older character
         -- already recorded a member under its NPC key. One group still counts once.
-        if group.key:match("^npc:") then
+        if group.front then
+            local phase, control = frontPhase(group.front, now)
+            result.phase = phase
+            eligible = not group.control or group.control == control
+        elseif group.key:match("^npc:") then
             for _, npc in ipairs(group.npcs) do
                 local previous = type(attempts) == "table" and attempts["npc:" .. npc .. ":" .. frequency]
                 if number(previous) and (not number(value) or previous > value) then value = previous end
@@ -922,7 +970,7 @@ local function currentOpportunities(mount, now, questCache, previous)
         end
         local used = number(value) and value > now
         local unlocked = false
-        if not used and expires and questReady and (group.lootQuestID or type(quests) == "table") then
+        if not used and (expires or group.front or group.rotation) and questReady and (group.lootQuestID or type(quests) == "table") then
             local checks = group.lootQuestID and 1 or #group.npcs
             local allKnown, seen = checks > 0, {}
             for index = 1, checks do
@@ -941,6 +989,17 @@ local function currentOpportunities(mount, now, questCache, previous)
                 end
             end
             unlocked = allKnown and not used and eligible
+        end
+        if group.rotation then
+            local reset, active, untilTime = atlas.rotationLootReset(group.rotation, now)
+            if unlocked and group.rotation.hunt and atlas.shadehoundHuntWindow then
+                local left
+                active, left = atlas.shadehoundHuntWindow(group.rotation)
+                if number(left) and left > 0 then untilTime = math.min(now + left, reset or math.huge) end
+            end
+            unlocked = unlocked and active == true
+            if used then expires = reset elseif unlocked then expires = untilTime end
+            result.expires = expires
         end
         result.opportunities[group.key] = { state = used and "attempt" or unlocked and "available" or "unknown",
             expires = used and number(value) and value > now and value or expires, lootQuestID = group.lootQuestID }
@@ -991,6 +1050,7 @@ function atlas.capturePlanSnapshot(ready)
         for _, mount in ipairs(atlas.mounts) do
             local frequency = atlas.lootFrequencies and atlas.lootFrequencies[mount.id]
             if not accountLootSources[mount.id] and (frequency == "daily" or frequency == "weekly"
+                or frequency == "warfront" or frequency == "rotation"
                 or (atlas.isBossLockoutSource and atlas.isBossLockoutSource(mount))) then
                 snapshotSources[tostring(mount.id)] = mount
             end
@@ -1026,7 +1086,8 @@ function atlas.planOpportunityProgress(mount, guid)
         and record.planStatus[tostring(atlas.planTargetKey(mount))]
     -- The current character can be inspected in the catalog without adding a
     -- target to the plan. Offline characters only have their saved snapshots.
-    if guid and guid == current and not (atlas.isCharacterSuppressed and atlas.isCharacterSuppressed(guid)) then
+    local live = guid and guid == current and not (atlas.isCharacterSuppressed and atlas.isCharacterSuppressed(guid))
+    if live then
         status = currentOpportunities(mount, now, nil, status)
     end
     local eligible = not requiredCovenant or type(status) == "table" and status.covenantID == requiredCovenant
@@ -1037,7 +1098,17 @@ function atlas.planOpportunityProgress(mount, guid)
         local value = savedOpportunity(status, group, frequency, #groups == 1, now)
         local state, expires = "unknown", type(value) == "table" and value.expires
         if type(value) == "table" and (value.state == "attempt" or eligible and value.state == "available") then
-            if not number(expires) or expires <= now then
+            if group.front then
+                if live or (status.phase and status.phase == frontPhase(group.front, now)) then
+                    state = value.state
+                else
+                    state, result.stale = "stale", true
+                end
+            elseif group.rotation and live and not number(expires) then
+                -- The live flag or vignette is authoritative even when a
+                -- deadline is unavailable. Never project it onto an offline alt.
+                state = value.state
+            elseif not number(expires) or expires <= now then
                 state, result.stale = "stale", true
             else
                 state = value.state

@@ -10,6 +10,11 @@ end
 function ui.planStatusLabel(state, mount)
     if state == "attempt" or state == "boss" then return labels[state] end
     local frequency = atlas.lootFrequency(mount)
+    if frequency == "warfront" or frequency == "rotation" then
+        if state == "available" then return labels.available end
+        if state == "ineligible" then return "Недоступно" end
+        return "Нет данных"
+    end
     if frequency == "daily" or frequency == "weekly" or mount.kind == "Босс"
         or mount.kind == "Рейд" or atlas.isBossLockoutSource(mount) then return labels.available end
     return "В процессе"

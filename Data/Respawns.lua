@@ -1,5 +1,25 @@
 local _, atlas = ...
 
+-- The window belongs to an exact open-world mount source.
+atlas.sourceWindows = {
+    [1250] = { spell = 298367, map = 864, npc = 138794, key = "kraulok" },
+    [1297] = { spell = 312751, map = 1530, npc = 157153, key = "mogu" },
+    [1311] = { spell = 315014, map = 1530, npc = 163042, key = "mogu" },
+    [1313] = { spell = 315427, map = 1530, npc = 157162, key = "mogu", reagent = true },
+    [1317] = { spell = 316275, map = 1527, npc = 157146, key = "amathet" },
+    [1319] = { spell = 316337, map = 1527, npc = 162147, key = "aqir" },
+    [1327] = { spell = 316722, map = 1530, npc = 157160, key = "mogu" },
+    [1328] = { spell = 316723, map = 1530, npc = 157466, key = "mogu" },
+    [1378] = { spell = 332904, map = 1543, key = "mawAssault", covenant = 2 },
+    [1475] = { spell = 352309, map = 1543, key = "tormentors" },
+    [1476] = { spell = 352441, map = 1543, key = "mawAssault", covenant = 3 },
+    [1477] = { spell = 352742, map = 1543, key = "mawAssault", covenant = 4 },
+    [1732] = { spell = 408647, map = 2133, npc = 203625, key = "glimmerogg" },
+    [1735] = { spell = 408651, map = 2133, key = "researchers" },
+    [2038] = { spell = 432610, map = 2024, npc = 208029, key = "bigDig" },
+    [2192] = { spell = 448941, map = 2215, npc = 207802, key = "beledar" },
+}
+
 -- Minutes between appearances on one shard. Conditions describe what starts
 -- the interval when it is not simply the death of this creature.
 atlas.npcRespawns = {}

@@ -150,6 +150,19 @@ merchant[2] = nil
 refresh("MERCHANT_CLOSED")
 assert(loadfile("Data/JournalData.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/QuestSources.lua"))("PawAtlas", atlas)
+do
+    local offer = atlas.reviewedVendorOffers[488]
+    local view = { id = 488, spell = 127271, journalSourceRaw = offer.native[2] }
+    view.journalSourceOverride, view.reviewedVendorOffer = atlas.reviewedVendorSource(view)
+    local vendors = assert(atlas.vendorSources(view))
+    assert(#vendors == 2 and vendors[1].map == 582 and vendors[2].map == 590)
+    for _, vendor in ipairs(vendors) do
+        assert(vendor.npc == 85984)
+        contains(vendor.conditions, "100 |Hitem:117397")
+        contains(vendor.conditions, "Best Friend")
+        contains(vendor.conditions, "Fishing Shack")
+    end
+end
 for id, item in pairs({ [892] = 143503, [893] = 143504, [894] = 143505 }) do
     local reviewed = atlas.reviewedVendorOffers[id]
     local view = { id = id, spell = reviewed.spell, journalSourceRaw = "Vendor: Crusader Lord Dalfors\nZone: Sanctum of Light" }

@@ -76,7 +76,7 @@ assert(tracked[calendarIcon] and #read(calendarIcon) > 18, "Missing catalog cale
 -- These controls reference their textures from Lua rather than through the TOC.
 for _, name in ipairs({
     "FlatButtons.tga", "PlannerButtons.tga", "EventClock.tga", "EventClockGlow.tga",
-    "EventClockRays.tga", "GuideScroll.tga", "GuideScrollGlow.tga",
+    "EventClockRays.tga", "SpawnWindow.tga", "GuideScroll.tga", "GuideScrollGlow.tga",
 }) do
     local path = "Media/Controls/" .. name
     assert(tracked[path], "Untracked button texture: " .. path)

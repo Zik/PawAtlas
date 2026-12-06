@@ -945,7 +945,7 @@ function ui.tooltipRareLocation(point)
     local note = point and atlas.rareEncounterNotes[point.npc]
     if note then
         local hint = atlas.getLocale() == "enUS" and note.englishHint or note.hint
-        ui.tooltipSourceText(atlas.sourceInlineLinks(hint), ui.muted)
+        ui.tooltipSourceText(hint, ui.muted)
     end
 end
 function ui.waypointAction(mount, point, points, button)

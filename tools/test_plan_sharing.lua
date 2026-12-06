@@ -858,7 +858,208 @@ do
         end
     end
     assert(checked == 10, "all multi-source Midnight fixtures checked")
+    local mawrat = { id = 1584 }
+    completed = { [65585] = true, [96968] = true }
+    assert(testAtlas.planCharacterStatus(mawrat) == "available", "Iska alone does not consume Rhuv's loot")
+    completed[65706] = true
+    assert(testAtlas.planCharacterStatus(mawrat) == "attempt", "Rhuv has a separate daily loot flag")
+
+    local topaz, ruby = { id = 3051 }, { id = 3061 }
+    assert(testAtlas.planOpportunityProgress(topaz).availableAttempts == 17, "reputation is separate from rare loot")
+    local seen = {}
+    for npc, flag in pairs(testAtlas.npcLootQuests[topaz.id]) do
+        assert(not seen[flag] and testAtlas.npcLootQuests[ruby.id][npc] == flag, "one shared flag per rare")
+        seen[flag] = true
+        completed[flag] = true
+        for _, mount in ipairs({ topaz, ruby }) do
+            local progress = testAtlas.planOpportunityProgress(mount)
+            assert(progress.completedAttempts == 1 and progress.availableAttempts == 16)
+            assert(progress.frequency == "daily" and progress.expires == now + 500)
+        end
+        completed[flag] = nil
+    end
+    assert(seen[93715] and seen[96030], "both a surge boss and a vault rare have loot flags")
     print("PawAtlas faction sources passed: both factions, offline legacy snapshots, expiry, navigation and 10 Midnight mounts")
+end
+
+-- The weekly hunt lock and Karokta's area rotation have different boundaries.
+do
+    local karokta, hound = { id = 1732 }, { id = 1304 }
+    local day, now = 86400, 1796342400 + 7 * 3600 -- EU, dormant Dec 4
+    local player, flags, hunt, marker = "Main", { [75334] = true, [63180] = true }, false, false
+    local weekly, huntEnd = now + 5 * day, now + day
+    local a = { mounts = { karokta, hound }, addTranslations = function() end, refreshBossLockouts = function() end }
+    local env = setmetatable({
+        UnitGUID = function() return player end, GetCurrentRegion = function() return 3 end,
+        GetServerTime = function() return now end, IsLoggedIn = function() return true end,
+        C_DateAndTime = { GetSecondsUntilDailyReset = function() return day end,
+            GetSecondsUntilWeeklyReset = function() return weekly - now end },
+        C_QuestLog = { IsQuestFlaggedCompleted = function(id) return flags[id] == true end },
+        C_TaskQuest = { IsActive = function(id) return id == 63180 and hunt end,
+            GetQuestTimeLeftSeconds = function(id) if id == 63180 and hunt then return huntEnd - now end end },
+        C_VignetteInfo = { GetVignettes = function() return { "hunt" } end,
+            GetVignetteInfo = function() return { vignetteID = marker and 4460 or 4461 } end },
+        MountAtlasDB = { planMigrated = true, lastAttempts = {}, kills = {} },
+        MountAtlasAccountDB = { characters = { Main = {}, Alt = {} } },
+    }, { __index = _G })
+    for _, path in ipairs({ "Data/JournalData.lua", "Data/LootSources.lua", "Core/Tracking.lua",
+        "Core/WarbandPlan.lua", "Core/SourceDetails.lua" }) do
+        setfenv(assert(loadfile(path)), env)("PawAtlas", a)
+    end
+    local function expect(mount, state, deadline, guid)
+        local actual, _, expires = a.planCharacterStatus(mount, guid)
+        assert(actual == state and expires == deadline, mount.id .. ": " .. tostring(actual) .. " / " .. tostring(expires))
+    end
+    for _, mount in ipairs(a.mounts) do
+        local rule, reward = a.rotationLoot[mount.id], a.attemptStages[mount.id].reward
+        assert(rule.npc == reward.npcs[1] and rule.quest == reward.questId[1])
+        expect(mount, "unknown", nil)
+    end
+    hunt = true
+    expect(hound, "available", huntEnd)
+    a.capturePlanSnapshot(true)
+    player, now, hunt = "Alt", now + day, false
+    expect(hound, "stale", nil, "Main")
+    expect(karokta, "available", now + 3 * day)
+    local nextRun = now + 4 * day
+    flags[75333], flags[63433] = true, true
+    expect(karokta, "attempt", nextRun)
+    expect(hound, "attempt", weekly)
+    a.capturePlanSnapshot(true)
+    player, flags, now = "Main", {}, now + 3 * day
+    expect(karokta, "attempt", nextRun, "Alt")
+    expect(karokta, "unknown", nil)
+    expect(hound, "attempt", weekly, "Alt")
+    now, weekly = nextRun, weekly + 7 * day
+    expect(karokta, "stale", nil, "Alt")
+    expect(hound, "stale", nil, "Alt")
+    expect(karokta, "available", now + 3 * day)
+    expect(hound, "unknown", nil)
+    local events = frames[#frames]
+    a.queueAttemptRefresh = function() end
+    marker = true
+    events.onEvent(events, "VIGNETTES_UPDATED")
+    expect(hound, "available", nil)
+    a.capturePlanSnapshot(true)
+    player, marker = "Alt", false
+    events.onEvent(events, "VIGNETTES_UPDATED")
+    expect(hound, "stale", nil, "Main")
+    expect(hound, "unknown", nil)
+    env.C_DateAndTime = nil
+    expect(karokta, "unknown", nil)
+    flags[75333], flags[63433] = true, true
+    expect(karokta, "attempt", nil)
+    expect(hound, "attempt", nil)
+    assert(not next(env.MountAtlasDB.kills) and not next(env.MountAtlasDB.lastAttempts))
+end
+
+-- Warfront loot follows personal flags. A contribution phase is only a
+-- validity boundary for offline snapshots, never a guaranteed loot reset.
+do
+    local player, now, completed = "Alliance", 1000, {}
+    local phases = { [11] = { 1, 100 }, [118] = { 2, 200 } }
+    local characters = { Alliance = { faction = "Alliance" }, Horde = { faction = "Horde" }, Legacy = {} }
+    local a = { mounts = {}, addTranslations = function() end, refreshBossLockouts = function() end }
+    local env = setmetatable({
+        UnitGUID = function() return player end, UnitFactionGroup = function() return player end,
+        GetServerTime = function() return now end, IsLoggedIn = function() return true end,
+        C_ContributionCollector = { GetState = function(id)
+            local p = phases[id]
+            return p[1], 0, p[3], p[2]
+        end },
+        C_QuestLog = { IsQuestFlaggedCompleted = function(id) return completed[id] == true end },
+        MountAtlasDB = { planMigrated = true, lastAttempts = {}, kills = {} },
+        MountAtlasAccountDB = { characters = characters },
+    }, { __index = _G })
+    for _, path in ipairs({ "Data/JournalData.lua", "Data/LootSources.lua", "Core/Tracking.lua", "Core/WarbandPlan.lua" }) do
+        setfenv(assert(loadfile(path)), env)("PawAtlas", a)
+    end
+    local count, checked = 0, 0
+    for id, frequency in pairs(a.lootFrequencies) do
+        if frequency == "warfront" then
+            local mount, source = { id = id }, assert(a.warfrontLoot[id])
+            a.mounts[#a.mounts + 1], count = mount, count + 1
+            local reward = a.attemptStages[id].reward
+            assert(a.planCharacterStatus(mount, "Legacy") == "unknown")
+            for _, side in ipairs({ "Alliance", "Horde" }) do
+                player = side
+                local other = side == "Alliance" and "Horde" or "Alliance"
+                phases[source.front][1] = side == "Alliance" and 1 or 3
+                completed = { [source[other] or 0] = true }
+                if source[side] then
+                    local progress = a.planOpportunityProgress(mount)
+                    assert(progress.totalAttempts == 1 and progress.availableAttempts == 1 and not progress.expires)
+                    local npc = progress.entries[1].npc
+                    local match
+                    for _, variant in ipairs(reward.variants or { reward }) do
+                        if variant.npcs[1] == npc and not (variant.requiresHorde and side ~= "Horde")
+                            and not (variant.requiresAlliance and side ~= "Alliance") then
+                            match = variant.questId[side == "Horde" and #variant.questId or 1]
+                        end
+                    end
+                    assert(match == source[side], "Rarity NPC, side and flag for " .. id)
+                    completed[match] = true
+                    assert(a.planCharacterStatus(mount) == "attempt")
+                    checked = checked + 1
+                else
+                    assert(a.planCharacterStatus(mount) == "ineligible")
+                end
+            end
+        end
+    end
+    assert(count == 10 and checked == 18)
+    local skull, bear, chimera = { id = 1183 }, { id = 1199 }, { id = 1200 }
+    player, completed = "Alliance", { [53022] = true, [54695] = true }
+    phases[11], phases[118] = { 1, 100 }, { 4, 200 }
+    assert(a.planCharacterStatus(bear) == "unknown", "opposing control cannot promise a faction NPC")
+    a.capturePlanSnapshot(true)
+    player, completed, now = "Horde", {}, now + 604800
+    assert(a.planCharacterStatus(skull, "Alliance") == "attempt" and a.planCharacterStatus(skull) == "available")
+    phases[11] = { 2, now }
+    assert(a.planCharacterStatus(skull, "Alliance") == "stale")
+    assert(a.planCharacterStatus(chimera, "Alliance") == "attempt", "independent fronts")
+    phases[118] = { 4, now }
+    assert(a.planCharacterStatus(chimera, "Alliance") == "stale", "same phase in another cycle")
+    player, completed = "Alliance", { [53022] = true }
+    assert(a.planCharacterStatus(skull) == "attempt", "phase change does not reset the flag")
+    completed = {}
+    assert(a.planCharacterStatus(skull) == "available", "the server cleared the flag")
+    env.C_ContributionCollector = nil
+    assert(a.planCharacterStatus(skull) == "available" and a.planCharacterStatus(bear) == "unknown")
+    env.C_QuestLog = nil
+    assert(a.planCharacterStatus(skull) == "unknown")
+    assert(not next(env.MountAtlasDB.kills) and not next(env.MountAtlasDB.lastAttempts))
+end
+
+-- Recover weekly rare loot taken while the addon was disabled, without recording a historical kill.
+do
+    local spy, lunch = { id = 2293 }, { id = 2603 }
+    local now, reset, player = 1000, 8000, "Main"
+    local flags = { Main = { [90492] = true }, Alt = { [91293] = true, [85010] = true } }
+    local characters = { Main = {}, Alt = {} }
+    local testAtlas = { mounts = { spy, lunch }, addTranslations = function() end, refreshBossLockouts = function() end }
+    local env = setmetatable({
+        UnitGUID = function() return player end,
+        GetServerTime = function() return now end,
+        IsLoggedIn = function() return true end,
+        C_DateAndTime = { GetSecondsUntilWeeklyReset = function() return reset - now end },
+        C_QuestLog = { IsQuestFlaggedCompleted = function(id) return flags[player][id] == true end },
+        MountAtlasDB = { planMigrated = true, lastAttempts = {}, kills = {} },
+        MountAtlasAccountDB = { characters = characters },
+    }, { __index = _G })
+    for _, path in ipairs({ "Data/JournalData.lua", "Data/LootSources.lua", "Core/Tracking.lua", "Core/WarbandPlan.lua" }) do
+        setfenv(assert(loadfile(path)), env)("PawAtlas", testAtlas)
+    end
+    testAtlas.capturePlanSnapshot(true)
+    player = "Alt"
+    testAtlas.capturePlanSnapshot(true)
+    local summary = testAtlas.planSummary(spy)
+    assert(summary.completedAttempts == 1 and summary.availableAttempts == 1 and summary.expires == reset)
+    assert(testAtlas.planCharacterStatus(spy, "Main") == "attempt" and testAtlas.planCharacterStatus(spy) == "available")
+    assert(testAtlas.planCharacterStatus(lunch, "Main") == "available" and testAtlas.planCharacterStatus(lunch) == "attempt")
+    assert(not next(env.MountAtlasDB.kills) and not next(env.MountAtlasDB.lastAttempts))
+    now, reset, flags.Alt = reset, reset + 604800, {}
+    assert(testAtlas.planCharacterStatus(spy, "Main") == "stale" and testAtlas.planCharacterStatus(lunch) == "available")
 end
 
 do

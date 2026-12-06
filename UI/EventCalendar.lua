@@ -2,23 +2,20 @@ local _, atlas = ...
 local ui, L = atlas.ui, atlas.L
 local artwork = "Interface\\AddOns\\PawAtlas\\Media\\Brand\\EventCalendar.tga"
 
-function ui.eventCalendar(parent, onClick)
-    local calendar = ui.place(CreateFrame("Button", nil, parent), parent, 24, 15, 43, 43)
-    local glow = calendar:CreateTexture(nil, "BACKGROUND")
-    ui.place(glow, calendar, -5, -2, 53, 47)
-    glow:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Controls\\SoftGlow.tga")
-    glow:SetVertexColor(.94, .64, .22, .65)
-    glow:Hide()
-    local marker = ui.fill(calendar, 6, 43, 31, 2, ui.gold)
-    marker:Hide()
-    local width, height = calendar:GetSize()
+-- Both calendar buttons swing the same leaf around its binding.
+function ui.calendarArtwork(button, size)
+    local art = CreateFrame("Frame", nil, button)
+    art:SetSize(size, size)
+    art:SetPoint("CENTER")
+    art:EnableMouse(false)
+    local width, height = art:GetSize()
     local seam = height * .35
     local pageHeight = height - seam
-    local leaf = calendar:CreateTexture(nil, "ARTWORK")
+    local leaf = art:CreateTexture(nil, "ARTWORK")
     leaf:SetTexture(artwork)
     leaf:SetTexCoord(0, 1, seam / height, 1)
-    local rings = calendar:CreateTexture(nil, "OVERLAY")
-    ui.place(rings, calendar, 0, 0, width, seam)
+    local rings = art:CreateTexture(nil, "OVERLAY")
+    ui.place(rings, art, 0, 0, width, seam)
     rings:SetTexture(artwork)
     rings:SetTexCoord(0, 1, 0, seam / height)
 
@@ -26,14 +23,14 @@ function ui.eventCalendar(parent, onClick)
     local function pose(angle, lift)
         local h = pageHeight * (1 - .24 * lift)
         leaf:SetSize(width, h)
-        leaf:SetPoint("CENTER", calendar, "TOP", h * .5 * math.sin(angle), -seam - h * .5 * math.cos(angle))
+        leaf:SetPoint("CENTER", art, "TOP", h * .5 * math.sin(angle), -seam - h * .5 * math.cos(angle))
         leaf:SetRotation(angle)
         local shade = 1 - .12 * lift
         leaf:SetVertexColor(shade, shade, shade)
     end
     local elapsed = 0
     local function settle()
-        calendar:SetScript("OnUpdate", nil)
+        art:SetScript("OnUpdate", nil)
         pose(0, 0)
     end
     local function animate(_, delta)
@@ -44,6 +41,24 @@ function ui.eventCalendar(parent, onClick)
         pose(.21 * swing, math.max(0, swing))
     end
     pose(0, 0)
+    art:SetScript("OnHide", settle)
+    function art:play()
+        elapsed = 0
+        self:SetScript("OnUpdate", animate)
+    end
+    return art
+end
+
+function ui.eventCalendar(parent, onClick)
+    local calendar = ui.place(CreateFrame("Button", nil, parent), parent, 24, 15, 43, 43)
+    local glow = calendar:CreateTexture(nil, "BACKGROUND")
+    ui.place(glow, calendar, -5, -2, 53, 47)
+    glow:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Controls\\SoftGlow.tga")
+    glow:SetVertexColor(.94, .64, .22, .65)
+    glow:Hide()
+    local marker = ui.fill(calendar, 6, 43, 31, 2, ui.gold)
+    marker:Hide()
+    local art = ui.calendarArtwork(calendar, 43)
     calendar:RegisterForClicks("LeftButtonUp")
     local function tooltip(self)
         local names, ready = atlas.activeAtlasEvents()
@@ -67,17 +82,13 @@ function ui.eventCalendar(parent, onClick)
     calendar:SetScript("OnEnter", tooltip)
     calendar:SetScript("OnClick", function(self)
         onClick()
-        elapsed = 0
-        calendar:SetScript("OnUpdate", animate)
+        art:play()
         self:refreshTooltip()
     end)
     local function hide(self)
         if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end
     calendar:SetScript("OnLeave", hide)
-    calendar:SetScript("OnHide", function(self)
-        settle()
-        hide(self)
-    end)
+    calendar:SetScript("OnHide", hide)
     return calendar
 end

@@ -859,54 +859,43 @@ do
         tab.button.key = tab.key
     end
     local routeTabs = { makeTab("", "Book"), makeTab("", "Book") }
-    local function makeEventClock()
+    local function makeEventCalendar()
         local button = CreateFrame("Button", nil, card)
         button:SetSize(36, 36)
         button:SetPoint("CENTER", cardTabs.sourceStrip, "TOPRIGHT", -1, 2)
         button:SetFrameLevel(card:GetFrameLevel() + 6)
-        local halo = button:CreateTexture(nil, "BACKGROUND")
-        halo:SetPoint("CENTER")
-        halo:SetSize(44, 44)
-        halo:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Controls\\EventClockGlow.tga")
-        halo:SetBlendMode("ADD")
-        local rays = CreateFrame("Frame", nil, button)
-        rays:SetAllPoints()
-        rays:EnableMouse(false)
-        local corona = rays:CreateTexture(nil, "ARTWORK")
-        corona:SetPoint("CENTER")
-        corona:SetSize(60, 60)
-        corona:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Controls\\EventClockRays.tga")
-        corona:SetBlendMode("ADD")
-        local angle, elapsed = 0, 0
-        rays:SetScript("OnUpdate", function(_, dt)
-            elapsed = elapsed + dt
-            if elapsed < 1 / 24 then return end
-            angle = (angle + elapsed * math.pi / 12) % (math.pi * 2)
-            elapsed = 0
-            corona:SetRotation(-angle)
-        end)
-        local pulse = rays:CreateAnimationGroup()
+        local art = ui.calendarArtwork(button, 36)
+        local glow = button:CreateTexture(nil, "BACKGROUND")
+        glow:SetPoint("CENTER")
+        glow:SetSize(62, 62)
+        glow:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Controls\\SoftGlow.tga")
+        glow:SetVertexColor(1, .66, .22)
+        glow:SetBlendMode("ADD")
+        local shimmer = button:CreateTexture(nil, "BORDER")
+        shimmer:SetPoint("CENTER")
+        shimmer:SetSize(58, 58)
+        shimmer:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Controls\\EventClockRays.tga")
+        shimmer:SetBlendMode("ADD")
+        local pulse = shimmer:CreateAnimationGroup()
         pulse:SetLooping("REPEAT")
         for i = 1, 2 do
             local fade = pulse:CreateAnimation("Alpha")
-            fade:SetFromAlpha(i == 1 and .32 or .83)
-            fade:SetToAlpha(i == 1 and .83 or .32)
+            fade:SetFromAlpha(i == 1 and .18 or .80)
+            fade:SetToAlpha(i == 1 and .80 or .18)
             fade:SetSmoothing("IN_OUT")
-            fade:SetDuration(1.25)
+            fade:SetDuration(1.45)
             fade:SetOrder(i)
         end
-        rays:SetScript("OnShow", function() pulse:Play() end)
-        rays:SetScript("OnHide", function() pulse:Stop() end)
-        local icon = button:CreateTexture(nil, "ARTWORK")
-        icon:SetSize(28, 28)
-        icon:SetPoint("CENTER")
-        icon:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Controls\\EventClock.tga")
+        local function setGlow(self, hovered)
+            glow:SetAlpha(hovered and self.toggle and .95 or self.selectedRoute and .68 or .40)
+        end
         function button:update(name, active, toggle)
-            self.name, self.toggle = name, toggle
-            icon:SetVertexColor(1, active and 1 or .90, active and 1 or .82)
-            halo:SetAlpha(active and 1 or .20)
-            rays:SetShown(not active)
+            self.name, self.toggle, self.selectedRoute = name, toggle, active
             self:Show()
+            setGlow(self, self:IsMouseOver())
+            shimmer:SetShown(toggle == true)
+            if toggle and not pulse:IsPlaying() then pulse:Play()
+            elseif not toggle and pulse:IsPlaying() then pulse:Stop() end
         end
         button:SetScript("OnClick", function(self)
             if not self.toggle or atlas.anniversaryActive() ~= true then return end
@@ -915,16 +904,24 @@ do
             ui.hideTooltipIn(card)
             setFooter()
             atlas.refreshDetails(true)
+            art:play()
         end)
         button:SetScript("OnEnter", function(self)
+            setGlow(self, true)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             ui.tooltipTitle(self.name)
             ui.tooltipLine(L("Активно"), unpack(ui.mint))
             if self.toggle then ui.tooltipLine(L("ЛКМ - Открыть карточку"), unpack(ui.muted)) end
             GameTooltip:Show()
         end)
-        button:SetScript("OnLeave", hideTabTooltip)
-        button:SetScript("OnHide", hideTabTooltip)
+        button:SetScript("OnLeave", function(self)
+            setGlow(self, false)
+            hideTabTooltip(self)
+        end)
+        button:SetScript("OnHide", function(self)
+            pulse:Stop()
+            hideTabTooltip(self)
+        end)
         button:Hide()
         return button
     end
@@ -975,7 +972,7 @@ do
         if not button then return end
         button.mount, button.guide = mount, guide
         if guide then
-            local x = self.holidayName and -41 or -1
+            local x = (self.holidayName or self.windowBadge and self.windowBadge:IsShown()) and -41 or -1
             if button.anchorX ~= x then
                 button:ClearAllPoints()
                 button:SetPoint("CENTER", self.sourceStrip, "TOPRIGHT", x, 2)
@@ -1042,10 +1039,10 @@ do
             and not (choices[1].vendor and choices[2].vendor)
             and not (choices[1].calendarEntry and choices[2].calendarEntry)
         if self.holidayName then
-            self.eventClock = self.eventClock or makeEventClock()
-            self.eventClock:update(self.holidayName, self.eventSelected, self.canToggleEvent)
-        elseif self.eventClock then
-            self.eventClock:Hide()
+            self.eventCalendar = self.eventCalendar or makeEventCalendar()
+            self.eventCalendar:update(self.holidayName, self.eventSelected, self.canToggleEvent)
+        elseif self.eventCalendar then
+            self.eventCalendar:Hide()
         end
         local visible = {}
         for _, tab in ipairs(self) do
@@ -1636,15 +1633,134 @@ do
     respawn.value = ui.text(respawn, respawnTextX, valueY - 112, 80, valueHeight, 14, "")
     respawn.value:SetWordWrap(false)
     respawn.value:SetMaxLines(1)
-    respawn:SetScript("OnEnter", function(self)
+    local windowTitles = {
+        glimmerogg = "Окно появления", beledar = "Тёмная фаза Беледара",
+        kraulok = "Неделя Дюнного пожирателя Краулока", mogu = "Вторжение могу",
+        amathet = "Вторжение аматетов", aqir = "Вторжение акиров",
+        timeRift = "Порталы времени", researchers = "Исследователи под огнем",
+        bigDig = "Большие раскопки", tormentors = "Мучители из Торгаста",
+    }
+    local function showRespawnTooltip(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        ui.tooltipTitle(L("Примерное время возрождения"), unpack(ui.gold))
-        if self.condition then ui.tooltipSourceText(self.condition) end
-        ui.tooltipLine(L("На основе данных игроков"), unpack(ui.muted))
+        local key = self.windowKey
+        if key == "mawAssault" then
+            local attacker, remaining = self:updateAssault()
+            if attacker then
+                ui.tooltipTitle(attacker.title or attacker.name, 1, 1, 1)
+                if attacker.description then GameTooltip:AddLine(attacker.description, 1, .82, 0, true) end
+                local timeLeft = "|cffffffff" .. SecondsToTime(remaining) .. "|r"
+                GameTooltip:AddLine(MAP_TOOLTIP_TIME_LEFT:format(timeLeft), 1, .82, 0)
+                local required = atlas.sourceWindows[selected.id].covenant
+                if required ~= attacker.id then
+                    ui.tooltipLine(L("Требуется атака ковенанта: %s", atlas.covenantName(required)), 1, .32, .32)
+                end
+            else
+                ui.tooltipTitle(L("Доступность пока неизвестна"), unpack(ui.muted))
+            end
+            GameTooltip:Show()
+            return
+        end
+        ui.tooltipTitle(L(windowTitles[key] or "Примерное время возрождения"), unpack(ui.gold))
+        local countdown = key and atlas.nextSourceEvent(key)
+        if countdown then
+            local duration = SecondsToTime(countdown)
+            if key == "tormentors" then duration = "≈ " .. duration end
+            ui.tooltipLine(L("До следующего окна: %s", duration), unpack(ui.paper))
+        elseif key then
+            local active, remaining = atlas.sourceWindowStatus(key)
+            if active == nil then ui.tooltipLine(L("Доступность пока неизвестна"), unpack(ui.muted))
+            elseif active then ui.tooltipLine(L("Окно появления активно"), unpack(ui.completedStatus))
+            else ui.tooltipLine(L("Окно появления неактивно"), 1, .32, .32) end
+            if remaining then
+                ui.tooltipLine(L(active and "До конца окна: %s" or "До следующего окна: %s", SecondsToTime(remaining)), unpack(ui.paper))
+            end
+        elseif self.condition then ui.tooltipSourceText(self.condition) end
+        if not key or key == "glimmerogg" or key == "beledar" then
+            ui.tooltipLine(L("На основе данных игроков"), unpack(ui.muted))
+        end
         GameTooltip:Show()
-    end)
-    respawn:SetScript("OnLeave", hideValueTooltip)
-    respawn:SetScript("OnHide", hideValueTooltip)
+    end
+    local function refreshRespawnTooltip(self, elapsed)
+        if not GameTooltip:IsOwned(self) then self:SetScript("OnUpdate", nil); return end
+        self.tooltipElapsed = self.tooltipElapsed + elapsed
+        if self.tooltipElapsed >= 1 then
+            self.tooltipElapsed = 0
+            showRespawnTooltip(self)
+        end
+    end
+    local function enterRespawn(self)
+        showRespawnTooltip(self)
+        self.tooltipElapsed = 0
+        self:SetScript("OnUpdate", self == cardTabs.windowBadge and refreshRespawnTooltip or nil)
+    end
+    local function leaveRespawn(self)
+        self:SetScript("OnUpdate", nil)
+        hideValueTooltip(self)
+    end
+    respawn:SetScript("OnEnter", enterRespawn)
+    respawn:SetScript("OnLeave", leaveRespawn)
+    respawn:SetScript("OnHide", leaveRespawn)
+    local function makeWindowBadge()
+        local badge = CreateFrame("Frame", nil, card)
+        badge:SetSize(36, 36)
+        badge:SetPoint("CENTER", cardTabs.sourceStrip, "TOPRIGHT", -1, 2)
+        badge:SetFrameLevel(card:GetFrameLevel() + 6)
+        badge:EnableMouse(true)
+        local icon = badge:CreateTexture(nil, "ARTWORK")
+        icon:SetPoint("CENTER")
+        local hourglass = "Interface\\AddOns\\PawAtlas\\Media\\Controls\\SpawnWindow.tga"
+        local sand = badge:CreateTexture(nil, "OVERLAY")
+        sand:SetPoint("TOP", icon, "CENTER", 0, 0)
+        sand:SetSize(1.6, 2)
+        sand:SetColorTexture(1, .78, .35, .95)
+        local flow = sand:CreateAnimationGroup()
+        flow:SetLooping("REPEAT")
+        local fall = flow:CreateAnimation("Translation")
+        fall:SetOffset(0, -5.5)
+        fall:SetDuration(.55)
+        fall:SetSmoothing("IN")
+        local fade = flow:CreateAnimation("Alpha")
+        fade:SetFromAlpha(1)
+        fade:SetToAlpha(0)
+        fade:SetStartDelay(.40)
+        fade:SetDuration(.15)
+        function badge:updateAssault()
+            local attacker, remaining = atlas.mawAssault()
+            if attacker and attacker.atlas then
+                icon:SetAtlas(attacker.atlas, false)
+                icon:SetSize(40, 40)
+            else
+                icon:SetTexture(attacker and attacker.texture or hourglass)
+                icon:SetSize(34, 34)
+            end
+            return attacker, remaining
+        end
+        function badge:updateIcon()
+            local assault = self.windowKey == "mawAssault"
+            flow:Stop()
+            sand:SetShown(not assault)
+            self:UnregisterEvent("AREA_POIS_UPDATED")
+            if assault then
+                self:RegisterEvent("AREA_POIS_UPDATED")
+                self:updateAssault()
+            else
+                icon:SetTexture(hourglass)
+                icon:SetSize(34, 34)
+                flow:Play()
+            end
+        end
+        badge:SetScript("OnEvent", badge.updateAssault)
+        badge:SetScript("OnShow", badge.updateIcon)
+        badge:SetScript("OnEnter", enterRespawn)
+        badge:SetScript("OnLeave", leaveRespawn)
+        badge:SetScript("OnHide", function(self)
+            self:UnregisterEvent("AREA_POIS_UPDATED")
+            flow:Stop()
+            leaveRespawn(self)
+        end)
+        badge:Hide()
+        return badge
+    end
     function summary:updateRespawn(choice, view, point, navigationKind, paged)
         local route = choice.classification
         local placeKind = view.sourcePlaceKind or view.kind
@@ -1660,6 +1776,18 @@ do
         end
         respawn.value:SetText(interval or "")
         respawn.condition = interval and condition or nil
+        local windowKey = atlas.sourceWindowKey(selected, choice, view, point)
+        if windowKey and not cardTabs.holidayName then
+            cardTabs.windowBadge = cardTabs.windowBadge or makeWindowBadge()
+            local badge = cardTabs.windowBadge
+            if badge.windowKey ~= windowKey then
+                badge.windowKey = windowKey
+                if badge:IsVisible() then badge:updateIcon() end
+            end
+            badge:Show()
+        elseif cardTabs.windowBadge then
+            cardTabs.windowBadge:Hide()
+        end
         respawn:SetShown(interval ~= nil)
     end
     local measure = card:CreateFontString(nil, "ARTWORK")
@@ -2542,6 +2670,7 @@ local function refreshSources(collected, choices)
     local activeOffer = vendorPoint and vendorPoint.priceResolved and vendorPoint or vendor
     cardDetails:update(selected, not interaction and selected.locations and point, activeOffer, choice.view)
     summary:updateRespawn(choice, view, point, navigationKind, cardDetails.sourcePageCount > 1)
+    cardTabs:updateGuide(selected, cardDetails)
 
     sourceButton:SetWidth(math.max(54, sourceButton:GetWidth() - cardDetails.sourceInset))
     sourceButton:SetShown(showTarget)
@@ -2769,7 +2898,6 @@ function atlas.refreshDetails(cardOnly)
     if cardTabs.eventSelected ~= eventSelected then cardTabs.active, vendorIndex, locationIndex = nil, 1, 0 end
     cardTabs.eventMount, cardTabs.eventSelected = selected.id, eventSelected
     if requested then cardTabs.requestedMount, cardTabs.requestedRoute = nil, nil end
-    cardTabs:updateGuide(selected, cardDetails)
     local choices = buildSourceChoices(selected, true)
     local dependencies = atlas.collectCardDependencies(card.render, card, collected, choices)
     if collected == nil then dependencies.owned = { [selected.id] = true } end

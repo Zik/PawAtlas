@@ -106,6 +106,9 @@ local atlas = {
     lootItems = {},
     lootFrequency = function() return "weekly" end,
 }
+atlas.warfrontLoot = statisticCatalog.warfrontLoot
+atlas.lootByNPC[142437] = statisticCatalog.lootByNPC[142437]
+atlas.lootFrequencies[1183] = "warfront"
 local planMigrations, detailRefreshes, snapshots = 0, 0, {}
 function atlas.planTargets()
     planMigrations = planMigrations + 1
@@ -632,6 +635,67 @@ do
     equal(atlas.rawKills(bloodtusk), 2, "personal loot can confirm the next day's Mal'Korak attempt")
     equal(#chat, beforeBloodtusk + 2, "the next day's personal loot sends one attempt message")
 
+    local oldFaction = UnitFactionGroup
+    UnitFactionGroup = function() return "Horde" end
+    local skull = atlas.lootByNPC[142437][1]
+    C_QuestLog.IsQuestFlaggedCompleted = function(id)
+        equal(id, 53526, "Horde Skullripper loot flag")
+        return completed
+    end
+    for i, locked in ipairs({ true, false, true, false }) do
+        completed = locked
+        local otherSpawn = "Creature-0-1-2-3-142437-000000039"
+        if i == 2 then
+            selectCorpse(otherSpawn)
+            dead = false
+            fire("PLAYER_TARGET_CHANGED")
+        end
+        selectCorpse("Creature-0-1-2-3-142437-00000003" .. i)
+        dead = false
+        fire("PLAYER_TARGET_CHANGED")
+        dead, completed = true, true
+        fire("PARTY_KILL", player, target)
+        autoloot({ { target, 1 } })
+        equal(atlas.rawKills(skull), math.floor(i / 2), "one roll per unlocked warfront kill and loot")
+        if i == 2 then
+            selectCorpse(otherSpawn)
+            fire("PARTY_KILL", player, target)
+            autoloot({ { target, 1 } })
+            equal(atlas.rawKills(skull), 1, "a second spawn cannot reuse the previous free roll")
+        end
+    end
+    UnitFactionGroup = oldFaction
+    do
+        local cycle = { sourceWindowStatus = function(key)
+            equal(key, "glimmerogg", "Karokta uses the card's area rotation")
+            return true, 7200
+        end }
+        assert(loadfile("Core/WarbandPlan.lua"))("PawAtlas", cycle)
+        atlas.rotationLoot, atlas.rotationLootReset = statisticCatalog.rotationLoot, cycle.rotationLootReset
+        for id, rule in pairs(atlas.rotationLoot) do
+            local npc = rule.npc
+            atlas.lootByNPC[npc], atlas.lootFrequencies[id] = statisticCatalog.lootByNPC[npc], "rotation"
+            local mount = atlas.lootByNPC[npc][1]
+            local key = "npc:" .. npc .. ":rotation"
+            local duration = id == 1732 and 7200 + 86400 or 3600
+            C_QuestLog.IsQuestFlaggedCompleted = function(flag)
+                equal(flag, rule.quest, "personal rotation flag")
+                return completed
+            end
+            for i = 1, 4 do
+                if i == 4 then now = now + duration end
+                selectCorpse("Creature-0-1-2-3-" .. npc .. "-00000004" .. i)
+                dead, completed = false, i == 1
+                fire("PLAYER_TARGET_CHANGED")
+                dead, completed = true, true
+                fire("PARTY_KILL", player, target)
+                autoloot({ { target, 1 } })
+                equal(atlas.rawKills(mount), math.floor(i / 2), "rotation attempt with kill and loot " .. id)
+                if i == 2 then equal(MountAtlasDB.lastAttempts[key], now + duration, "personal cycle boundary") end
+            end
+        end
+        atlas.rotationLootReset, atlas.rotationLoot = nil, nil
+    end
     C_QuestLog, C_Map = oldQuestLog, oldMap
     IsInInstance, UnitIsTapDenied, UnitThreatSituation = oldInstance, oldTap, oldThreat
     IsInGroup, GetNumGroupMembers = oldInGroup, oldGroupCount

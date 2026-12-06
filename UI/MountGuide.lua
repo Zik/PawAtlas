@@ -217,10 +217,22 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         ui.showTooltip(row.button)
     end
 
+    local function showCheckTooltip(check)
+        ui.setTooltipOwner(check)
+        ui.tooltipTitle(L(check.manual and "Вручную" or "Автоматически"))
+        ui.showTooltip(check)
+    end
+
     local function updateRowCompletion(row)
-        local complete
+        local complete, manual
         if rows == noteRows then
-            complete = atlas.guideStepMarked(window.mount.id, row.section)
+            complete, manual = atlas.guideStepMarked(window.mount.id, row.section)
+            local check = row.check
+            check.manual = manual
+            if complete then
+                check.icon:SetVertexColor(unpack(manual and ui.gold or ui.completedStatus))
+                if GameTooltip:IsShown() and GameTooltip:IsOwned(check) then showCheckTooltip(check) end
+            end
         else
             complete = atlas.progressGuideSectionCompleted(row.section) == true
         end
@@ -234,6 +246,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             row.number:SetAlpha(alpha)
             row.body:SetAlpha(alpha)
         end
+        return complete
     end
 
     local function showStepMenu(row)
@@ -266,8 +279,12 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         local mark = ui.text(disclosure, 0, 0, 16, 28, 15, "", ui.muted)
         mark:ClearAllPoints()
         mark:SetPoint("RIGHT", -4, 0)
-        local check = ui.check(button, 0, 0)
-        check:ClearAllPoints()
+        local check = CreateFrame("Button", nil, button)
+        check.atlasMountGuide = true
+        check.icon = ui.check(check, 0, 0)
+        check.icon:SetDesaturated(true)
+        check.icon:Show()
+        check:SetSize(check.icon:GetSize())
         check:SetPoint("RIGHT", mark, "LEFT", -2, 0)
         local line = button:CreateTexture(nil, "BACKGROUND")
         line:SetPoint("BOTTOMLEFT")
@@ -283,22 +300,33 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         body:SetJustifyV("TOP")
         body:SetMaxLines(0)
         local row = { button = button, heading = heading, number = number, mark = mark, body = body, check = check }
-        button:EnableMouse(true)
-        button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-        button:EnableMouseWheel(true)
-        button:SetScript("OnMouseWheel", scrollGuide)
-        button:SetScript("OnClick", function(_, mouseButton)
+        local function clickStep(_, mouseButton)
             if mouseButton == "RightButton" then showStepMenu(row)
             elseif mouseButton == "LeftButton" then
                 expanded[i] = not expanded[i]
                 window:layout()
             end
-        end)
-        button:SetScript("OnEnter", function()
+        end
+        local function enterStep(owner)
             shareHint:SetText(L("ПКМ — действия"))
             shareHint:Show()
+            if owner == check then showCheckTooltip(check) end
+        end
+        local function leaveStep(owner)
+            shareHint:Hide()
+            if GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
+        end
+        for _, owner in ipairs({ button, check }) do
+            owner:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            owner:EnableMouseWheel(true)
+            owner:SetScript("OnMouseWheel", scrollGuide)
+            owner:SetScript("OnClick", clickStep)
+            owner:SetScript("OnEnter", enterStep)
+            owner:SetScript("OnLeave", leaveStep)
+        end
+        check:SetScript("OnHide", function(self)
+            if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
         end)
-        button:SetScript("OnLeave", function() shareHint:Hide() end)
         return row
     end
 
@@ -632,14 +660,14 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         return height + top * 2
     end
 
-    function window:layout()
+    function window:layout(openSection)
         if not self.guide then return end
         local width, height = self:GetSize()
         title:SetWidth(math.max(1, width - 81))
         if self.folded then return end
         local textWidth = math.max(70, width - 42)
         local scrollHeight = math.max(1, height - (rows == noteRows and 74 or 62))
-        local offset = scroll:GetVerticalScroll()
+        local offset = openSection and 0 or scroll:GetVerticalScroll()
         rule:SetWidth(width - 28)
         scroll:SetSize(textWidth, scrollHeight)
         local y = 0
@@ -650,6 +678,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             questLines:Hide()
             for i, section in ipairs(self.guide.sections) do
                 local row = rows[i]
+                if i == openSection then offset = y end
                 row.button:ClearAllPoints()
                 row.button:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
                 row.button:SetWidth(textWidth)
@@ -835,9 +864,10 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         title:SetText(L(progressView and "Этапы задания" or "Примечание") .. " — " .. atlas.displayMountName(mount))
         local english = atlas.getLocale() ~= "ruRU"
         local points = atlas.mountGuidePoints(mount)
+        local firstIncomplete
         for i, section in ipairs(guide.sections) do
             local row = rows[i] or (progressView and makeQuestNode() or makeRow(i))
-            rows[i], row.caption, expanded[i] = row, nil, i == 1
+            rows[i], row.caption, expanded[i] = row, nil, false
             row.section = section
             if not progressView then indexReferences(i, section, points) end
             row.guidePoints, row.guidePointIndices = nil, nil
@@ -855,8 +885,10 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             row.button:Show()
             if progressView then readQuestHeading(i)
             else row.heading:SetText(english and section.englishTitle or section.title) end
+            local complete = updateRowCompletion(row)
+            if not progressView and not complete and not firstIncomplete then firstIncomplete = i end
         end
-        refreshQuestRows()
+        if not progressView then expanded[firstIncomplete or 1] = true end
         self:Show()
         if missingHeadings and next(missingHeadings) then
             local selection = missingHeadings
@@ -870,9 +902,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
                 end
             end)
         end
-        self:layout()
-        slider:SetValue(0)
-        scroll:SetVerticalScroll(0)
+        self:layout(firstIncomplete or 1)
         onVisibilityChanged()
     end
     return window

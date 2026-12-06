@@ -1108,7 +1108,24 @@ function atlas.refreshAnniversaryAttemptBaseline()
     sampleAnniversaryLoot(false)
 end
 
+local function cycleLootFlag(mount, npc)
+    local rotation = atlas.rotationLoot and atlas.rotationLoot[mount.id]
+    if rotation and rotation.npc == npc then return rotation.quest end
+    local front = atlas.warfrontLoot and atlas.warfrontLoot[mount.id]
+    if front then return front[atlas.characterFaction()] end
+end
+
 local function creatureOpportunityAvailable(mount, npc, guid, fromKill)
+    local frequency = atlas.lootFrequencies[mount.id]
+    if frequency == "warfront" or frequency == "rotation" then
+        local flag = cycleLootFlag(mount, npc)
+        if not flag or atlas.sourceAvailableToCharacter(npc) ~= true then return false end
+        local evidence = worldCreatureEvidence[guid]
+        if evidence and evidence.expires > GetTime() and evidence.cycleFlag == flag then
+            return not evidence.cycleLocked
+        end
+        return not fromKill or lootQuestComplete(flag) == false
+    end
     local quests = atlas.npcLootQuests and atlas.npcLootQuests[mount.id]
     local quest = quests and quests[npc]
     if not quest or not (npcLootQuestIndex[npc] and npcLootQuestIndex[npc][quest]) then return true end
@@ -1156,6 +1173,8 @@ local function recordLoot(fallbackGUID, fromKill)
                 local killKey = "kill:" .. mount.id .. ":" .. guid
                 local frequency = atlas.lootFrequencies[mount.id]
                 local expires = resetAt(frequency)
+                local rotation = atlas.rotationLoot and atlas.rotationLoot[mount.id]
+                if rotation and atlas.rotationLootReset then expires = atlas.rotationLootReset(rotation, now) end
                 local group = atlas.sharedLootLockouts and atlas.sharedLootLockouts[mount.id]
                 local key = atlas.lootOpportunityKey and atlas.lootOpportunityKey(mount, npc, frequency or "unknown")
                     or "npc:" .. (group or npc) .. ":" .. (frequency or "unknown")
@@ -1168,6 +1187,14 @@ local function recordLoot(fallbackGUID, fromKill)
                     and (not atlas.isMountAttemptEligible or atlas.isMountAttemptEligible(mount, npc))
                     and (not expires or not active(previous, now)) then
                     incrementLocal(mount, credited, npc, not fromKill)
+                    local flag = cycleLootFlag(mount, npc)
+                    if flag then
+                        -- A second spawn seen on another shard can still hold
+                        -- an old pre-kill sample for the same personal flag.
+                        for _, sample in pairs(worldCreatureEvidence) do
+                            if sample.cycleFlag == flag then sample.cycleLocked = true end
+                        end
+                    end
                     if fromKill then MountAtlasDB.lastLoot[killKey] = now + 86400 end
                     if expires then limits[key] = expires end
                     changed = true
@@ -1234,6 +1261,14 @@ local function observeCreature(unit)
     local evidence = creatureEvidence(guid)
     readCreatureEvidence(unit, evidence)
     local quests = npcLootQuestIndex[npc]
+    -- Sample before death because a personal flag can flip before PARTY_KILL.
+    for _, mount in ipairs(atlas.lootByNPC[npc] or {}) do
+        local flag = cycleLootFlag(mount, npc)
+        if flag and modeBoolean(UnitIsDead, unit) == false then
+            local locked = lootQuestComplete(flag)
+            if locked ~= nil then evidence.cycleFlag, evidence.cycleLocked = flag, locked end
+        end
+    end
     if quests and modeBoolean(UnitIsDead, unit) == false then
         local samples = evidence.quests or {}
         evidence.quests = samples
@@ -1812,6 +1847,8 @@ local function onEvent(event, ...)
     elseif event == "ACHIEVEMENT_EARNED" then
         local id, alreadyEarned = ...
         if readable(alreadyEarned) and alreadyEarned ~= true then recordCompletion(event, id) end
+    elseif event == "CONTRIBUTION_COLLECTOR_UPDATE" or event == "CONTRIBUTION_COLLECTOR_UPDATE_SINGLE" then
+        atlas.queueAttemptRefresh(true)
     elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_TURNED_IN" then
         sampleAnniversaryLoot(true)
         if event == "QUEST_TURNED_IN" then recordCompletion(event, (...)) end
@@ -2033,7 +2070,8 @@ function atlas.initializeTracking()
     indexCompletions()
     for _, name in ipairs({ "ENCOUNTER_START", "ENCOUNTER_END", "BOSS_KILL", "LOOT_READY", "LOOT_OPENED", "PLAYER_ENTERING_WORLD",
         "PLAYER_LOGOUT", "UPDATE_INSTANCE_INFO", "CRITERIA_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
-        "ACHIEVEMENT_EARNED", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "ISLAND_COMPLETED" }) do
+        "ACHIEVEMENT_EARNED", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "ISLAND_COMPLETED",
+        "CONTRIBUTION_COLLECTOR_UPDATE", "CONTRIBUTION_COLLECTOR_UPDATE_SINGLE" }) do
         atlas:RegisterEvent(name, onEvent)
     end
     if next(anniversaryLootByQuest) then

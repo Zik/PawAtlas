@@ -173,8 +173,8 @@ function ui.criteriaProgressBar(parent, x, y)
     end
     bar:SetScript("OnLeave", leave)
     bar:SetScript("OnHide", leave)
-    function bar:update(value, total, chain, grant)
-        local visible = (value ~= nil or self.guide ~= nil) and total ~= nil and (total > 1 or total == 1 and self.guide and self.guide.entry == "questProgress")
+    function bar:update(value, total, chain, grant, showUnknown)
+        local visible = (value ~= nil or self.guide ~= nil or showUnknown == true) and total ~= nil and (total > 1 or total == 1 and self.guide and self.guide.entry == "questProgress")
         self.chain, self.grant = chain, grant
         self:EnableMouse(visible and (self.guide ~= nil or chain ~= nil and grant ~= nil))
         self:SetShown(visible)
@@ -932,8 +932,14 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             self.covenants = atlas.mountCovenantRequirements({ journalSourceRaw = sourceMount.journalSourceRaw })
             pageNumber:SetText(self.sourcePage .. " / " .. #sourcePages)
         end
-        self.sourceText = condition and atlas.sourceInlineLinks(condition)
-            or atlas.sourceWithoutDifficulty(mount, sourceMount.decoratedSource or atlas.decorateSource(sourceMount))
+        local campaignDone, campaignTotal
+        if condition then
+            self.sourceText = atlas.sourceInlineLinks(condition)
+        else
+            local body = sourceMount.decoratedSource
+            if not body then body, campaignDone, campaignTotal = atlas.decorateSource(sourceMount) end
+            self.sourceText = atlas.sourceWithoutDifficulty(mount, body)
+        end
         self.activeSummaryPlace = sourcePages and ui.singleSourcePlace(self.sourceText) or self.summaryPlace
         if self.setSummaryPlace then self.setSummaryPlace(self.activeSummaryPlace) end
         local item = self.item
@@ -1052,6 +1058,8 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         local completed, total, achievementReady
         if self.achievementID then
             completed, total, achievementReady = atlas.achievementProgress(self.achievementID)
+        elseif campaignTotal then
+            completed, total = campaignDone, campaignTotal
         elseif not self.finalQuest then
             completed, total = self.periodicDone, self.periodicTotal
         end
@@ -1067,7 +1075,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         if progressBar.guide and not total then
             total = #progressBar.guide.sections
         end
-        local showProgress = progressBar:update(completed, total, not self.achievementID and self.questChain or nil, self.chainGrant)
+        local showProgress = progressBar:update(completed, total, not self.achievementID and self.questChain or nil, self.chainGrant, campaignTotal ~= nil)
         local sourceY = row.bottom
         journal:ClearAllPoints()
         journal:SetPoint("TOPLEFT", card, "TOPLEFT", 0, -sourceY)
