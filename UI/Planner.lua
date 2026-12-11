@@ -934,7 +934,12 @@ function atlas.makePlanner(parent, openMount, openExpansion)
         remove:HookScript("OnHide", leaveHover)
         local function showStatusTooltip(self)
             rosterTooltipOwner = nil
-            if drag or not row.item then return end
+            if drag or not row.item then ui.journalShareHint:hideFor(self); return end
+            if self.canOpen and not selectedGUID and atlas.canShareItemAttempts(itemAttempts()) then
+                ui.journalShareHint:showFor(self)
+            else
+                ui.journalShareHint:hideFor(self)
+            end
             if not GameTooltip:IsShown() or not GameTooltip:IsOwned(self) then GameTooltip:SetOwner(self, "ANCHOR_TOP") end
             ui.tooltipTitle(row.item.name)
             if row.warbandProgress then ui.tooltipLine(row.warbandProgress, unpack(ui.muted)) end
@@ -1006,6 +1011,7 @@ function atlas.makePlanner(parent, openMount, openExpansion)
             hidePlanTooltip(self)
         end)
         local function leaveSource(self)
+            ui.journalShareHint:hideFor(self)
             highlightProgress(false)
             leaveHover(self)
         end

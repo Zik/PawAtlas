@@ -1,5 +1,53 @@
 local _, atlas = ...
 
+-- Bag indicator and optional next action. Only the attempt stage controls a pause.
+atlas.heldItemNotes = {
+    -- Geen sells the unique egg. Only opening its cracked form is a roll.
+    -- https://warcraft.wiki.gg/wiki/Mysterious_Egg
+    [39883] = { incubating = 39878 },
+    [39878] = { item = 39878, name = "Таинственное яйцо", englishName = "Mysterious Egg" },
+    -- These eggs can be carried together. The native tooltip shows the hatch timer.
+    [268730] = {}, -- Nether-Warped Egg
+    [184104] = { ready = { item = 184103, name = "Треснувшее зараженное чумой яйцо", englishName = "Cracked Blight-Touched Egg" } },
+    [153190] = { ready = { item = 153191, name = "Треснувшее отмеченное Скверной яйцо", englishName = "Cracked Fel-Spotted Egg" } },
+    [200879] = {}, -- Unique Zenet Egg, no separate attempt stage.
+    -- Unique in bags, but another egg from a tribute can be mailed.
+    -- https://www.wowhead.com/item=184159/necroray-egg#comments
+    [184159] = { ready = atlas.lootItems[1438] },
+    -- https://warcraft.wiki.gg/wiki/Primal_Egg
+    [94295] = {
+        ready = { item = 94296, name = "Треснутое древнее яйцо", englishName = "Cracked Primal Egg" },
+        text = "Можно носить только одно несозревшее яйцо. Если цвет повторится, счётчик не сбросится.",
+        englishText = "You can only carry one unhatched egg. A duplicate color won't reset your attempts.",
+    },
+    [157782] = {
+        text = "Начни {quest:50393:Дитя Па'ку} и отнеси яйцо на Вершину терродактилей.",
+        englishText = "Start {quest:50393:A Child of Pa'ku} and take the egg to Pterrordax Rise.",
+    },
+    [174927] = {
+        text = "Во время вторжения могу во Вечноцветущем доле используй лассо на палевом облачном змее.",
+        englishText = "During a mogu assault, use the lasso on the Ivory Cloud Serpent in the Vale of Eternal Blossoms.",
+    },
+    [174230] = {
+        text = "Во Вечноцветущем доле {npcID:160711:Чжан Ку} обменяет чешуйку на маунта.",
+        englishText = "Trade the scale to {npcID:160711:Zhang Ku} in the Vale of Eternal Blossoms for the mount.",
+    },
+    [187283] = {
+        text = "Начни задание с кристалла и отнеси его Камнетворице в Приют хранителя.",
+        englishText = "Start the quest from the crystal and take it to the Stonewright in Keeper's Respite.",
+    },
+    [187181] = { ready = { item = 187182, name = "Проклевывающееся яйцо трупной мухи", englishName = "Hatching Corpsefly Egg" } },
+    [187054] = {}, -- Lost Razorwing Eggs are returned to the nest, not incubated.
+    [187281] = {
+        text = "Начни {quest:64528:Седло чащобника} и отнеси седло в Приют Хранителя.",
+        englishText = "Start {quest:64528:Wilderling Saddle} and take the saddle to Keeper's Respite.",
+    },
+    [187282] = {
+        text = "Начни задание с сердечника и отнеси его Деосу в Приют хранителя.",
+        englishText = "Start the quest from the core and take it to Deos in Keeper's Respite.",
+    },
+}
+
 -- A barter reagent has a separate source from the mount sold by the vendor.
 -- https://www.wowhead.com/ru/npc=157162 and ATT Battle for Azeroth Expansion Features.
 atlas.vendorReagentSources = {
@@ -240,6 +288,10 @@ atlas.mountCraftFallbackSlots = {
     [270058] = { {1, 272392}, {40, 236950}, {1, 244634}, {2, 244636} },
 }
 
+-- The stitching table charges Reservoir Anima in addition to the item slots.
+-- https://www.wowhead.com/guide/necrolord-covenant-abominable-stitching
+atlas.mountCraftAnima = { [182078] = 3500 }
+
 atlas.craftReagentInfo = {
     [2604] = { name = "Красная краска", englishName = "Red Dye", icon = "inv_potion_11" },
     [2605] = { name = "Зеленая краска", englishName = "Green Dye", icon = "inv_potion_12" },
@@ -426,6 +478,13 @@ atlas.guaranteedRewards = {
         reagent = { item = 174927, required = 1 },
         condition = "Добудь лассо у могу во Вечноцветущем доле и успешно примени его к палевому облачному змею во время нападения могу.",
         englishCondition = "Loot the lasso from mogu in the Vale of Eternal Blossoms and successfully use it on the Ivory Cloud Serpent during a mogu assault.",
+    },
+    -- https://us.support.blizzard.com/en/article/278153 describes eligibility, without a numeric drop rate.
+    -- https://www.warcraftmounts.com/mounts/sundancer.php documents the expected conditional reward.
+    [1307] = {
+        rate = 1, item = 180773, personal = true, method = "summon",
+        condition = "По оценке игроков, шанс 100%, если победить, пока на тебе действует {spell:332461:Эхо Дреселия}. У остальных участников шанс ниже.",
+        englishCondition = "Players report a 100% chance if you win while your {spell:332461:Echo of Dresaelus} is active. Other participants have a lower chance.",
     },
     -- Rarity labels the other players' 1/100 estimate "Blind guess"; it is not a
     -- verified nonSummonerRate. The guaranteed route is the summoner's own lure.
@@ -1787,6 +1846,10 @@ atlas.mountCovenantSources = {
 }
 -- END reward item metadata
 
+-- These two eggs turn directly into the item that teaches the mount.
+atlas.heldItemNotes[268730].ready = atlas.mountRewardItems[16][1]
+atlas.heldItemNotes[200879].ready = atlas.mountRewardItems[1672][1]
+
 -- BEGIN Legacy source metadata
 -- Verified acquisition routes; Legacy alone does not mean unavailable.
 -- Applies to reviewed MountID/source-spell pairs, including non-Legacy journal sources.
@@ -2138,9 +2201,9 @@ atlas.taleboundOffers = {
 
 -- The cracked egg awards one of three Primal Raptors. Estimate each colour at one in three per opening.
 local crackedPrimalEgg = {
-    item = 94296, contentsRate = 3, mountIDs = { 538, 539, 540 },
-    text = "Из созревшего яйца выпадет один из трёх древних ящеров.",
-    englishText = "The matured egg awards one of three Primal Raptors.",
+    item = atlas.heldItemNotes[94295].ready.item, contentsRate = 3, mountIDs = { 538, 539, 540 },
+    text = "Древнее яйцо выпадает с динозавров острова. Через три дня из него вылупится один из трёх древних ящеров.",
+    englishText = "Dinosaurs on the island drop the Primal Egg. After three days it hatches into one of three Primal Raptors.",
 }
 atlas.mountRewardContainerRewards = {}
 for _, mountID in ipairs(crackedPrimalEgg.mountIDs) do
@@ -2164,6 +2227,13 @@ atlas.lootItems[2749] = { item = 255826, basis = "ingredient", required = 500,
 atlas.navigationPoints[473] = {
     { map = 379, x = .5381, y = .6515, npc = 60491, boss = "Ша Злости", englishBoss = "Sha of Anger",
         place = "Вершина Кунь-Лай", englishPlace = "Kun-Lai Summit" },
+}
+
+-- https://www.wowhead.com/npc=193209/zenet-avis
+-- https://www.warcraftmounts.com/mount.php?mountid=1464
+atlas.navigationPoints[1672] = {
+    { map = 2023, x = .315, y = .640, npc = 193209, boss = "Зенет Авис", englishBoss = "Zenet Avis",
+        place = "Равнины Он'ары", englishPlace = "Ohn'ahran Plains" },
 }
 
 -- Initial encounter in the Vision of Stormwind and final assembly in Dornogal.

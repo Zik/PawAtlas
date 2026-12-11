@@ -70,7 +70,7 @@ progressQuest(11092, 3, "Приветствую тебя, Командир!", "H
 progressQuest(11107, 3, "Склонитесь перед верховным господином", "Bow to the Highlord")
 progressQuest(11108, 2, "Владыка Иллидан Ярость Бури", "Lord Illidan Stormrage")
 
-local rewardLines, englishRewardLines = {}, {}
+local rewardLines, englishRewardLines, freeDrakeQuests = {}, {}, {}
 for mountID = 186, 191 do
     local reward = atlas.questMountRewards[mountID]
     local quest = reward.quests[1]
@@ -82,35 +82,36 @@ for mountID = 186, 191 do
         displayID = atlas.sourceNpcDisplayIDs[npc], boss = names.name, englishBoss = names.englishName,
         npcName = names.name, englishNpcName = names.englishName,
         place = shattrath, englishPlace = englishShattrath }
+    freeDrakeQuests[#freeDrakeQuests + 1] = quest.id
     progressQuest(quest.id, index, quest.name, quest.englishName)
     rewardLines[#rewardLines + 1] = ("{npc:%d} · {quest:%d:%s}"):format(index, quest.id, quest.name)
     englishRewardLines[#englishRewardLines + 1] = ("{npc:%d} · {quest:%d:%s}"):format(index, quest.id, quest.englishName)
 end
 
 local sections = {
-    { title = "С чего начать", englishTitle = "Getting started",
+    { title = "С чего начать", englishTitle = "Getting started", completionStep = 10804,
         text = "Лети на Поля Крыльев Пустоты на юго-востоке {zone:104:долины Призрачной Луны} в {zone:101:Запределье}. {npc:1} ходит среди кристаллов рядом с отмеченной точкой. Возьми у него {quest:10804:Доброта}. Подбирай с камнедеров добычу {item:31372:Туша скалопалого камнедера}. Можно собрать её из 5 × {item:31373:Потроха скалопалого камнедера}. Клади туши на землю под кружащими драконами, чтобы накормить восемь взрослых драконов.",
         englishText = "Fly to the Netherwing Fields in southeastern {zone:104:Shadowmoon Valley}, {zone:101:Outland}. {npc:1} patrols among the crystals near the marker. Pick up {quest:10804:Kindness}. Loot a {item:31372:Rocknail Flayer Carcass} from the flayers or combine 5 × {item:31373:Rocknail Flayer Giblets} to make one. Place carcasses beneath the circling drakes to feed eight mature drakes." },
-    { title = "Освободи Каринаку", englishTitle = "Free Karynaku",
+    { title = "Освободи Каринаку", englishTitle = "Free Karynaku", completionStep = 10870,
         text = "Сдай {quest:10804:Доброта} и возьми {quest:10811:Поиски Нельтараку}. {npc:7} летает высоко над Полями Крыльев Пустоты. Выслушай его историю, выполни его задания и возьми {quest:10858:Каринаку}. Лети на верхнюю площадку крепости Драконьей Пасти. Там ждёт {npc:8}. Возьми у неё {quest:10866:Зулухед Измученный}. Цель задания — {npc:9}. Убей его. Ключ освободит пленницу. По заданию {quest:10870:Союзник Крыльев Пустоты} она отнесёт тебя обратно на поля, где ждёт {npc:1}. Сдай задание, чтобы достичь равнодушия с фракцией {faction:1015:Крылья Пустоты}.",
         englishText = "Turn in {quest:10804:Kindness} and pick up {quest:10811:Seek Out Neltharaku}. {npc:7} flies high over the Netherwing Fields. Listen to his story, do his quests, then pick up {quest:10858:Karynaku}. Fly to {npc:8} on the upper platform of Dragonmaw Fortress. Take {quest:10866:Zuluhed the Whacked}, defeat {npc:9}, and use his key to free her. During {quest:10870:Ally of the Netherwing}, she carries you back to {npc:1}. Turn in the quest to reach Neutral with {faction:1015:Netherwing}." },
-    { title = "Открой лагерь Драконьей Пасти", englishTitle = "Unlock Dragonmaw Base Camp",
+    { title = "Открой лагерь Драконьей Пасти", englishTitle = "Unlock Dragonmaw Base Camp", completionStep = 11014,
         text = "{npc:1} примет {quest:11012:Клятва в верности Крыльям Пустоты} и выдаст {quest:11013:В услужении у Иллидари}. Лети на Кряж Крыльев Пустоты. Задание примет {npc:2}. Маскировка при подлёте позволит поговорить с орками лагеря. Возьми у него {quest:11014:Задание десятника}. Его примет {npc:3}.",
         englishText = "Turn in {quest:11012:Blood Oath of the Netherwing} with {npc:1}, then pick up {quest:11013:In Service of the Illidari}. Fly to Netherwing Ledge and turn in the quest to {npc:2}. Your disguise lets you speak to the orcs as you approach the camp. Then take {quest:11014:Enter the Taskmaster} from him and turn it in to {npc:3}." },
-    { title = "Достигни превознесения", englishTitle = "Reach Exalted",
-        text = "Выполняй ежедневные задания в лагере и на Кряже Крыльев Пустоты. На дружелюбии, уважении и почтении {npc:3} по очереди выдаёт задания {quest:11053:Новое назначение}, {quest:11084:Стой прямо, капитан!} и {quest:11092:Приветствую тебя, Командир!}. Эти задания принимает {npc:2}.\n\nДля дополнительной репутации выполни {quest:11019:Друг в тылу врага}. Задание предлагает {npc:4}. Первое найденное яйцо {item:32506:Яйцо дракона из стаи Крыльев Пустоты} сдай за {quest:11049:Большая Охота}. Остальные яйца сдавай там же по одному через {quest:11050:Собрать их все!}. Ищи яйца на Кряже и в шахтах или подбирай с местных противников.",
-        englishText = "Do the daily quests in the camp and on Netherwing Ledge. At Friendly, Honored, and Revered, take {quest:11053:Rise, Overseer!}, {quest:11084:Stand Tall, Captain!}, and {quest:11092:Hail, Commander!} in order from {npc:3}. Turn them in to {npc:2}.\n\nFor extra reputation, complete {quest:11019:Your Friend On The Inside} with {npc:4}. Turn in your first {item:32506:Netherwing Egg} for {quest:11049:The Great Netherwing Egg Hunt}. Turn in further eggs one at a time through {quest:11050:Accepting All Eggs}. Look for eggs on the ledge and in the mines, or loot them from local enemies." },
-    { title = "Пройди финал на Кряже", englishTitle = "Finish the Netherwing story",
+    { title = "Достигни превознесения", englishTitle = "Reach Exalted", completionStanding = { factionID = 1015, rank = 8 },
+        text = "Выполняй ежедневные задания в лагере и на Кряже Крыльев Пустоты. На дружелюбии, уважении и почтении {npc:3} по очереди выдаёт задания {quest:11053:Новое назначение}, {quest:11084:Стой прямо, капитан!} и {quest:11092:Приветствую тебя, Командир!}. Эти задания принимает {npc:2}.\n\nДля дополнительной репутации выполни {quest:11019:Друг в тылу врага}. Задание предлагает {npc:4}. Первое найденное яйцо {item:32506:Яйцо дракона из стаи Крыльев Пустоты} сдай за {quest:11049:Большая Охота}. Остальные яйца сдавай там же по одному через {quest:11050:Собрать их все!}. На земле на Кряже и в шахтах ищи {object:185915:Яйцо дракона из стаи Крыльев Пустоты}. Яйца также выпадают с местных противников.",
+        englishText = "Do the daily quests in the camp and on Netherwing Ledge. At Friendly, Honored, and Revered, take {quest:11053:Rise, Overseer!}, {quest:11084:Stand Tall, Captain!}, and {quest:11092:Hail, Commander!} in order from {npc:3}. Turn them in to {npc:2}.\n\nFor extra reputation, complete {quest:11019:Your Friend On The Inside} with {npc:4}. Turn in your first {item:32506:Netherwing Egg} for {quest:11049:The Great Netherwing Egg Hunt}. Turn in further eggs one at a time through {quest:11050:Accepting All Eggs}. Look for the {object:185915:Netherwing Egg} on the ground on the ledge and in the mines. Local enemies can also drop eggs." },
+    { title = "Пройди финал на Кряже", englishTitle = "Finish the Netherwing story", completionStep = 11108,
         text = "На превознесении {npc:3} предложит задание {quest:11107:Склонитесь перед верховным господином}. {npc:2} примет его и выдаст {quest:11108:Владыка Иллидан Ярость Бури}. Выйди следом за ним, дождись конца сцены и перелёта в {zone:111:Шаттрат} на драконе. В Нижнем городе задание примет {npc:5}.",
         englishText = "At Exalted, pick up {quest:11107:Bow to the Highlord} from {npc:3}. Turn it in to {npc:2} and take {quest:11108:Lord Illidan Stormrage}. Follow him outside, stay for the scene, and let the drake carry you to {zone:111:Shattrath}. Turn in the quest to {npc:5} in Lower City." },
-    { title = "Первый дракон бесплатно", englishTitle = "Choose your free drake",
-        text = "{npc:5} стоит в Нижнем городе. Рядом с ним шесть драконов. Выбери один цвет и выполни задание у самого дракона. В награду получишь поводья выбранного цвета. Используй их из сумки.\n\n"
+    { title = "Первый дракон бесплатно", englishTitle = "Choose your free drake", completionStep = freeDrakeQuests,
+        text = "{npc:5} стоит в Нижнем городе. Рядом с ним шесть драконов. Выбери один цвет и выполни задание у самого дракона. В награду получишь поводья выбранного цвета.\n\n"
             .. table.concat(rewardLines, "\n"),
-        englishText = "Six drakes stand by {npc:5} in Lower City. Choose one color and complete that drake's quest to receive the matching reins. Use the reins from your bags.\n\n"
+        englishText = "Six drakes stand by {npc:5} in Lower City. Choose one color and complete that drake's quest to receive the matching reins.\n\n"
             .. table.concat(englishRewardLines, "\n") },
     { title = "Купи остальные расцветки", englishTitle = "Buy the remaining colors",
-        text = "После получения бесплатного дракона вернись в лагерь Драконьей Пасти на Кряже Крыльев Пустоты. У кузницы {npc:6} продаёт поводья остальных расцветок за {gold:200} за каждую. Используй купленные поводья из сумки.",
-        englishText = "After claiming your free drake, return to Dragonmaw Base Camp on Netherwing Ledge. {npc:6} stands by the forge and sells the remaining colors for {gold:200} each. Use the purchased reins from your bags." },
+        text = "После получения бесплатного дракона вернись в лагерь Драконьей Пасти на Кряже Крыльев Пустоты. У кузницы {npc:6} продаёт поводья остальных расцветок за {gold:200} за каждую.",
+        englishText = "After claiming your free drake, return to Dragonmaw Base Camp on Netherwing Ledge. {npc:6} stands by the forge and sells the remaining colors for {gold:200} each." },
 }
 
 for mountID = 186, 191 do

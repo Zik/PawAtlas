@@ -527,6 +527,10 @@ function atlas.linkSource(link, owner, displayedText)
     id = positiveID(id)
     if not id then return false end
     if kind == "item" then return atlas.linkItem(id, owner) end
+    if kind == "pawatlasobject" then
+        -- World objects have no native item or chat hyperlink.
+        return insertLink(sourceLabel(displayedText or link:match("|h(.-)|h")))
+    end
     if kind == "currency" and C_CurrencyInfo and C_CurrencyInfo.GetCurrencyLink then
         return insertLink(C_CurrencyInfo.GetCurrencyLink(id))
     end

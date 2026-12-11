@@ -45,7 +45,8 @@ function atlas.exportPlan(profileID)
     if #ids > maxTargets then return nil, "targets_limit" end
     name = (not profileID or profileID == "personal") and "" or cleanName(name)
     if not name then return nil, "name" end
-    return serializer:Serialize(formatTag, formatVersion, name, table.concat(ids, ","))
+    -- The dialog previews this exact order without rebuilding the plan.
+    return serializer:Serialize(formatTag, formatVersion, name, table.concat(ids, ",")), nil, ids
 end
 
 function atlas.previewPlanImport(text)

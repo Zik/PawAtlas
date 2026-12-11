@@ -56,6 +56,8 @@ local function addStablesGuide(mountID, entry)
     local chain = atlas.periodicQuestChains[mountID]
     local alliance, horde = chain.variants.Alliance, chain.variants.Horde
     local points, progress, locations = { entry.target }, {}, {}
+    local captureQuests = { alliance.quests[1], horde.quests[1] }
+    local finalQuests = { alliance.quests[#alliance.quests], horde.quests[#horde.quests] }
     local count = #alliance.quests - 1
     local firstTarget = #trainingTargets - count + 1
 
@@ -87,26 +89,26 @@ local function addStablesGuide(mountID, entry)
     local captureLocation = ("{zone:%d} · {npc:1} {point:1}. "):format(entry.target.map)
 
     atlas.mountGuides[mountID] = { spell = chain.spell, points = points, progressSections = progress, sections = {
-        { title = "С чего начать", englishTitle = "Getting started",
+        { title = "С чего начать", englishTitle = "Getting started", completionStep = captureQuests,
             text = "В гарнизоне {zone:572:Дренора} 2-го уровня построй стойла 1-го уровня на большом участке. Получи задание на поимку у своего тренера в стойлах. Новые задания на поимку открываются по одному после ежедневного сброса.\n"
                 .. captureLink("Alliance", entry.allianceTrainer, 1, alliance.quests[1], entry.capture[1]) .. "\n"
                 .. captureLink("Horde", entry.hordeTrainer, 1, horde.quests[1], entry.capture[2]),
             englishText = "Build level 1 Stables on a large plot in your level 2 {zone:572} garrison. Pick up the capture quest from your trainer in the Stables. One new capture quest becomes available per daily reset.\n"
                 .. captureLink("Alliance", entry.allianceTrainer, 2, alliance.quests[1], entry.capture[3]) .. "\n"
                 .. captureLink("Horde", entry.hordeTrainer, 2, horde.quests[1], entry.capture[3]) },
-        { title = "Поимка", englishTitle = "Capture",
+        { title = "Поимка", englishTitle = "Capture", completionStep = captureQuests,
             text = captureLocation .. "Сядь на наземного маунта, выбери молодое животное и используй "
                 .. itemLink(entry.lasso, 2) .. ". Следуй за ним, пока оно не устанет. Если лассо порвётся, поймай животное снова. Сдай задание в стойлах.",
             englishText = captureLocation .. "Ride a ground mount, target the young animal and use the "
                 .. itemLink(entry.lasso, 3) .. ". Follow it until it tires. If the rope breaks, lasso it again. Turn in the quest at the Stables." },
-        { title = "Тренировки", englishTitle = "Training",
+        { title = "Тренировки", englishTitle = "Training", completionStep = finalQuests,
             text = ("После поимки пройди %d заданий тренера. После ежедневного сброса возвращайся в стойла за следующей тренировкой. У цели призови обучаемого маунта предметом %s и победи противника верхом именно на нём. Затем сдай задание тренеру.\n%s"):format(
                 count, itemLink(entry.whistle, 2), trainingLocations),
             englishText = ("After the capture, complete %d training quests. Return to the Stables after each daily reset for the next lesson. At the target, use the %s to summon your training mount. Stay on it until you defeat the target, then turn in the quest.\n%s"):format(
                 count, itemLink(entry.whistle, 3), trainingLocations) },
-        { title = "Награда", englishTitle = "Reward",
-            text = ("Финальное задание доступно с 40-го уровня. Победи гарна в {zone:550:Награнде} {point:%d}, сдай задание в стойлах и используй %s, чтобы добавить маунта в коллекцию."):format(#points, itemLink(entry.reward, 2)),
-            englishText = ("The final quest requires level 40. Defeat the garn in {zone:550} {point:%d}, turn in the quest at the Stables and use %s to learn the mount."):format(#points, itemLink(entry.reward, 3)) },
+        { title = "Награда", englishTitle = "Reward", completionStep = finalQuests,
+            text = ("Финальное задание доступно с 40-го уровня. Победи гарна в {zone:550:Награнде} {point:%d}, сдай задание в стойлах и забери %s."):format(#points, itemLink(entry.reward, 2)),
+            englishText = ("The final quest requires level 40. Defeat the garn in {zone:550} {point:%d}, then return to the Stables for %s."):format(#points, itemLink(entry.reward, 3)) },
     } }
 end
 

@@ -3,9 +3,9 @@ local _, atlas = ...
 -- https://worldofwarcraft.blizzard.com/en-us/news/24174172
 -- https://wago.tools/db2/ParagonReputation
 -- https://www.wowhead.com/guide/the-war-within/patch-11-1-cartels-of-undermine-renown-guide
-local function step(title, englishTitle, text, englishText, questID)
+local function step(title, englishTitle, text, englishText, questID, completionMount)
     return { title = title, englishTitle = englishTitle, text = text, englishText = englishText,
-        completionFlag = questID and { id = questID } }
+        completionFlag = questID and { id = questID }, completionMount = completionMount }
 end
 
 local function point(x, y, npc, name, englishName)
@@ -39,9 +39,13 @@ local function contract(faction, name, englishName)
         ("Speak to {npc:1} in the Incontinental Hotel and sign with the {faction:%d:%s}. Your choice lasts until the weekly reset and applies to your Warband."):format(faction, englishName))
 end
 
-local reputation = step("Заработай репутацию", "Earn cartel reputation",
-    "Выполняй локальные задания в городе с наградой в виде репутации выбранного картеля. Возьми еженедельные задания: {quest:85869:Куча доставок!} за поездки и {quest:85879:Переработка и перепродажа} за работу на кучах ХЛАМа. Если ещё не достиг превознесения, выбери тот же картель после сброса.",
-    "Complete city world quests that award reputation with your chosen cartel. Pick up the weeklies {quest:85869:Many Jobs, Handle It!} for deliveries and {quest:85879:Reduce, Reuse, Resell} for S.C.R.A.P. jobs. Sign with the same cartel after the reset to keep working towards Exalted.")
+local function reputation(factionID)
+    local result = step("Заработай репутацию", "Earn cartel reputation",
+        "Выполняй локальные задания в городе с наградой в виде репутации выбранного картеля. Возьми еженедельные задания: {quest:85869:Куча доставок!} за поездки и {quest:85879:Переработка и перепродажа} за работу на кучах ХЛАМа. Если ещё не достиг превознесения, выбери тот же картель после сброса.",
+        "Complete city world quests that award reputation with your chosen cartel. Pick up the weeklies {quest:85869:Many Jobs, Handle It!} for deliveries and {quest:85879:Reduce, Reuse, Resell} for S.C.R.A.P. jobs. Sign with the same cartel after the reset to keep working towards Exalted.")
+    result.completionStanding = { factionID = factionID, rank = 8 }
+    return result
+end
 
 local paragonQuests = {
     [85806] = { "Превознесение у картеля Трюмных Вод", "Exalted with the Bilgewater Cartel" },
@@ -59,7 +63,7 @@ local function trove(id, quest, location, englishLocation, name, englishName)
 end
 
 local function cartelMount(id, spell, faction, name, englishName, quest, location, englishLocation, mountName, englishMountName)
-    register(id, spell, { kaydee, cartelAgent(id) }, arrival, contract(faction, name, englishName), reputation,
+    register(id, spell, { kaydee, cartelAgent(id) }, arrival, contract(faction, name, englishName), reputation(faction),
         trove(id, quest, location, englishLocation, mountName, englishMountName))
 end
 
@@ -98,8 +102,8 @@ local mechanica = step("Собери детали", "Collect Miscellaneous Mecha
 local function heistMount(id, spell)
     local reward = atlas.mountRewardItems[id][1]
     register(id, spell, { jobBoard, skedgit }, arrival, heist, mechanica, step("Купи маунта", "Buy the mount",
-        ("В Хламовнике {npc:2} обменяет детали на {item:%d:%s}. Альтернативный путь: найди этого маунта на аукционе по названию. Изучи предмет из сумки."):format(reward.item, reward.name),
-        ("Trade your parts to {npc:2} in The Heaps for {item:%d:%s}. Alternatively, look up the mount by name on the Auction House. Use the item in your bags to learn it."):format(reward.item, reward.englishName)))
+        ("В Хламовнике {npc:2} обменяет детали на {item:%d:%s}. Альтернативный путь: найди этого маунта на аукционе по названию."):format(reward.item, reward.name),
+        ("Trade your parts to {npc:2} in The Heaps for {item:%d:%s}. Alternatively, look up the mount by name on the Auction House."):format(reward.item, reward.englishName)))
 end
 heistMount(2283, 466017)
 heistMount(2290, 466023)
@@ -107,10 +111,10 @@ heistMount(2292, 466025)
 
 local labEntrance = point(.291, .695, nil, "Вход в лабораторию", "Laboratory entrance")
 register(2294, 466028, { kaydee, vendor(2294), labEntrance }, arrival,
-    contract(2677, "Картель Хитрой Шестеренки", "Steamwheedle Cartel"), reputation,
+    contract(2677, "Картель Хитрой Шестеренки", "Steamwheedle Cartel"), reputation(2677),
     step("Купи ветролет", "Buy the flying machine",
-        "Достигни превознесения у Хитрой Шестеренки и собери 11375 × {currency:2815:Кристаллы-резонаторы}. Ищи в Каз Алгаре локальные задания с этой наградой. Спустись в лабораторию через вход {point:3}. Внизу {npc:2} продаёт {item:229956:Злой зеленый ветролет}. Изучи покупку из сумки.",
-        "Reach Exalted with Steamwheedle and save 11375 × {currency:2815:Resonance Crystals}. Look for Khaz Algar world quests offering crystals. Enter the laboratories at {point:3} and go downstairs to {npc:2}. Buy the {item:229956:Mean Green Flying Machine} and use it in your bags."))
+        "Достигни превознесения у Хитрой Шестеренки и собери 11375 × {currency:2815:Кристаллы-резонаторы}. Ищи в Каз Алгаре локальные задания с этой наградой. Спустись в лабораторию через вход {point:3}. Внизу {npc:2} продаёт {item:229956:Злой зеленый ветролет}.",
+        "Reach Exalted with Steamwheedle and save 11375 × {currency:2815:Resonance Crystals}. Look for Khaz Algar world quests offering crystals. Enter the laboratories at {point:3} and go downstairs to {npc:2}. Buy the {item:229956:Mean Green Flying Machine}.", nil, 2294))
 
 -- https://www.wowhead.com/quest=86934
 -- https://www.wowhead.com/item=233557

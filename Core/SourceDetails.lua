@@ -460,6 +460,10 @@ function atlas.sourceItemLinks(text)
     end))
 end
 
+local function validItemIcon(icon)
+    return (number(icon) and icon > 0) or (readable(icon) and type(icon) == "string" and icon ~= "")
+end
+
 -- Decorate only rendered captions; the underlying item links stay suitable for chat.
 function atlas.cardItemIcons(text)
     if not text:find("|Hitem:", 1, true) then return text end
@@ -483,7 +487,10 @@ function atlas.cardItemIcons(text)
                 link, after = prefix .. link, after .. "|r"
             end
             local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)
-            if (number(icon) and icon > 0) or (readable(icon) and type(icon) == "string" and icon ~= "") then
+            if not validItemIcon(icon) and C_Item and C_Item.GetItemInfoInstant then
+                icon = select(5, C_Item.GetItemInfoInstant(id))
+            end
+            if validItemIcon(icon) then
                 local adjacent = before:gsub("|c%x%x%x%x%x%x%x%x$", ""):gsub("|cn[%w_]+:$", "")
                 local texture = adjacent:match("|T([^:|]+)[^|]*|t%s*$")
                 if not caption:find("|[TA]") and texture ~= tostring(icon) then
@@ -544,6 +551,13 @@ function atlas.mountCraftReagentText(itemID)
             choices[#choices + 1] = link:gsub("|h.-|h", ("|h|T%s:0:0|t|h"):format(icon), 1)
         end
         lines[#lines + 1] = slot[1] .. " " .. table.concat(choices, "/")
+    end
+    local anima = atlas.mountCraftAnima[itemID]
+    if anima then
+        local info = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(1813)
+        local icon = info and info.iconFileID
+        if not number(icon) or icon <= 0 then icon = "Interface\\Icons\\Spell_AnimaBastion_Orb.BLP" end
+        lines[#lines + 1] = ("%d |Hcurrency:1813|h|T%s:0:0|t|h"):format(anima, icon)
     end
     return atlas.L("Реагенты") .. ": " .. table.concat(lines, " + ")
 end
@@ -1004,6 +1018,9 @@ end
 local guideReferences = {
     achievement = guideAchievementReference, mount = guideMountReference, spell = atlas.sourceSpellReference,
     spellName = guideSpellName, zone = guideZoneReference,
+    object = function(id, name)
+        if name then return ("|cff65dbba|Hpawatlasobject:%d|h[%s]|h|r"):format(id, name) end
+    end,
 }
 
 local function guideLinks(mountID, text, points)
@@ -1079,6 +1096,13 @@ local function guideLinks(mountID, text, points)
         end)
     end
     return text
+end
+
+function atlas.sourceMountGuide(mount, choice)
+    local guide = atlas.mountGuides and atlas.mountGuides[mount.id]
+    if not guide or guide.spell ~= mount.spell then return end
+    if guide.byCovenant then return guide.byCovenant[choice and choice.covenantVariant] end
+    return guide
 end
 
 function atlas.mountGuidePoints(mount)
@@ -1225,10 +1249,10 @@ local function queueGuidePrefetch()
     end)
 end
 
-function atlas.prefetchMountGuide(mount, progressView)
+function atlas.prefetchMountGuide(mount, progressView, choice)
     if not mount or not (C_Timer and C_Timer.After) then prefetchGuide = nil; return end
-    local guide = atlas.mountGuides and atlas.mountGuides[mount.id]
-    if guide and (guide.spell ~= mount.spell or not guide.sections) then guide = nil end
+    local guide = atlas.sourceMountGuide(mount, choice)
+    if guide and not guide.sections then guide = nil end
     local progress = progressView and progressView.sections
     if not guide and not progress then prefetchGuide = nil; return end
     local locale = atlas.getLocale()
@@ -1242,6 +1266,42 @@ function atlas.prefetchMountGuide(mount, progressView)
     queueGuidePrefetch()
 end
 
+function atlas.heldItemForMount(id)
+    local stage = atlas.attemptStages[id] and atlas.attemptStages[id].item or atlas.lootItems[id]
+    if stage and atlas.heldItemNotes[stage.item] then return stage end
+end
+
+local function inBags(item)
+    local ok, count = pcall(C_Item.GetItemCount, item, false, false, false, false)
+    return ok and number(count) and count > 0
+end
+
+function atlas.heldAttemptItem(mount, choice, rowItem)
+    local stage = atlas.heldItemForMount(mount.id)
+    if not stage or not (C_Item and C_Item.GetItemCount) then return end
+    local route = choice and choice.classification
+    if not route or route.state ~= "current" or choice.contextOnly or choice.blackMarket or choice.tradingPost
+        or choice.vendor and not atlas.vendorReagentSources[mount.id] then return end
+    local note = atlas.heldItemNotes[stage.item]
+    -- A shared row prefers the ready item. Separate rows only match their own item.
+    if note.ready and (not rowItem or rowItem == note.ready.item) and inBags(note.ready.item) then
+        return note.ready, nil, stage.item, not rowItem and stage.unique and inBags(stage.item)
+    end
+    if (not rowItem or rowItem == stage.item) and inBags(stage.item) then
+        return stage, atlas.getLocale() == "enUS" and note.englishText or note.text, stage.item, stage.unique
+    end
+    if note.incubating and (not rowItem or rowItem == note.incubating) and inBags(note.incubating) then
+        return atlas.heldItemNotes[note.incubating], nil, stage.item
+    end
+end
+
+local decoratePrice
+local standings = { "Ненависть", "Враждебность", "Неприязнь", "Равнодушие", "Дружелюбие", "Уважение", "Почтение", "Превознесение" }
+local function currentReputationText(current)
+    if not current or not current.label then return atlas.L("  (Текущая репутация: —)") end
+    return atlas.L("  (Текущая репутация: %s)", current.label)
+end
+
 function atlas.acquisitionNoteText(mount, choice)
     local note = atlas.acquisitionNote(mount, choice)
     if not note then return end
@@ -1252,18 +1312,29 @@ function atlas.acquisitionNoteText(mount, choice)
         local nextStep = english and "Open the scroll in the corner of the card for the next steps." or "Дальше открой свиток в углу карточки."
         text = "|cffffd200" .. title .. "|r\n" .. text .. " " .. nextStep
     end
+    if note.price then
+        local price, met = decoratePrice(note.price)
+        text = text .. "\n" .. objectiveLine(atlas.L("Цена") .. ": " .. price, met)
+    end
     if note.friendship then
         local current = reputation(note.friendship)
         local rank = current and current.rank
         local format = english and "%s: rank %d (current: %s)" or "%s: %d-й ранг (текущий: %s)"
         text = objectiveLine(format:format(text, note.rank, rank or "—"), rank and rank >= note.rank)
+    elseif note.reputation then
+        local faction = note.reputation
+        local current = reputation(faction.id)
+        local standing = current and current.standing
+        local link = atlas.sourceInlineLinks(("{faction:%d:%s}"):format(faction.id, atlas.dataName(faction)))
+        local status = atlas.L(standings[faction.standing]) .. currentReputationText(current)
+        text = text .. "\n" .. atlas.L("Репутация") .. ": " .. link .. " — "
+            .. objectiveLine(status, standing and standing >= faction.standing)
     end
     return text
 end
-local standings = { "Ненависть", "Враждебность", "Неприязнь", "Равнодушие", "Дружелюбие", "Уважение", "Почтение", "Превознесение" }
 local englishStandings = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
 local function reputationStatus(current, required)
-    if not current or not current.label then return atlas.L("  (Текущая репутация: —)"), nil end
+    if not current or not current.label then return currentReputationText(current), nil end
     local met
     if required then
         required = key(required)
@@ -1279,7 +1350,7 @@ local function reputationStatus(current, required)
             elseif required == key(current.label) then met = true end
         end
     end
-    return met and "" or atlas.L("  (Текущая репутация: %s)", current.label), met
+    return met and "" or currentReputationText(current), met
 end
 
 local covenantFactionIDs = {}
@@ -1319,7 +1390,7 @@ local function decorateRenown(line, required, level)
     return objectiveLine(line .. text, level and level >= required)
 end
 
-local function decoratePrice(value)
+decoratePrice = function(value)
     value = atlas.sourceItemLinks(value)
     local money = GetMoney and GetMoney()
     local total, last, seen = 0, nil, {}
@@ -1454,6 +1525,54 @@ local function covenantRenownLevel(covenant)
     if not number(active) or active ~= covenant then return end
     local level = C_CovenantSanctumUI and C_CovenantSanctumUI.GetRenownLevel and C_CovenantSanctumUI.GetRenownLevel()
     if number(level) and level > 0 and level % 1 == 0 then return level end
+end
+
+-- Match Blizzard_CovenantSanctumUpgrades.GetCurrentTier. An upgrade being
+-- researched is not yet usable. Missing tree data is distinct from rank zero.
+local function sanctumTier(covenant, feature)
+    local active = C_Covenants and C_Covenants.GetActiveCovenantID and C_Covenants.GetActiveCovenantID()
+    if not number(active) or active ~= covenant then return end
+    local kind = Enum and Enum.GarrTalentFeatureType and Enum.GarrTalentFeatureType[feature]
+    local learned = Enum and Enum.GarrisonTalentAvailability and Enum.GarrisonTalentAvailability.UnavailableAlreadyHave
+    if not kind or not learned or not (C_CovenantSanctumUI and C_CovenantSanctumUI.GetFeatures
+        and C_Garrison and C_Garrison.GetTalentTreeInfo) then return end
+    local ok, features = pcall(C_CovenantSanctumUI.GetFeatures)
+    if not ok or not readableTooltipTable(features) then return end
+    for _, entry in ipairs(features) do
+        if readableTooltipTable(entry) and number(entry.featureType) and entry.featureType == kind
+            and number(entry.garrTalentTreeID) then
+            local loaded, tree = pcall(C_Garrison.GetTalentTreeInfo, entry.garrTalentTreeID)
+            if not loaded or not readableTooltipTable(tree) or not readableTooltipTable(tree.talents)
+                or #tree.talents == 0 then return end
+            local tier = 0
+            for _, talent in ipairs(tree.talents) do
+                if not readableTooltipTable(talent) or not number(talent.talentAvailability) then return end
+                if talent.talentAvailability == learned then tier = tier + 1 end
+            end
+            return tier
+        end
+    end
+end
+
+function atlas.sanctumProgress(mount, choice)
+    if not choice or choice.historical or choice.contextOnly or choice.tradingPost or choice.blackMarket then return end
+    local variant = choice.covenantVariant
+    local entry = variant and (atlas.covenantVariantSources[mount.id] or atlas.singleCovenantMountSources[mount.id])
+        or atlas.sanctumRequirements[mount.id]
+    if not entry or entry.spell ~= mount.spell then return end
+    if entry.route and (not choice.classification or choice.classification.key ~= entry.route) then return end
+    local covenant, required = entry.covenant, entry.tier
+    if entry.tiers then
+        covenant, required = variant, entry.tiers[variant]
+    elseif variant and covenant ~= variant then return end
+    if not required then return end
+    local feature = entry.feature or "SanctumUnique"
+    local level = sanctumTier(covenant, feature)
+    local label = entry.summon and "Проводник анимы для призыва"
+        or feature == "AnimaDiversion" and "Проводник анимы"
+        or feature == "TravelPortals" and "Транспортная сеть"
+        or ({ "Путь Перерождения", "Пепельный двор", "Королевский зимний сад", "Фабрика поганищ" })[covenant]
+    return atlas.L(label), level and math.min(level, required), required
 end
 
 -- Only acquisition requirements are eligible: an explicit journal field or
@@ -2179,6 +2298,7 @@ end
 local events = CreateFrame("Frame")
 for _, event in ipairs({ "UPDATE_FACTION", "MAJOR_FACTION_RENOWN_LEVEL_CHANGED", "MAJOR_FACTION_UNLOCKED",
     "COVENANT_CHOSEN", "COVENANT_SANCTUM_RENOWN_LEVEL_CHANGED", "PLAYER_ENTERING_WORLD", "ACHIEVEMENT_EARNED",
+    "GARRISON_TALENT_COMPLETE", "GARRISON_TALENT_UPDATE",
     "NEUTRAL_FACTION_SELECT_RESULT", "PLAYER_GUILD_UPDATE", "VIGNETTES_UPDATED",
     "PLAYER_MONEY", "BAG_UPDATE_DELAYED", "CURRENCY_DISPLAY_UPDATE", "RECEIVED_ACHIEVEMENT_LIST",
     "QUEST_DATA_LOAD_RESULT", "ITEM_DATA_LOAD_RESULT", "SPELL_DATA_LOAD_RESULT", "CRITERIA_UPDATE", "PLAYER_LEVEL_UP" }) do

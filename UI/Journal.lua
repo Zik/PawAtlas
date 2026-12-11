@@ -140,16 +140,13 @@ do
     end)
     collectionBadge:SetScript("OnEnter", function(self)
         if shared or not atlas.collection then return end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        ui.tooltipTitle(L("В коллекции"))
-        ui.tooltipLine(L("Shift + ЛКМ — вставить ссылку в открытый чат"), unpack(ui.muted))
-        GameTooltip:Show()
+        ui.journalShareHint:showFor(self)
     end)
-    local function hideTooltip(self)
-        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    local function hideShareHint(self)
+        ui.journalShareHint:hideFor(self)
     end
-    collectionBadge:SetScript("OnLeave", hideTooltip)
-    collectionBadge:SetScript("OnHide", hideTooltip)
+    collectionBadge:SetScript("OnLeave", hideShareHint)
+    collectionBadge:SetScript("OnHide", hideShareHint)
 end
 do
     local war = ui.place(CreateFrame("Button", nil, collectionBadge), collectionBadge, 65, 40, 19, 19)
@@ -215,8 +212,19 @@ footerPaw:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Brand\\MountAtlasHeade
 local commandHint = ui.text(frame, 44, 570, 331, 19, 11, "PAWATLAS     /     Открыть в игре: /paw", ui.muted)
 commandHint:SetWordWrap(false)
 local feedback = ui.text(frame, 530, 570, 481, 19, 11, "", ui.muted)
+feedback:ClearAllPoints()
+feedback:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -29, -570)
 feedback:SetWordWrap(false)
 feedback:SetJustifyH("RIGHT")
+do
+    local hint = ui.text(frame, (w - 400) / 2, 570, 400, 19, 11, ui.shareHintText, ui.muted)
+    hint:SetJustifyH("CENTER")
+    hint:SetWordWrap(false)
+    hint:SetMaxLines(1)
+    ui.bindJournalShareHint(hint, commandHint, feedback)
+    ui.journalShareHint = hint
+    frame:HookScript("OnHide", function() hint:hideFor() end)
+end
 
 local page = ui.place(CreateFrame("Frame", nil, frame), frame, 0, 79, w, 488)
 do
@@ -245,7 +253,7 @@ end
 local selected, planner, settings
 local locationIndex = 1
 local refresh, showPage, returnToCollection
-local navUnderline = {}
+local navUnderline = { journalNavigation = true }
 local catalogTab = ui.tab(frame, 613, 10, 155, 46, "Каталог", "Book", function() showPage(false) end, nil, true, navUnderline)
 local planTab = ui.tab(frame, 772, 10, 151, 46, "Планнер", "Route", function()
     if shared then returnToCollection() else showPage(true) end
@@ -253,7 +261,7 @@ end, nil, true, navUnderline)
 local settingsTab = ui.tab(frame, 937, 11, 48, 44, nil, "Settings", function() atlas.toggleSettings() end)
 settingsTab.divider = ui.fill(frame, 930, 23, 1, 22, ui.rule)
 ui.fill(frame, 989, 23, 1, 22, ui.rule)
-ui.crossButton(frame, 993, 11, 34, 44, function() frame:Hide() end, "Закрыть")
+ui.crossButton(frame, 993, 11, 34, 44, function() frame:Hide() end, "Закрыть", true)
 
 
 local sourceFilter, expansionFilter
@@ -261,6 +269,55 @@ local found = ui.text(page, 258, 70, 33, 22, 12, "", ui.muted)
 found:SetJustifyH("RIGHT")
 found:SetWordWrap(false)
 local catalog = ui.scrollingList(page, 26, 105, 272, 46, 8, true, 10)
+do
+    local jump = CreateFrame("Button", nil, catalog)
+    jump:SetSize(36, 18)
+    jump:SetPoint("CENTER", catalog, "BOTTOM", -4, -6)
+    jump:SetFrameLevel(catalog:GetFrameLevel() + 6)
+    jump:Hide()
+    local arrow = ui.dropdownArrow(jump, 0, 0, 24)
+    local direction, hover = nil, 0
+    local bright = { 1, .9, .62 }
+    local function drawHover(amount)
+        hover = amount
+        arrow:ClearAllPoints()
+        arrow:SetPoint("CENTER", jump, "CENTER", 0, (direction or 0) * 2 * amount)
+    end
+    local function setHover(goal)
+        local from = hover
+        arrow:SetColor(goal == 1 and bright or ui.gold)
+        ui.transition(arrow, .12, function(t) drawHover(from + (goal - from) * t) end)
+    end
+    jump:SetScript("OnEnter", function() setHover(1) end)
+    jump:SetScript("OnLeave", function() setHover(0) end)
+    jump:SetScript("OnHide", function()
+        ui.stopTransition(jump)
+        ui.stopTransition(arrow)
+        jump:SetAlpha(1)
+        arrow:SetColor(ui.gold)
+        drawHover(0)
+    end)
+    jump:EnableMouseWheel(true)
+    jump:SetScript("OnMouseWheel", catalog:GetScript("OnMouseWheel"))
+    jump:SetScript("OnClick", function() catalog:reveal(selected, true) end)
+
+    function catalog:onScroll(position, capacity)
+        local index = self.selectedIndex
+        local nextDirection
+        if index and not self.loading then
+            if index <= position then nextDirection = 1
+            elseif index - 1 >= position + capacity then nextDirection = -1 end
+        end
+        if direction == nextDirection then return end
+        direction = nextDirection
+        jump:Hide()
+        if not direction then return end
+        arrow:SetUp(direction == 1)
+        drawHover(0)
+        jump:Show()
+        ui.transition(jump, .14, function(t) jump:SetAlpha(t) end)
+    end
+end
 catalog.calendar = ui.eventCalendar(frame, function()
     local restore
     if catalog.activeEventMounts then
@@ -330,6 +387,7 @@ for _, entry in ipairs({ { "Не получены", 0, 83, 3 }, { "Получе�
     end)
     ui.setFont(filters[filterID].caption, 11)
     filters[filterID].flatSkin:animateSelection()
+    filters[filterID].flatSkin:animatePress()
     filters[filterID].caption:SetMaxLines(1)
     filters[filterID]:SetShown(filterID <= 3)
 end
@@ -358,13 +416,15 @@ do
         menu:Hide()
         local trigger = ui.action(page, x, 69, width, 25, label, nil, function() menu:SetShown(not menu:IsShown()) end)
         trigger.flatSkin:animateSelection()
+        trigger.flatSkin:animatePress()
         ui.setFont(trigger.caption, 12)
         local captionX = alignRight and 18 or 23
         ui.place(trigger.caption, trigger, captionX, 0, width - captionX - 17, 25)
         trigger.caption:SetWordWrap(false)
-        ui.dropdownArrow(trigger, width - 16, 8, 11)
+        local arrow = ui.dropdownArrow(trigger, width - 16, 8, 11)
         menu:SetPoint(alignRight and "TOPRIGHT" or "TOPLEFT", trigger, alignRight and "BOTTOMRIGHT" or "BOTTOMLEFT", 0, -5)
         menu:SetScript("OnShow", function(self)
+            arrow:SetUp(true, true)
             if openMenu and openMenu ~= self then openMenu:Hide() end
             openMenu = self
             self:RegisterEvent("GLOBAL_MOUSE_DOWN")
@@ -373,6 +433,7 @@ do
             if not self:IsMouseOver() and not trigger:IsMouseOver() then self:Hide() end
         end)
         menu:SetScript("OnHide", function(self)
+            arrow:SetUp(false, true)
             self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
             if openMenu == self then openMenu = nil end
         end)
@@ -447,19 +508,36 @@ do
     local direction = ui.action(page, 234, 69, 25, 25, nil, nil, function()
         saveSort("catalogSortReversed", not catalog:sortReversed())
     end)
-    ui.fill(direction, 12, 7, 1, 11, ui.gold):SetDrawLayer("ARTWORK")
+    direction.flatSkin:animatePress()
+    local stem = ui.fill(direction, 12, 7, 1, 11, ui.gold)
+    stem:SetDrawLayer("ARTWORK")
     local left = ui.fill(direction, 7, 0, 7, 1, ui.gold)
     local right = ui.fill(direction, 11, 0, 7, 1, ui.gold)
     left:SetDrawLayer("ARTWORK")
     right:SetDrawLayer("ARTWORK")
+    local angle, targetAngle
+    local function drawDirection(turn)
+        angle = turn
+        local c, s = math.cos(turn), math.sin(turn)
+        stem:SetRotation(-turn)
+        left:SetPoint("TOPLEFT", direction, "TOPLEFT", 9 - 2 * c + 3 * s, -12 + 2 * s + 3 * c)
+        right:SetPoint("TOPLEFT", direction, "TOPLEFT", 9 + 2 * c + 3 * s, -12 - 2 * s + 3 * c)
+        left:SetRotation(math.pi / 4 - turn)
+        right:SetRotation(-math.pi / 4 - turn)
+    end
     function catalog:updateSortArrow(mode, reversed)
         local down = (mode == "attemptChance" or mode == "dropChance") ~= reversed
-        local y, angle = down and 15 or 9, down and -math.pi / 4 or math.pi / 4
-        ui.place(left, direction, 7, y, 7, 1)
-        ui.place(right, direction, 11, y, 7, 1)
-        left:SetRotation(angle)
-        right:SetRotation(-angle)
+        local goal = down and math.pi or 0
+        if targetAngle == goal then return end
+        targetAngle = goal
+        local from = angle
+        if not from or not direction:IsVisible() then drawDirection(goal); return end
+        ui.transition(direction, .2, function(t) drawDirection(from + (goal - from) * t) end)
     end
+    direction:HookScript("OnHide", function()
+        ui.stopTransition(direction)
+        if targetAngle then drawDirection(targetAngle) end
+    end)
     local options = {
         { "missing", "Сначала неполученные" }, { "collected", "Сначала полученные" }, { "name", "По имени" },
         { "attemptChance", "По шансу за все попытки" }, { "dropChance", "По шансу выпадения" },
@@ -804,8 +882,9 @@ local function locations()
 end
 local function pointLocation(point, choice, view, vendor, navigationKind)
     if not point or vendor or navigationKind then return end
-    local reagentSource = choice.classification.subtype == "Сбор предметов" and point.npc and point.boss
-    if choice.waypoints or selected.locations or reagentSource or isInteractionRoute(view) or selected.hasSourcePanels and #sourceChoices <= 1 then
+    local subtype = choice.classification.subtype
+    local namedNPC = (subtype == "Сбор предметов" or subtype == "Рарка") and point.npc and point.boss
+    if choice.waypoints or selected.locations or namedNPC or isInteractionRoute(view) or selected.hasSourcePanels and #sourceChoices <= 1 then
         return point
     end
 end
@@ -999,11 +1078,15 @@ do
         return button
     end
     function cardTabs:updateGuide(mount, details)
-        local guide = atlas.mountGuides and atlas.mountGuides[mount.id]
-        if guide and guide.spell ~= mount.spell then guide = nil end
+        local guide = atlas.sourceMountGuide(mount, details.progressChoice)
         if guide then self.mountGuide = self.mountGuide or makeMountGuideButton(details) end
         local button = self.mountGuide
         if not button then return end
+        local window = details.noteWindow
+        if guide and guide.covenant and window and window:IsShown() and window.mount.id == mount.id
+            and window.guide.covenant and window.guide ~= guide then
+            window:open(mount, guide)
+        end
         button.mount, button.guide = mount, guide
         if guide then
             local x = (self.holidayName or self.windowBadge and self.windowBadge:IsShown()) and -41 or -1
@@ -1244,6 +1327,7 @@ local sourceProgress
 sourceButton.atlasTradingPostSource = true
 sourceButton:SetScript("OnEnter", function(self)
     local view = currentSource()
+    ui.journalShareHint:showFor(self)
     if sourceButton.questTarget then return end
     if not bossCheck:IsShown() and not currentVendor() and view.journalEncounter then
         source:SetTextColor(1, .91, .65)
@@ -1307,6 +1391,7 @@ sourceButton:SetScript("OnEnter", function(self)
     GameTooltip:Show()
 end)
 local function leaveSource(self)
+    ui.journalShareHint:hideFor(self)
     if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     source:SetTextColor(unpack(bossCheck:IsShown() and ui.muted or ui.gold))
     source:SetShadowColor(0, 0, 0, 1)
@@ -1401,9 +1486,12 @@ do
         loading = false
         return modelDisplays[npc]
     end
-    function sourceButton:updatePortrait(visible, mount, view, point, glyph)
+    function sourceButton:updatePortrait(visible, mount, view, point, glyph, container)
         local file, displayID, aspect, unit, guid, npc
-        if visible and atlas.sourcePortrait then
+        if visible and container and C_Item and C_Item.GetItemIconByID then
+            file = C_Item.GetItemIconByID(container.item)
+        end
+        if visible and not file and atlas.sourcePortrait then
             file, displayID, aspect, unit, guid, npc = atlas.sourcePortrait(mount, view, point)
         end
         local modelDisplay = lookupModel(SetPortraitTextureFromCreatureDisplayID and npc)
@@ -1622,6 +1710,9 @@ do
             summary.place.hitbox = ui.locationLink(value)
             local hitbox = summary.place.hitbox
             hitbox.atlasSummaryValue = value
+            hitbox:HookScript("OnEnter", function(self) ui.journalShareHint:showFor(self) end)
+            hitbox:HookScript("OnLeave", function(self) ui.journalShareHint:hideFor(self) end)
+            hitbox:HookScript("OnHide", function(self) ui.journalShareHint:hideFor(self) end)
             local openMap = hitbox:GetScript("OnClick")
             hitbox:SetScript("OnClick", function(self, button)
                 if button == "LeftButton" and IsShiftKeyDown() then
@@ -1965,7 +2056,8 @@ oddsArea:SetScript("OnEnter", function(self)
             local item = atlas.lootItems[selected.id]
             local name = atlas.dataName(progress) or (item and item.item == progress.item and atlas.dataName(item))
             local caption = atlas.sourceItemReference(progress.item, name) or RETRIEVING_ITEM_INFO
-            ui.tooltipSourceText(caption .. ": " .. probabilityText(progress.perAttempt, progress.perAttempt == 1 and not progress.rateEstimated), ui.paper)
+            local chance = probabilityText(progress.perAttempt, progress.perAttempt == 1 and not progress.rateEstimated)
+            ui.tooltipLine(atlas.cardItemIcons(caption) .. ": " .. chance, unpack(ui.paper))
             ui.tooltipChanceNotes(progress.perAttempt, nil, not progress.rateEstimated)
         end
     else
@@ -1989,20 +2081,18 @@ oddsArea:SetScript("OnEnter", function(self)
     GameTooltip:Show()
 end)
 local function hideOdds(self)
+    ui.journalShareHint:hideFor(self)
     if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
 end
 oddsArea:SetScript("OnLeave", hideOdds)
 oddsArea:SetScript("OnHide", hideOdds)
 summary.showOdds = oddsArea:GetScript("OnEnter")
-local kills = ui.text(card, 144, 409, 57, 28, 20, "")
-kills:SetJustifyH("RIGHT")
 local killsHelp = ui.place(CreateFrame("Frame", nil, card), card, 8, 406, 195, 36)
 local chanceTrack = ui.place(CreateFrame("Frame", nil, card), card, 217, 409, 291, 31)
 killsHelp:EnableMouse(true)
-function killsHelp:shareHint()
-    if self.count ~= nil or chanceTrack.islandCount ~= nil then
-        ui.shareLinkHint()
-    end
+function killsHelp:shareHint(owner)
+    if self.count ~= nil or chanceTrack.islandCount ~= nil then ui.journalShareHint:showFor(owner)
+    else ui.journalShareHint:hideFor(owner) end
 end
 function killsHelp.shareAttempts(_, button)
     if button == "LeftButton" and IsShiftKeyDown() then
@@ -2019,7 +2109,6 @@ function killsHelp:showRiftTooltip(owner)
         local rate = probabilityText(progress.referencePerAttempt)
         ui.tooltipLine(L("Расчёт по %s за попытку. Фактический шанс может отличаться.", rate), ui.muted[1], ui.muted[2], ui.muted[3], true)
     end
-    self:shareHint()
     GameTooltip:Show()
 end
 function killsHelp:addAttemptDetails()
@@ -2028,24 +2117,27 @@ function killsHelp:addAttemptDetails()
             or "Попытка засчитывается при открытии сундука."), 1, 1, 1, true)
     end
     summary:showEncounterEstimate()
-    self:shareHint()
 end
 killsHelp:SetScript("OnEnter", function(self)
-    if chanceTrack:IsShown() then return hideOdds(self) end
     if not selected then return end
+    self:shareHint(self)
+    if chanceTrack:IsShown() then
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        return
+    end
     if self.riftProgress then return self:showRiftTooltip(self) end
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     ui.attemptTooltip(summary:attemptCountText(self.count))
     self:addAttemptDetails()
     GameTooltip:Show()
 end)
-local function hideKillsTooltip(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end
-killsHelp:SetScript("OnLeave", hideKillsTooltip)
-killsHelp:SetScript("OnHide", hideKillsTooltip)
+killsHelp:SetScript("OnLeave", hideOdds)
+killsHelp:SetScript("OnHide", hideOdds)
 chanceTrack:EnableMouse(true)
 chanceTrack:SetHitRectInsets(28, 3, 0, 0)
 chanceTrack:SetScript("OnEnter", function(self)
     if not selected then return end
+    if self == chanceTrack then killsHelp:shareHint(self) end
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     local guaranteedTitle
     if summary.raidGuarantee then
@@ -2205,7 +2297,6 @@ function chanceTrack:setIslandMode(enabled)
 end
 
 function chanceTrack:setFill(probability, guaranteed)
-    self.probability = probability
     local fraction = probability and math.max(0, math.min(1, probability)) or 0
     local width = chanceRail:GetWidth()
     local fillWidth = math.min(guaranteed and width or width - 1, width * fraction)
@@ -2225,15 +2316,14 @@ function chanceTrack:setScaleShown(shown)
     for _, marker in ipairs(self.scaleMarkers) do marker:SetShown(shown) end
 end
 
+ui.bindAttemptProgress(killsHelp, chanceTrack, summary)
+
 function atlas.refreshIslandExpeditionDetails(preparingCard)
     if not chanceTrack.islandMode or preparingCard ~= true and not chanceTrack:IsVisible() then return end
     local count, cumulative = atlas.islandExpeditionProgress(selected)
     chanceTrack.islandCount = count
-    kills:SetText(tostring(count or "—"))
-    local percent = cumulative ~= nil and probabilityText(cumulative):gsub("^≈ ", "") or ""
-    chanceTrack.value:SetText(percent)
     chanceTrack:setScaleShown(cumulative ~= nil)
-    chanceTrack:setFill(cumulative, false)
+    killsHelp:setProgress(count, cumulative, false)
     if GameTooltip:IsOwned(chanceTrack) and chanceTrack:IsMouseOver() then
         chanceTrack:GetScript("OnEnter")(chanceTrack)
     end
@@ -2378,6 +2468,8 @@ do
             return ui.questChainLink(quest.id, atlas.getLocale() == "enUS" and quest.englishName or quest.name)
         end
     end
+    area:HookScript("OnLeave", function(self) ui.journalShareHint:hideFor(self) end)
+    area:HookScript("OnHide", function(self) ui.journalShareHint:hideFor(self) end)
     area:SetScript("OnEnter", function(self)
         local choice = currentChoice()
         local availability = selected and selected.availability
@@ -2385,7 +2477,10 @@ do
             or availability and availability.unique) and ui.sourceHistory(selected)
         local link = formerQuestLink()
         if link then
+            ui.journalShareHint:showFor(self)
             history = ui.addRouteText(history or "", L("Раньше выдавался за задание %s", link))
+        else
+            ui.journalShareHint:hideFor(self)
         end
         if not history or history == "" then return defaultHover(self) end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -2453,9 +2548,9 @@ do
         if text == "" then return end
 
         local width = chest and card:GetWidth() - 32 or self.sourceRight - 32
-        outcome:SetWordWrap(chest ~= nil)
-        outcome:SetMaxLines(chest and 2 or 1)
-        local height = chest and outcome:GetUnboundedStringWidth() > width and 32 or 20
+        outcome:SetWordWrap(true)
+        outcome:SetMaxLines(2)
+        local height = outcome:GetUnboundedStringWidth() > width and 32 or 20
         outcome:ClearAllPoints()
         ui.place(outcome, card, 16, self.bottom + 5, width, height)
         self.bottom = self.bottom + height + 9
@@ -2563,7 +2658,7 @@ local function refreshSources(collected, choices)
     local navigationPlace = navigationPoint and atlas.sourcePlaceValue(pointName(navigationPoint, "place"), view.kind)
     local navigationMap = navigationPoint and atlas.mapName(navigationPoint.map)
     local sourcePlace = atlas.eventSourcePlace(atlas.eventPointSource(selected, view))
-        or choice.calendarEntry and pointName(view, "place") or view.place
+        or choice.calendarEntry and pointName(view, "place") or questTarget and questTarget.place or view.place
     local placeName
     local directMap = navigationMap and navigationPoint.map or nil
     if vendorPoint then
@@ -2671,6 +2766,7 @@ local function refreshSources(collected, choices)
 
     cardDetails.questChain, cardDetails.chainGrant = choice.questChain, choice.chainGrant
     cardDetails.progressChoice = choice
+    sourceRow.target = showTarget and sourceButton.hitbox or nil
     cardDetails.directQuestReward = directQuestReward
     cardDetails.collected = collected
     cardDetails.structured = structured
@@ -2706,7 +2802,7 @@ local function refreshSources(collected, choices)
     local unique = historical and selected.availability and selected.availability.unique
     if unique then sourceText, glyph = "Уникальный", "Book" end
     sourceButton:updatePortrait(showTarget, selected, vendorPoint or vendor or questTarget or view, not vendor and not questTarget and point or nil,
-        questTarget and "QuestGiver" or raidReagent and "Boss" or choice.islandSalvage and "Vendor" or glyph)
+        questTarget and "QuestGiver" or raidReagent and "Boss" or choice.islandSalvage and "Vendor" or glyph, container)
     refreshBossCheck(view, showTarget and not vendor and not interaction,
         not interaction and selected.locations and point, progress)
     sourceButton:updateHitbox(showTarget)
@@ -2827,14 +2923,6 @@ local function refreshChance(collected, vendor, view, official)
     chanceTrack.condition.title:SetText(conditionTitle)
     ui.setIcon(chanceTrack.condition.icon, conditionIcon)
     chanceTrack.condition:SetShown(showCondition)
-    if showIslandAttempts then
-        atlas.refreshIslandExpeditionDetails(true)
-    else
-        chanceTrack.value:SetText(barProbability ~= nil and probabilityText(barProbability, guaranteed) or "")
-        chanceTrack:setScaleShown(true)
-        chanceTrack:setFill(barProbability, showProgress and guaranteed)
-    end
-    kills:SetShown(showCounter)
     killsHelp:SetShown(showCounter)
     attemptsLabel:SetShown(showCounter)
     attemptsIcon:SetShown(showCounter)
@@ -2842,8 +2930,11 @@ local function refreshChance(collected, vendor, view, official)
         and not atlas.tracksBossVictory(selected.id) and summary.raidChest or nil
     killsHelp.count = showKills and (attempts or rewardProgress and rewardProgress.attempts
         or atlas.kills(selected)) or nil
-    if showKills and not showIslandAttempts then
-        kills:SetText(tostring(summary:attemptCountText(killsHelp.count) or "—"))
+    if showIslandAttempts then
+        atlas.refreshIslandExpeditionDetails(true)
+    else
+        chanceTrack:setScaleShown(true)
+        killsHelp:setProgress(killsHelp.count, barProbability, showProgress and guaranteed)
     end
 end
 
@@ -2851,27 +2942,47 @@ function cardDetails:refreshReward()
     refreshChance(self.collected, currentVendor(), currentSource(), selected.journalOnly == true)
 end
 
+function atlas.onCardAttempt(mountIDs, anniversaryNPC)
+    if not selected or not killsHelp:IsVisible() or killsHelp.credited then return end
+    local credit = type(mountIDs) == "table" and mountIDs[selected.id] or mountIDs == selected.id
+    if not credit then return end
+    local choice = currentChoice()
+    if not choice or anniversaryNPC ~= (choice.calendarEntry and choice.calendarEntry.npc) then return end
+    if type(credit) == "string" then
+        local stages = atlas.attemptStages[selected.id]
+        if credit ~= (choice.attemptStage or stages and stages.reward and stages.reward.key) then return end
+    end
+    killsHelp.credited = true
+    -- Some credits refresh the card immediately, others queue their redraw.
+    C_Timer.After(0, function()
+        if killsHelp.credited then cardDetails:refreshReward() end
+    end)
+end
+
 function card:render(collected, choices)
     refreshHeader(collected, choices)
-    refreshChance(collected, refreshSources(collected, choices))
+    local vendor, view, official = refreshSources(collected, choices)
+    local load = self.load
+    if not load or load.id ~= selected.id or load.spell ~= selected.spell or load.route ~= cardTabs.active
+        or load.offer ~= vendorIndex or load.location ~= locationIndex or load.event ~= cardTabs.eventSelected then
+        killsHelp:resetProgress()
+        self.load = { id = selected.id, spell = selected.spell, route = cardTabs.active,
+            offer = vendorIndex, location = locationIndex, event = cardTabs.eventSelected }
+    end
+    refreshChance(collected, vendor, view, official)
 end
 
 function card:showWithDependencies(dependencies)
     local load = self.load
-    if not load or load.id ~= selected.id or load.spell ~= selected.spell or load.route ~= cardTabs.active
-        or load.offer ~= vendorIndex or load.location ~= locationIndex or load.event ~= cardTabs.eventSelected then
-        load = { id = selected.id, spell = selected.spell, route = cardTabs.active,
-            offer = vendorIndex, location = locationIndex, event = cardTabs.eventSelected }
-        self.load = load
-    end
     load.dependencies = dependencies
     self:Show()
     local progress = cardDetails.questRoutes or cardDetails.directQuestGuide
     -- Periodic chains are rebuilt on redraw. Their card route already identifies them.
-    local progressKey = cardDetails.questRoutes or cardDetails.directQuestSteps and progress or false
+    local progressKey = cardDetails.questRoutes or cardDetails.directQuestSteps and progress
+        or cardDetails.progressChoice.covenantVariant or false
     if load.prefetchKey ~= progressKey then
         load.prefetchKey = progressKey
-        atlas.prefetchMountGuide(selected, progress)
+        atlas.prefetchMountGuide(selected, progress, cardDetails.progressChoice)
     end
 end
 
@@ -2957,6 +3068,9 @@ local function selectMount(mount, queryChanged)
     end
     if not (selected and mount and selected.id == mount.id and selected.spell == mount.spell) then card.load = nil end
     selected = mount
+    if not mount or catalog.items[catalog.selectedIndex] ~= mount then
+        catalog.selectedIndex = mount and catalog:indexOf(mount)
+    end
     atlas.refreshDetails(true)
 end
 
@@ -3166,7 +3280,7 @@ refresh = function(preferredMount)
         sourceMenu.journalRevision, sourceMenu.categories = atlas.journalSourceRevision, nil
         catalog.needsRefresh = true
     end
-    local queryChanged = lastKey ~= key
+    local queryChanged = lastKey ~= key or catalog.lastSearchMountIDs ~= searchQuery.mountIDs
     local ordered = atlas.sortedCatalogMounts(sortMode, reversed)
     local filtersChanged = queryChanged or catalog.lastSortMode ~= sortMode or catalog.lastReversed ~= reversed
         or catalog.lastEventMounts ~= catalog.activeEventMounts
@@ -3227,6 +3341,7 @@ refresh = function(preferredMount)
     end
     catalog.needsRefresh = nil
     catalog.lastEventMounts = catalog.activeEventMounts
+    catalog.lastSearchMountIDs = searchQuery.mountIDs
     catalog.lastSortMode, catalog.lastReversed = sortMode, reversed
     if filtersChanged then catalog:resetScroll() end
     lastExpansion = expansionFilter
@@ -3243,13 +3358,15 @@ refresh = function(preferredMount)
 end
 
 local function searchChanged() refresh() end
-local function setCatalogSearch(value)
+local function setCatalogSearch(value, mountIDs)
     search:SetScript("OnTextChanged", nil)
     search:SetText(value)
+    searchQuery = atlas.searchQuery(value)
+    searchQuery.mountIDs = mountIDs
     search:SetScript("OnTextChanged", searchChanged)
 end
 
-local function openCatalogMount(mount, route)
+local function openCatalogMount(mount, route, itemFilter)
     cardTabs.requestedRoute, cardTabs.requestedMount = route or mount and mount.planRoute, mount and mount.id
     if cardTabs.requestedRoute then mount = atlas.resolveJournalMount(mount.id) or mount end
     if shared then returnToCollection() end
@@ -3258,20 +3375,20 @@ local function openCatalogMount(mount, route)
     sourceSubtype, frequency = nil, nil
     sourceFilter = nil
     expansionFilter = nil
-    setCatalogSearch("")
+    setCatalogSearch(itemFilter and itemFilter.name or "", itemFilter and itemFilter.mounts)
     showPage(false, mount)
     if mount then
         if catalog.loading then catalog.revealAfterLoading = mount else catalog:reveal(mount) end
     else search:SetFocus() end
 end
 
-function atlas.openMountCard(mountID, route)
+function atlas.openMountCard(mountID, route, itemFilter)
     if type(mountID) ~= "number" then return false end
     local mount = atlas.resolveJournalMount(mountID)
     if not mount then return false end
     if route == "anniversary" and (atlas.anniversaryActive() ~= true
         or not atlas.anniversaryRoutes[mountID] or atlas.anniversaryRoutes[mountID].spell ~= mount.spell) then return false end
-    openCatalogMount(mount, route)
+    openCatalogMount(mount, route, itemFilter)
     return true
 end
 
@@ -3303,8 +3420,11 @@ showPage = function(plan, mount)
     settingsTab:setActive(false)
     search:ClearFocus()
     setFooter()
-    planTab:setActive(catalog.wantsPlan)
-    catalogTab:setActive(not catalog.wantsPlan)
+    -- Read the moving underline before deactivating its previous tab.
+    local target = catalog.wantsPlan and planTab or catalogTab
+    local other = catalog.wantsPlan and catalogTab or planTab
+    target:setActive(true)
+    other:setActive(false)
     if mount and not frame:IsShown() then
         selectMount(mount)
         frame:Show()
@@ -3381,6 +3501,9 @@ frame:SetScript("OnEvent", function(_, event)
         if card:IsVisible() and cardDetails.questRoutes then atlas.refreshDetails(true) end
     elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_TURNED_IN" then
         if not card:IsVisible() or not selected then return end
+        cardDetails:queueCollectionProgress()
+        local note = atlas.acquisitionNotes[selected.id]
+        if note and note.worldQuest then cardDetails:refreshReward() end
         if cardDetails.questRoutes then
             local done, _, branch, owned = atlas.guideRouteProgress(cardDetails.questRoutes)
             if done ~= cardDetails.routeDone or branch ~= cardDetails.routeBranch or owned ~= cardDetails.routeToy then
@@ -3439,7 +3562,7 @@ returnToCollection = function()
     sourceFilter, expansionFilter, selected = ownCatalog.sourceFilter, ownCatalog.expansionFilter, ownCatalog.selected
     catalog.activeEventMounts = ownCatalog.eventsOnly and select(3, atlas.activeAtlasEvents()) or nil
     catalog.beforeEventMount = ownCatalog.beforeEventMount
-    setCatalogSearch(ownCatalog.search)
+    setCatalogSearch(ownCatalog.search, ownCatalog.searchMountIDs)
     local previous = ownCatalog
     ownCatalog = nil
     showPage(false)
@@ -3462,7 +3585,8 @@ function atlas.showSharedCatalog(owner)
             eventsOnly = catalog.activeEventMounts ~= nil, beforeEventMount = catalog.beforeEventMount,
             activeFilter = activeFilter, sourceSubtype = sourceSubtype, frequency = frequency,
             sourceFilter = sourceFilter, expansionFilter = expansionFilter,
-            search = search:GetText(), selected = selected, offset = catalog.offset, sortMode = catalog:sortMode(),
+            search = search:GetText(), searchMountIDs = searchQuery.mountIDs,
+            selected = selected, offset = catalog.offset, sortMode = catalog:sortMode(),
             reversed = catalog:sortReversed(),
             locationIndex = locationIndex, vendorIndex = vendorIndex, tab = cardTabs.active,
         }

@@ -20,13 +20,23 @@ assert(loadfile("Data/QuestSources.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/SecretMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/DragonIslesMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/LootSources.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/DreamseedMountGuides.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/IslandExpeditionMountGuides.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/RevisitedVisionMountGuides.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/ArdenwealdAndRevendrethMountGuides.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/ShadowlandsEventMountGuides.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/SilverwindMountGuide.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/ProtoformMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/LegacyMountGuides.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/StormPeaksMountGuides.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/CovenantMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/NetherwingMountGuide.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/ArgentTournamentMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/LegionClassMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/FalcosaurMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/GarrisonStablesMountGuides.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/GarrisonInvasionMountGuides.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/CloudSerpentMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/UndermineMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/PuzzleMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/RecentMountGuides.lua"))("PawAtlas", atlas)
@@ -120,9 +130,12 @@ do
     MountAtlasAccountDB = { existing = true }
     local step = { englishTitle = "First step", completionFlag = { id = 123 } }
     local manualOnly = { englishTitle = "Read the directions" }
+    local mountStep = { englishTitle = "Collect the mount", completionMount = 100 }
     local confirmed, pending, eventHandler, subscriptions, queries = nil, nil, nil, {}, 0
-    local probe = { mountGuides = { [100] = { sections = { step, manualOnly } } },
+    local owned, mountQueries = false, 0
+    local probe = { mountGuides = { [100] = { sections = { step, manualOnly, mountStep } } },
         progressGuideSectionCompleted = function(section)
+            if section == mountStep then mountQueries = mountQueries + 1; return owned end
             assert(section == step)
             queries = queries + 1
             return confirmed
@@ -157,13 +170,18 @@ do
     probe.applyGuideAutoMarks()
     assert(subscriptions.QUEST_LOG_UPDATE and subscriptions.QUEST_TURNED_IN)
     flush()
-    assert(not MountAtlasAccountDB.guideAutoSteps and queries == 1)
+    assert(not MountAtlasAccountDB.guideAutoSteps and queries == 1 and mountQueries == 1)
     probe.setGuideStepMarked(100, step, false)
     confirmed = true
     eventHandler(nil, "QUEST_TURNED_IN")
     eventHandler(nil, "QUEST_LOG_UPDATE")
     flush()
-    assert(MountAtlasAccountDB.guideAutoSteps[100][step.englishTitle] and queries == 2)
+    assert(MountAtlasAccountDB.guideAutoSteps[100][step.englishTitle] and queries == 2 and mountQueries == 1)
+    owned = true
+    eventHandler(nil, "NEW_MOUNT_ADDED")
+    eventHandler(nil, "MOUNT_JOURNAL_SEARCH_UPDATED")
+    flush()
+    assert(probe.guideStepMarked(100, mountStep) and queries == 2 and mountQueries == 2)
     local marked, manual = probe.guideStepMarked(100, step)
     assert(marked == false and manual)
     probe.setGuideStepMarked(100, step, nil)
@@ -183,6 +201,11 @@ do
     MountAtlasAccountDB.settings.guideAutoMarks = true
     eventHandler(nil, "PLAYER_ENTERING_WORLD")
     assert(probe.guideStepMarked(100, step) and not pending)
+    local revised = { englishTitle = step.englishTitle, autoKey = "revised-condition" }
+    assert(not probe.guideStepMarked(100, revised), "old automatic proof cannot satisfy a stricter condition")
+    probe.setGuideStepMarked(100, revised, true)
+    local priorMarked, priorManual = probe.guideStepMarked(100, step)
+    assert(priorMarked and priorManual, "manual evidence keeps its original key")
     MountAtlasAccountDB = original
 end
 
@@ -345,6 +368,75 @@ do
         has(atlas.decorateSource({id=row[1], spell=row[2], journalSourceRaw="Задание: " .. row[3]}), "|Hquest:" .. row[4] .. ":")
         assert(not atlas.decorateSource({id=row[1], spell=row[2], journalSourceRaw="Задание: Другое"}):find("|Hquest:"))
     end
+end
+do
+    local previousItems, locale, held, other = C_Item, atlas.getLocale
+    C_Item = { GetItemCount = function(id, bank, uses, reagents, account)
+        if bank or uses or reagents or account then return 10 end
+        return (id == held or id == other) and 1 or 0
+    end }
+    local current = { classification = { key = "loot", state = "current" } }
+    local eggs = { [16] = 268730, [1407] = 184104, [1672] = 200879,
+        [906] = 153190, [974] = 153190, [975] = 153190, [976] = 153190,
+        [1438] = 184159, [1439] = 184159, [1440] = 184159 }
+    local function checkBag(id, item, pauses)
+        local mount = { id = id }
+        held = nil
+        assert(not atlas.heldAttemptItem(mount, current))
+        held = item
+        for _, language in ipairs({ "ruRU", "enUS" }) do
+            atlas.getLocale = function() return language end
+            local stage, note, _, paused = atlas.heldAttemptItem(mount, current)
+            assert(stage.item == held and atlas.dataName(stage) and (paused == true) == pauses)
+            assert(note == atlas.heldItemNotes[held][language == "ruRU" and "text" or "englishText"])
+            assert(note == nil or note ~= "")
+        end
+    end
+    for _, id in ipairs({ 538, 539, 540, 1043, 1311, 1313, 803, 1449, 1493 }) do
+        checkBag(id, atlas.attemptStages[id].item.item, true)
+    end
+    for id, item in pairs(eggs) do checkBag(id, item, false) end
+    checkBag(278, 39883, false)
+    checkBag(278, 39878, false)
+    local incubating, _, row = atlas.heldAttemptItem({id=278}, current)
+    assert(incubating.item == 39878 and row == 39883, "the bag links the actual egg beside the opening target")
+    other = 39883
+    assert(atlas.heldAttemptItem({id=278}, current).item == 39883, "prefer the egg ready to open")
+    assert(atlas.heldAttemptItem({id=278}, current, 39878).item == 39878, "the purchase row links the unhatched egg")
+    assert(atlas.heldAttemptItem({id=278}, current, 39883).item == 39883, "the opening row links the cracked egg")
+    other = nil
+    assert(not atlas.heldAttemptItem({id=278}, current, 39883), "the opening row has no badge until the egg hatches")
+    checkBag(1510, 187054, false)
+    checkBag(1487, 187281, false)
+    for _, pair in ipairs({
+        { 94295, 94296, 538, 539, 540 }, { 153190, 153191, 906, 974, 975, 976 },
+        { 184159, 184158, 1438, 1439, 1440 }, { 184104, 184103, 1407 },
+        { 187181, 187182, 1449 }, { 268730, 260916, 16 }, { 200879, 198825, 1672 },
+    }) do
+        for i = 3, #pair do
+            local mount = { id = pair[i] }
+            held, other = pair[2], nil
+            local ready, note, original, paused = atlas.heldAttemptItem(mount, current)
+            assert(ready.item == held and original == pair[1] and ready.name and ready.englishName)
+            assert(not paused and not note, "a mature egg alone does not pause another attempt")
+            assert(not atlas.heldAttemptItem(mount, current, original), "the original row must not claim a mature egg")
+            other = pair[1]
+            local fresh, _, _, freshPaused = atlas.heldAttemptItem(mount, current, original)
+            local hatched, _, _, readyPaused = atlas.heldAttemptItem(mount, current, held)
+            assert(fresh.item == original and hatched.item == held and not readyPaused)
+            assert((freshPaused == true) == (original == 94295 or original == 187181))
+            local preferred, _, _, bothPaused = atlas.heldAttemptItem(mount, current)
+            assert(preferred == ready and (bothPaused == true) == (other == 94295 or other == 187181))
+            held = nil
+            assert(not atlas.heldAttemptItem(mount, current, ready.item), "an unhatched egg does not light the mature row")
+            held, other = nil, nil
+            assert(not atlas.heldAttemptItem(mount, current))
+        end
+    end
+    held = 174230
+    assert(atlas.heldAttemptItem({id=1313}, {classification=current.classification, vendor=true}))
+    assert(not atlas.heldAttemptItem({id=1313}, {classification=current.classification, blackMarket=true}))
+    C_Item, atlas.getLocale = previousItems, locale
 end
 do
     local previousItems, previousCurrencies, previousMoney = C_Item, C_CurrencyInfo, GetMoney
@@ -713,6 +805,10 @@ do
     has(decorated, "|cffa335ee|Hitem:20:0|h|T1020:16:16|t [Real item 20]|h|r")
     has(decorated, "|Hitem:10|h[First item]|h")
     assert(atlas.cardItemIcons(decorated) == decorated and requested[10] == 1 and requested[30] == 1)
+    C_Item.GetItemInfoInstant = function(id)
+        if id == 10 then return id, nil, nil, nil, 1010 end
+    end
+    has(atlas.cardItemIcons(formatted), "|Hitem:10|h|T1010:16:16|t [First item]|h")
     local priced = "2 |Hitem:20|h|T1020:18:18|t|h"
     local withIcon = "|T1020:18:18|t |cffffffff|Hitem:20|h[Existing icon]|h|r"
     assert(atlas.cardItemIcons(priced) == priced)
@@ -1044,6 +1140,48 @@ do
     assert(tomTomTitle == "Vendor", "a single vendor marker keeps the seller's name")
 end
 do
+    local originalTomTom, originalLocale = TomTom, atlas.getLocale
+    local guide = atlas.mountGuides[1404]
+    local mount = { id = 1404, spell = guide.spell }
+    local sizes = { 45, 2, 3 }
+    for _, locale in ipairs({ "ruRU", "enUS" }) do
+        atlas.getLocale = function() return locale end
+        local added = {}
+        TomTom = {
+            AddWaypoint = function(_, map, x, y, options)
+                added[#added + 1] = { map, x, y, options.title }
+                return added[#added]
+            end,
+            WaypointExists = function(_, map, x, y, title)
+                for _, point in ipairs(added) do
+                    if point[1] == map and point[2] == x and point[3] == y and point[4] == title then return true end
+                end
+            end,
+        }
+        for g, group in ipairs(guide.collection.groups) do
+            local points = {}
+            for i = group.first, group.last do
+                local section = guide.sections[i]
+                local point = assert(guide.points[section.point])
+                assert(point.boss == section.title and point.englishBoss == section.englishTitle,
+                    "the group selects the named shard, including shards with separate approach markers")
+                points[#points + 1] = point
+            end
+            assert(#points == sizes[g] and atlas.addSourceWaypoints(points, mount) == sizes[g])
+            assert(atlas.addSourceWaypoints(points, mount) == 0, "placing a region again reuses its markers")
+        end
+        assert(#added == 50, "only shard locations belong in the regional lists")
+        for i, marker in ipairs(added) do
+            local section = guide.sections[i]
+            local point = guide.points[section.point]
+            local floor = i <= 45 and 1533 or i <= 47 and 1666 or i <= 49 and 1693 or 1694
+            assert(marker[1] == floor and marker[2] == point.x and marker[3] == point.y)
+            assert(marker[4] == (locale == "ruRU" and section.title or section.englishTitle))
+        end
+    end
+    TomTom, atlas.getLocale = originalTomTom, originalLocale
+end
+do
     C_Reputation = nil
     local levels = { [2736] = 11, [2507] = 27, [2792] = 8 }
     local names = { [2736] = "Manaforge Vandals", [2507] = "Dragonscale Expedition", [2792] = "Ritual Sites" }
@@ -1086,6 +1224,52 @@ do
     assert(not atlas.decorateSource(kyrian):find("ui-questtracker-tracker-check", 1, true))
     has(atlas.decorateSource(nightFae), "45  (Текущая известность: —)")
     C_Covenants, C_CovenantSanctumUI = nil, nil
+end
+do
+    local oldEnum, oldGarrison, oldItem, oldCurrency = Enum, C_Garrison, C_Item, C_CurrencyInfo
+    local active, rank, trees = 4, 0, {}
+    Enum = { GarrTalentFeatureType = { SanctumUnique = 10, TravelPortals = 11, AnimaDiversion = 12 },
+        GarrisonTalentAvailability = { UnavailableAlreadyHave = 7 } }
+    C_Covenants = { GetActiveCovenantID = function() return active end }
+    C_CovenantSanctumUI = { GetFeatures = function() return {
+        { featureType = 11, garrTalentTreeID = 30 }, { featureType = 12, garrTalentTreeID = 40 },
+        { featureType = 10, garrTalentTreeID = 50 },
+    } end }
+    C_Garrison = { GetTalentTreeInfo = function(id)
+        if id ~= 50 then return trees[id] end
+        local talents = {}
+        for i = 1, 5 do talents[i] = { talentAvailability = i <= rank and 7 or 1, isBeingResearched = i == rank + 1 } end
+        return { talents = talents }
+    end }
+    local mount, choice = { id = 1409, spell = 336041 }, { classification = { key = "profession" } }
+    for _, value in ipairs({ 0, 3, 5, 2 }) do
+        rank = value
+        local _, current, required = atlas.sanctumProgress(mount, choice)
+        assert(current == rank and required == 5, "read the current rank without counting pending research")
+    end
+    C_Item = { GetItemIconByID = function(id) return id end }
+    C_CurrencyInfo = { GetCurrencyInfo = function(id) assert(id == 1813); return { iconFileID = 3528288, quantity = 2100 } end }
+    local reagents = "Реагенты: 50 |Hitem:178061|h|T178061:0:0|t|h + 5 |Hitem:183744|h|T183744:0:0|t|h"
+        .. " + 3500 |Hcurrency:1813|h|T3528288:0:0|t|h"
+    assert(atlas.mountCraftReagentText(182078) == reagents, "show only required amounts and linked icons")
+    active = 2
+    assert(select(2, atlas.sanctumProgress(mount, choice)) == nil)
+    assert(atlas.mountCraftReagentText(182078) == reagents, "the recipe is independent of the active covenant")
+    C_CurrencyInfo = nil
+    has(atlas.mountCraftReagentText(182078), " + 3500 |Hcurrency:1813|h|TInterface\\Icons\\Spell_AnimaBastion_Orb.BLP:0:0|t|h")
+    local mirror, route = { id = 1389, spell = 333023 }, { covenantVariant = 2 }
+    assert(select(2, atlas.sanctumProgress(mirror, route)) == nil)
+    trees[30] = { talents = { { talentAvailability = 7 }, { talentAvailability = 1 }, { talentAvailability = 1 } } }
+    assert(select(2, atlas.sanctumProgress(mirror, route)) == 1)
+    local rare = { id = 1310, spell = 332882 }
+    assert(not atlas.sanctumProgress(rare, { classification = { key = "purchase" } }))
+    trees[40] = { talents = { { talentAvailability = 7 }, { talentAvailability = 7 }, { talentAvailability = 1 } } }
+    local _, current, required = atlas.sanctumProgress(rare, { classification = { key = "loot" } })
+    assert(current == 1 and required == 1, "cap conductor progress at the summon threshold")
+    C_CovenantSanctumUI.GetFeatures = function() error("unavailable") end
+    assert(select(2, atlas.sanctumProgress(mirror, route)) == nil)
+    C_Covenants, C_CovenantSanctumUI = nil, nil
+    Enum, C_Garrison, C_Item, C_CurrencyInfo = oldEnum, oldGarrison, oldItem, oldCurrency
 end
 do
     local oldEncounter, oldInfo, oldMap = EJ_GetCreatureInfo, EJ_GetEncounterInfo, C_EncounterJournal
@@ -1334,11 +1518,128 @@ do
     do
         for _, id in ipairs({ 55, 125, 186, 187, 188, 189, 190, 191, 311, 312, 488, 1043, 1249, 1310, 1320, 1329, 1366, 1370, 1414, 1569, 1639, 2560,
             2274, 2281, 2283, 2288, 2289, 2290, 2291, 2292, 2293, 2294, 2295, 2303, 2334,
-            682, 838, 883, 947, 961, 1025, 1260, 1430, 1434, 1441, 1482, 1503, 1545,
+            993, 1169, 1175, 1176, 1178, 1209, 1211, 1212, 1213,
+            1808, 1810, 1815, 1816, 1817, 1833, 1835,
+            682, 838, 883, 947, 961, 1025, 1260, 1367, 1371, 1376, 1392, 1401, 1402, 1408, 1409, 1413,
+            1430, 1434, 1441, 1482, 1503, 1545, 517, 1507, 1510, 2176,
             1612, 1634, 1656, 1729, 1774, 1813, 1943, 1948, 2161, 2222, 2322, 2749, 2779, 2913, 2961, 2965 }) do
             assert(atlas.mountGuides[id], "missing guide " .. id)
         end
         local originalLocale, requestItem = atlas.getLocale, C_Item.RequestLoadItemDataByID
+        for _, locale in ipairs({ "ruRU", "enUS" }) do
+            atlas.getLocale = function() return locale end
+            local gloomhoof = { id = 1306, spell = 312767 }
+            local soulwebSteps = atlas.mountGuides[gloomhoof.id].sections
+            has(atlas.mountGuideSectionText(gloomhoof, soulwebSteps[2]), "|Hitem:181243|h")
+            has(atlas.mountGuideSectionText(gloomhoof, soulwebSteps[3]), "|Hitem:181242|h")
+            local sundancer = { id = 1307, spell = 312765 }
+            local duel = atlas.mountGuideSectionText(sundancer, atlas.mountGuides[sundancer.id].sections[3])
+            has(assert(duel:match("[^\n]*100%%[^\n]*"), "missing conditional reward"), "|Hspell:332461|h")
+            local mawshroom = atlas.mountGuideSectionText({ id = 1507, spell = 354358 }, atlas.mountGuides[1507].sections[1])
+            local name = locale == "ruRU" and "Инвазивный гриб Утробы" or "Invasive Mawshroom"
+            has(mawshroom, "|Hpawatlasobject:369329|h[" .. name .. "]|h")
+            has(mawshroom, "|Hitem:187153")
+            has(mawshroom, "|Hpawatlaszone:1961|h")
+            -- The identical note names refer to different world objects at each puzzle.
+            local nightmare = atlas.mountGuides[961]
+            local mount = { id = 961, spell = nightmare.spell }
+            for stage, objectID in ipairs({ 270855, 272039, 272061, 272165, 272172, 272181, 272220, 272270 }) do
+                has(atlas.mountGuideSectionText(mount, nightmare.sections[stage]), "|Hpawatlasobject:" .. objectID .. "|h")
+            end
+            for _, row in ipairs({
+                { 2178, 447189, 223265, "не требуются", "no Faceless Masks" },
+                { 2496, 1218229, 235700, "хотя бы две маски", "at least two Faceless Masks" },
+                { 2497, 1218305, 235705, "хотя бы одну маску", "at least one Faceless Mask" },
+                { 2498, 1218306, 235706, "хотя бы одну маску", "at least one Faceless Mask" },
+                { 2499, 1218307, 235707, "хотя бы две маски", "at least two Faceless Masks" },
+                { 2502, 1218317, 235712, "хотя бы одну маску", "at least one Faceless Mask" },
+            }) do
+                local mount = { id = row[1], spell = row[2] }
+                local guide = assert(atlas.sourceMountGuide(mount))
+                local route = { classification = { key = "loot", state = "current" } }
+                local note = atlas.acquisitionNotes[mount.id]
+                if note and note.sourceNames then mount.journalSourceRaw = "Drop: " .. note.sourceNames[2] end
+                local reward = atlas.sourceGuaranteedReward(mount, route)
+                if mount.id == 2178 or mount.id == 2502 then
+                    assert(not reward, "searching a pile or collecting crafting reagents cannot guarantee the mount")
+                else
+                    assert(reward and reward.item == row[3], "defeating the summoned enemy guarantees the group's mount")
+                    has(atlas.acquisitionNoteText(mount, route), locale == "ruRU" and "на всю группу" or "entire party")
+                end
+                local entrance = guide.sections[mount.id == 2496 and 2 or 1]
+                local text = atlas.mountGuideSectionText(mount, entrance)
+                has(text, locale == "ruRU" and row[4] or row[5])
+                has(text, "|Hquest:86706")
+                local body = {}
+                for _, section in ipairs(guide.sections) do
+                    body[#body + 1] = atlas.mountGuideSectionText(mount, section)
+                end
+                has(table.concat(body, "\n"), "|Hitem:" .. row[3])
+            end
+            for _, id in ipairs({ 1808, 1810, 1815, 1816, 1817, 1833, 1835 }) do
+                local spell = id == 1815 and 424476 or atlas.vendorRenownRequirements[id].spell
+                local mount = { id = id, spell = spell }
+                local guide = assert(atlas.sourceMountGuide(mount))
+                local body = {}
+                for _, section in ipairs(guide.sections) do
+                    body[#body + 1] = atlas.mountGuideSectionText(mount, section)
+                end
+                local text = table.concat(body, "\n")
+                has(text, "|Hitem:" .. atlas.mountRewardItems[id][1].item)
+                if id == 1815 then
+                    has(text, "|Hcurrency:2650")
+                    assert(not text:find("|Hitem:211376", 1, true), "Winter Night is a dewdrop reward")
+                else
+                    has(text, "|Hitem:208047")
+                    has(text, "|Hitem:211376")
+                    has(text, "|Hquest:78821")
+                end
+            end
+        end
+        atlas.getLocale = originalLocale
+        for id, costs in pairs({ [151] = { 100, 20 }, [171] = { 70, 15 } }) do
+            local buy = atlas.mountGuides[id].sections[4]
+            for _, body in ipairs({ buy.text, buy.englishText }) do
+                has(body, costs[1] .. " × {item:26045:")
+                has(body, costs[2] .. " × {item:26044:")
+            end
+            local mission = atlas.mountGuides[id].sections[3]
+            for _, body in ipairs({ mission.text, mission.englishText }) do
+                has(body, "100 × {item:26045:")
+                has(body, "40 × {item:26044:")
+                has(body, "170 × {item:26045:")
+                has(body, "35 × {item:26044:")
+            end
+        end
+        for id, quests in pairs({ [1255] = { 57006, 56217, 56777, 2375 }, [1256] = { 57005, 56214, 56813, 2389 } }) do
+            local sections = atlas.mountGuides[id].sections
+            local start, train = sections[1].completionAll, sections[2].completionFriendship
+            assert(start[1] == quests[1] and start[2][1] == quests[3] and sections[3].completionFlag.id == quests[2],
+                "Nazjatar intro and personal gift must identify the correct combat ally")
+            assert(train.factionID == quests[4] and train.threshold == 5700)
+        end
+        for id, vendor in pairs({ [618] = 85427, [645] = 87015 }) do
+            local buy = atlas.mountGuides[id].sections[3]
+            for _, body in ipairs({ buy.text, buy.englishText }) do
+                has(body, "{npcID:" .. vendor .. ":")
+                has(body, "{gold:5000}")
+                has(body, "{currency:823:")
+            end
+        end
+        local bowl = atlas.mountGuides[2496].points[3]
+        assert(bowl.map == 2404 and bowl.x == .682 and bowl.y == .734 and bowl.npc == 237918, "gryphon bowl")
+        local swarmite = atlas.mountGuides[2178]
+        for _, city in ipairs({ { 3, 2403 }, { 4, 2404 } }) do
+            local visited = {}
+            for index in swarmite.sections[city[1]].text:gmatch("{point:(%d+)}") do
+                local location = swarmite.points[tonumber(index)]
+                assert(location.map == city[2] and not visited[index], "incorrect trash pile")
+                visited[index] = true
+            end
+            local count = 0
+            for _ in pairs(visited) do count = count + 1 end
+            assert(count == 5, "incomplete trash pile route")
+        end
         C_Item.RequestLoadItemDataByID = nil
         for id, guide in pairs(atlas.mountGuides) do
             local mount = { id = id, spell = guide.spell }
@@ -1568,16 +1869,41 @@ do
             for _, section in ipairs(view.sections) do assert(section.progressQuest and not section.completionFlag) end
         end
         for id, note in pairs(atlas.acquisitionNotes) do
-            if note.finalRewardItem then
+            if note.finalRewardItem or note.directUnlock then
                 local mount = { id = id, spell = note.spell }
+                if note.sourceNames then mount.journalSourceRaw = "Drop: " .. note.sourceNames[2] end
+                if note.sourcePlaces then mount.journalSourceRaw = mount.journalSourceRaw .. "\nМесто: " .. note.sourcePlaces[2] end
                 local choice = { classification = { key = note.route, state = "current" },
                     vendor = note.vendorNPC and { npc = note.vendorNPC } }
                 local reward = assert(atlas.sourceGuaranteedReward(mount, choice))
                 assert(reward.item == note.finalRewardItem and reward.method == "completion")
                 choice.separateSource = true
                 assert(not atlas.sourceGuaranteedReward(mount, choice))
+                if note.sourceNames then
+                    choice.separateSource = nil
+                    mount.journalSourceRaw = "Drop: Another source"
+                    assert(not atlas.sourceGuaranteedReward(mount, choice), "changed loot source must not inherit a guarantee")
+                end
             end
         end
+        local oldTask, oldCount, oldReward, oldLoaded = C_TaskQuest, GetNumQuestLogRewards, GetQuestLogRewardInfo, HaveQuestRewardData
+        local active, item, loaded, requests = false, 138201, false, 0
+        C_TaskQuest = { IsActive = function(id) return active and id == 43798 end,
+            RequestPreloadRewardData = function(id) assert(id == 43798); requests = requests + 1 end }
+        HaveQuestRewardData = function() return loaded end
+        GetNumQuestLogRewards = function() return 1 end
+        GetQuestLogRewardInfo = function() return nil, nil, nil, nil, nil, item end
+        local kosumoth = { id = 838, spell = 223018, journalSourceRaw = "Drop: Kosumoth the Hungering" }
+        local route = { classification = { key = "loot", state = "current" } }
+        assert(not atlas.sourceGuaranteedReward(kosumoth, route))
+        active = true
+        assert(not atlas.sourceGuaranteedReward(kosumoth, route) and requests == 1)
+        assert(not atlas.sourceGuaranteedReward(kosumoth, route) and requests == 1)
+        loaded = true
+        assert(atlas.sourceGuaranteedReward(kosumoth, route).item == 138201)
+        item = 140261
+        assert(not atlas.sourceGuaranteedReward(kosumoth, route), "the pet rotation cannot guarantee the mount")
+        C_TaskQuest, GetNumQuestLogRewards, GetQuestLogRewardInfo, HaveQuestRewardData = oldTask, oldCount, oldReward, oldLoaded
     end
     do
         local mount = { id = 1025, spell = 261395 }
@@ -1682,6 +2008,25 @@ do
     has(standingText(), "ui-questtracker-tracker-check")
     standing = nil
     has(standingText(), "Текущая репутация: —")
+    C_Reputation = { GetFactionDataByID = function(id)
+        assert(id == 1105)
+        return standing and { reaction = standing }
+    end }
+    local function oracleText()
+        return atlas.acquisitionNoteText({ id = 278, spell = 61294 }, { classification = { key = "loot", state = "current" } })
+    end
+    has(oracleText(), "Текущая репутация: —")
+    has(oracleText(), "|Hitem:39878")
+    has(oracleText(), "Цена: 3|T")
+    has(oracleText(), "|Hpawatlasfaction:1105|h")
+    standing = 6
+    has(oracleText(), "Текущая репутация: Уважение")
+    assert(not oracleText():match("Уважение.*ui%-questtracker%-tracker%-check"))
+    standing = 7
+    has(oracleText(), "Текущая репутация: Почтение")
+    assert(oracleText():match("Текущая репутация: Почтение.*ui%-questtracker%-tracker%-check"))
+    standing = 8
+    has(oracleText(), "Текущая репутация: Превознесение")
     C_Reputation = savedReputation
 end
 do
@@ -1845,6 +2190,56 @@ do
     assert(atlas.questRewardItem(mount, branches).item == 100)
     assert(not atlas.questRewardItem(mount, { spell = mount.spell, quests = { branches.quests[1] } }))
     UnitFactionGroup = beforeFaction
+end
+do
+    local oldFaction, oldLog = UnitFactionGroup, C_QuestLog
+    local records = { { 1255, "Alliance", 56217, 149804, 92032, 169200 },
+        { 1256, "Horde", 56214, 150209, 91373, 169199 } }
+    for _, player in ipairs({ "Alliance", "Horde" }) do
+        UnitFactionGroup = function() return player end
+        for _, record in ipairs(records) do
+            local id, side, final, npc, display, item = unpack(record)
+            local source = atlas.questMountRewards[id]
+            local mount = { id = id, spell = source.spell, kind = "Квест" }
+            local choice = { classification = { key = "quest", state = "current" }, questReward = source }
+            local reward = assert(atlas.directQuestReward(mount, choice))
+            local target = assert(atlas.questRewardTarget(reward))
+            assert(target.npc == npc and atlas.sourceNpcDisplayIDs[npc] == display and target.quest == final)
+            local result = assert(atlas.questRewardItem(mount, reward))
+            assert(result.item == item and result.name and result.englishName and result.icon and result.quality == 4)
+            assert(atlas.questRewardFaction(mount) == side)
+            local steps = atlas.questRewardProgressSteps(reward)
+            for _, completedQuest in ipairs({ 56214, 56217 }) do
+                C_QuestLog = { IsQuestFlaggedCompleted = function(q) return q == completedQuest end }
+                local done, count = atlas.questRewardChainProgress(reward, steps)
+                assert(count == 1 and done == (completedQuest == final and 1 or 0))
+                local view = assert(atlas.questProgressGuide(mount, reward))
+                assert(view.sections[1].progressQuest.id == final)
+            end
+        end
+    end
+    UnitFactionGroup, C_QuestLog = oldFaction, oldLog
+end
+do
+    local oldFaction = UnitFactionGroup
+    local records = { { 1043, "Horde", 50944, 135744, 89375, 159146 },
+        { 1772, "Horde", 75874, 122696, 79372, 206566 }, { 1773, "Alliance", 75877, 142073, 87599, 206567 } }
+    for _, player in ipairs({ "Alliance", "Horde" }) do
+        UnitFactionGroup = function() return player end
+        for _, record in ipairs(records) do
+            local id, side, final, npc, display, item = unpack(record)
+            local source = atlas.questMountRewards[id]
+            local mount = { id = id, spell = source.spell, kind = "Квест" }
+            local choice = { classification = { key = "quest", state = "current" }, questReward = source }
+            local reward = assert(atlas.directQuestReward(mount, choice))
+            local points = atlas.questRewardWaypoints(mount, choice)
+            assert((points ~= nil) == (side == player))
+            local target = assert(atlas.questRewardTarget(reward, points and points[1]))
+            assert(target.quest == final and target.npc == npc and atlas.sourceNpcDisplayIDs[npc] == display)
+            assert(atlas.questRewardFaction(mount) == side and atlas.questRewardItem(mount, reward).item == item)
+        end
+    end
+    UnitFactionGroup = oldFaction
 end
 do
     local oldQuest, oldQuestLink, oldSpell, oldMount, oldMap = C_QuestLog, GetQuestLink, C_Spell, C_MountJournal, C_Map

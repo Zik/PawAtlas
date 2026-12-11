@@ -12,31 +12,49 @@ ui.mint = { .63, .82, .73 }
 ui.completedStatus = { 0, 1, 0 }
 
 local nonbreakingSpace = "\194\160"
+local resourceCount = "%d[%d," .. nonbreakingSpace .. "\226\128\175]*"
 local linkPunctuation = "[.,!?:;%)%]%}]+"
-function ui.inlineName(text)
-    -- Preserve spaces inside texture paths while binding the visible words and icon.
-    if not text:find(" ", 1, true) then return text end
-    if not text:find("|[TA]") then return (text:gsub(" ", nonbreakingSpace)) end
+-- Leave texture paths intact when binding spaces in visible text.
+local function bindSpaces(text, replace)
+    if not text:find("|[TA]") then return replace(text) end
     local parts, start = {}, 1
     for first, texture, after in text:gmatch("()(|[TA][^|]*|[ta])()") do
-        parts[#parts + 1] = text:sub(start, first - 1):gsub(" ", nonbreakingSpace)
+        parts[#parts + 1] = replace(text:sub(start, first - 1))
         parts[#parts + 1], start = texture, after
     end
-    parts[#parts + 1] = text:sub(start):gsub(" ", nonbreakingSpace)
+    parts[#parts + 1] = replace(text:sub(start))
     return table.concat(parts)
 end
 
+local function bindWords(text)
+    return (text:gsub(" ", nonbreakingSpace))
+end
+
+function ui.inlineName(text)
+    if not text:find(" ", 1, true) then return text end
+    return bindSpaces(text, bindWords)
+end
+
+local function bindThousands(text)
+    return (text:gsub("(%d) ()", function(digit, after)
+        if text:find("^%d%d%d%f[%D]", after) then return digit .. nonbreakingSpace end
+    end))
+end
+
 function ui.inlineLinks(text)
-    if type(text) ~= "string" or not text:find("|H", 1, true) then return text end
+    if type(text) ~= "string" then return text end
+    -- Bind digit groups before matching the count, including amounts without a link.
+    if text:find("%d %d%d%d%f[%D]") then text = bindSpaces(text, bindThousands) end
+    if not text:find("|H", 1, true) then return text end
     -- Some journal captions place the icon immediately before the colored link.
     text = text:gsub("(|[TA][^|]*|[ta])( +)(|c%x%x%x%x%x%x%x%x)(|H[^|]+|h)", "%3%4%1%2")
         :gsub("(|[TA][^|]*|[ta])( +)(|H[^|]+|h)", "%3%1%2")
-    -- Put the count inside the display caption so the whole resource wraps as one link.
+    -- Keep the count in the same link, but start the quality color after the multiplier.
     -- Native fonts use "x" in place of the multiplication sign.
-    text = text:gsub("(%d+) (%S+) (|?[^%s|]*)(|H(%a+):[^|]+|h)", function(count, sign, color, link, kind)
+    text = text:gsub("(" .. resourceCount .. ") (%S+) (|?[^%s|]*)(|H(%a+):[^|]+|h)", function(count, sign, color, link, kind)
         if (sign == "×" or sign == "x") and (kind == "item" or kind == "currency")
             and (color == "" or color:sub(1, 2) == "|c") then
-            return color .. link .. count .. nonbreakingSpace .. sign .. nonbreakingSpace
+            return link .. count .. nonbreakingSpace .. sign .. nonbreakingSpace .. color
         end
     end)
     local parts, cursor = {}, 1
@@ -64,7 +82,7 @@ end
 function ui.sourceLinkText(text)
     if type(text) ~= "string" then return text end
     local original, changed = text:gsub("(|H[^|]+|h.-)|r" .. linkPunctuation .. "|h", "%1|h", 1)
-    if changed > 0 and original:match("^|c") and not original:match("|r$") then
+    if changed > 0 and original:find("|c", 1, true) and not original:match("|r$") then
         return original .. "|r"
     end
     return original
@@ -108,6 +126,10 @@ function ui.wrapInlineResources(text, width, measure)
             -- A link wider than the whole column must still expose the full name.
             if line == "" and measure(word) > width then
                 combined = combined:gsub("(|H[^|]+|h)(.-)|h", function(link, label)
+                    local bracket = label:find("[", 1, true)
+                    if bracket and label:find("^" .. resourceCount .. nonbreakingSpace) then
+                        return link .. label:sub(1, bracket) .. label:sub(bracket + 1):gsub(nonbreakingSpace, " ") .. "|h"
+                    end
                     return link .. label:gsub(nonbreakingSpace, " ") .. "|h"
                 end)
             end
@@ -120,7 +142,7 @@ function ui.wrapInlineResources(text, width, measure)
 end
 
 function ui.hasInlineResourceCount(text)
-    return type(text) == "string" and text:find("|H[^|]+|h%d+" .. nonbreakingSpace) ~= nil
+    return type(text) == "string" and text:find("|H[^|]+|h" .. resourceCount .. nonbreakingSpace) ~= nil
 end
 
 -- Native tooltip fonts have narrower glyph coverage than bundled UI fonts.
@@ -201,9 +223,30 @@ function ui.attemptTooltip(count)
     ui.tooltipLine(atlas.L("Всего по персонажам отряда"), 1, 1, 1)
 end
 
-function ui.shareLinkHint()
-    ui.tooltipLine(" ")
-    ui.tooltipLine(atlas.L("Shift + ЛКМ — вставить ссылку в открытый чат"), unpack(ui.muted))
+ui.shareHintText = "Shift + ЛКМ — поделиться в чате"
+
+function ui.bindJournalShareHint(hint, command, feedback)
+    local leftWidth, rightWidth = command:GetWidth(), feedback:GetWidth()
+    local leftOffset, rightOffset = select(4, command:GetPoint()), select(4, feedback:GetPoint())
+    local center = hint:GetParent():GetWidth() / 2
+    local active
+    function hint:showFor(owner)
+        active = owner
+        -- Reserve only the measured caption and a gap on each side.
+        local half = math.ceil(math.min(self:GetWidth(), self:GetUnboundedStringWidth()) / 2) + 12
+        command:SetWidth(math.min(leftWidth, center - leftOffset - half))
+        feedback:SetWidth(math.min(rightWidth, center + rightOffset - half))
+        self:Show()
+    end
+    function hint:hideFor(owner)
+        -- A late leave from the previous link must not clear a newer hover.
+        if not active or owner and active ~= owner then return end
+        active = nil
+        self:Hide()
+        command:SetWidth(leftWidth)
+        feedback:SetWidth(rightWidth)
+    end
+    hint:Hide()
 end
 
 function ui.tooltipOwnerIn(frame)
@@ -932,7 +975,6 @@ function ui.waypointGroupSize(points)
     return count
 end
 function ui.waypointTooltip(point, points)
-    ui.tooltipTitle(atlas.L("Поставить метку · %.1f, %.1f", point.x * 100, point.y * 100))
     if point.kind == "caveEntrance" then ui.tooltipLine(atlas.L("Вход в пещеру"), unpack(ui.gold)) end
     ui.tooltipLine(atlas.L("ЛКМ — поставить выбранную метку"))
     if ui.waypointGroupSize(points) > 1 then
@@ -1309,25 +1351,51 @@ function ui.icon(parent, x, y, size, name)
     return texture
 end
 
-function ui.crossButton(parent, x, y, width, height, onClick, tooltip)
+function ui.crossButton(parent, x, y, width, height, onClick, tooltip, animateClose)
     local button = ui.place(CreateFrame("Button", nil, parent), parent, x, y, width, height)
     local glyph = ui.icon(button, math.floor((width - 20) / 2), math.floor((height - 20) / 2), 20, "Close")
-    local function idle()
-        glyph:SetVertexColor(unpack(ui.muted))
+    local turn, halo = 0
+    if animateClose then
+        halo = button:CreateTexture(nil, "BACKGROUND")
+        halo:SetTexture(controls .. "SoftGlow.tga")
+        halo:SetVertexColor(1, .08, .04)
+        halo:SetPoint("CENTER", glyph)
+        halo:SetSize(38, 36)
+    end
+    local function draw(value)
+        turn = value
+        local r, g, b = unpack(ui.muted)
+        glyph:SetRotation(-math.pi / 2 * value)
+        glyph:SetVertexColor(r + (1 - r) * value, g + (.29 - g) * value, b + (.22 - b) * value)
+        halo:SetAlpha(.58 * value)
+    end
+    local function setHover(hovered)
+        if not halo then glyph:SetVertexColor(unpack(hovered and ui.gold or ui.muted)); return end
+        local from, goal = turn, hovered and 1 or 0
+        ui.transition(button, hovered and .36 or .25, function(t) draw(from + (goal - from) * t) end)
+    end
+    local function leave()
         glyph:SetAlpha(1)
         if tooltip and GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+    end
+    local function idle()
+        if halo then
+            ui.stopTransition(button)
+            draw(0)
+        else glyph:SetVertexColor(unpack(ui.muted)) end
+        leave()
     end
     idle()
     button:SetScript("OnClick", onClick)
     button:SetScript("OnEnter", function(self)
-        glyph:SetVertexColor(unpack(ui.gold))
+        setHover(true)
         if tooltip then
             ui.setTooltipOwner(self)
             ui.tooltipTitle(atlas.L(tooltip))
             ui.showTooltip(self)
         end
     end)
-    button:SetScript("OnLeave", idle)
+    button:SetScript("OnLeave", function() setHover(false); leave() end)
     button:SetScript("OnHide", idle)
     button:SetScript("OnMouseDown", function(_, key)
         if key == "LeftButton" then glyph:SetAlpha(.65) end
@@ -1376,8 +1444,22 @@ function ui.dropdownArrow(parent, x, y, size)
     local right = ui.fill(arrow, size * .4, size * .45, size * .4, thickness, ui.gold)
     left:SetDrawLayer("ARTWORK")
     right:SetDrawLayer("ARTWORK")
-    left:SetRotation(-math.pi / 4)
-    right:SetRotation(math.pi / 4)
+    local angle
+    local function draw(value)
+        angle = value
+        left:SetRotation(angle)
+        right:SetRotation(-angle)
+    end
+    function arrow:SetUp(up, animate)
+        local from, goal = angle, up and math.pi / 4 or -math.pi / 4
+        if animate and self:IsVisible() then
+            ui.transition(self, .14, function(t) draw(from + (goal - from) * t) end)
+        else
+            ui.stopTransition(self)
+            draw(goal)
+        end
+    end
+    arrow:SetUp(false)
     function arrow:SetColor(color)
         left:SetColorTexture(unpack(color)); right:SetColorTexture(unpack(color))
     end
@@ -1497,26 +1579,27 @@ end
 
 local flatButtonUV = { 2, 7, 9, 14 }
 
-function ui.stopTransition(frame)
-    local timer = frame.atlasTransition
+function ui.stopTransition(frame, channel)
+    local timer = frame[channel or "atlasTransition"]
     if timer then timer:SetScript("OnUpdate", nil) end
 end
 
-function ui.transition(frame, duration, draw)
-    local timer = frame.atlasTransition
+function ui.transition(frame, duration, draw, channel)
+    channel = channel or "atlasTransition"
+    local timer = frame[channel]
     if not timer then
         timer = CreateFrame("Frame", nil, frame)
         timer:EnableMouse(false)
-        frame.atlasTransition = timer
+        frame[channel] = timer
     end
     local age = 0
     timer:SetScript("OnUpdate", function(self, elapsed)
         age = age + elapsed
         local t = math.min(age / duration, 1)
         if t == 1 then self:SetScript("OnUpdate", nil) end
-        draw(t * (2 - t))
+        draw(t * (2 - t), t)
     end)
-    draw(0)
+    draw(0, 0)
 end
 
 function ui.flatButtonSkin(button, primary, warmFill)
@@ -1602,6 +1685,44 @@ function ui.flatButtonSkin(button, primary, warmFill)
         if skin.onStateChanged then skin.onStateChanged(enabled, gold, hovered) end
     end
     skin.paint = paint
+    function skin:animatePress()
+        -- Inset the skin only. The hit area, menu anchors and font size stay fixed.
+        local amount, pressing = 0, false
+        local function draw(value)
+            amount = value
+            local x, y = 2 * value, 1.25 * value
+            topLeft:SetPoint("TOPLEFT", button, "TOPLEFT", x, -y)
+            topRight:SetPoint("TOPRIGHT", button, "TOPRIGHT", -x, -y)
+            bottomLeft:SetPoint("BOTTOMLEFT", button, "BOTTOMLEFT", x, y)
+            bottomRight:SetPoint("BOTTOMRIGHT", button, "BOTTOMRIGHT", -x, y)
+        end
+        local function release()
+            if pressing or amount == 0 then return end
+            local from = amount
+            ui.transition(button, .15, function(t) draw(from * (1 - t)) end, "atlasPress")
+        end
+        button:HookScript("OnMouseDown", function(_, key)
+            if key ~= "LeftButton" or not button:IsEnabled() then return end
+            local from = amount
+            pressing = true
+            ui.transition(button, .065, function(t)
+                draw(from + (1 - from) * t)
+                if t == 1 then
+                    pressing = false
+                    if not pressed then release() end
+                end
+            end, "atlasPress")
+        end)
+        button:HookScript("OnMouseUp", function(_, key) if key == "LeftButton" then release() end end)
+        button:HookScript("OnLeave", release)
+        local function reset()
+            ui.stopTransition(button, "atlasPress")
+            pressing = false
+            draw(0)
+        end
+        button:HookScript("OnHide", reset)
+        button:HookScript("OnDisable", reset)
+    end
     function skin:animateSelection()
         if selection then return end
         selection = {}
@@ -1716,20 +1837,107 @@ function ui.action(parent, x, y, w, h, label, icon, callback, field, warmFill)
     return button
 end
 
+local function journalTabRule(tab, w, h)
+    local rule = ui.place(CreateFrame("Frame", nil, tab), tab, 3, h - 1, w - 6, 2)
+    rule:EnableMouse(false)
+    local clear = CreateColor(.78, .51, .19, 0)
+    local gold = CreateColor(.98, .78, .39, .95)
+    for _, left in ipairs({ true, false }) do
+        local line = rule:CreateTexture(nil, "ARTWORK")
+        line:SetColorTexture(1, 1, 1)
+        line:SetHeight(1)
+        line:SetPoint(left and "LEFT" or "RIGHT", rule, left and "LEFT" or "RIGHT")
+        line:SetPoint(left and "RIGHT" or "LEFT", rule, "CENTER", left and -8 or 8, 0)
+        line:SetGradient("HORIZONTAL", left and clear or gold, left and gold or clear)
+    end
+    local jewel = rule:CreateTexture(nil, "ARTWORK")
+    jewel:SetSize(7, 7)
+    jewel:SetPoint("CENTER")
+    jewel:SetColorTexture(unpack(ui.gold))
+    jewel:SetRotation(math.pi / 4)
+    local inset = rule:CreateTexture(nil, "OVERLAY")
+    inset:SetSize(3, 3)
+    inset:SetPoint("CENTER")
+    inset:SetColorTexture(unpack(ui.ink))
+    inset:SetRotation(math.pi / 4)
+    return rule
+end
+
+-- The coordinates follow the spine and path in the 32 px Book and Route icons.
+local function journalTabMotion(tab, icon, size)
+    local layer = CreateFrame("Frame", nil, tab)
+    layer:SetAllPoints(tab.glyph)
+    layer:EnableMouse(false)
+    layer:Hide()
+    local scale, parts = size / 32, {}
+    if icon == "Book" then
+        -- Narrow strips let the outer edge lift while the page stays bound at the spine.
+        for i = 1, 8 do
+            local strip = layer:CreateTexture(nil, "ARTWORK")
+            strip:SetColorTexture(1, .71 + .03 * i, .31 + .055 * i)
+            parts[i] = strip
+        end
+        function layer:draw(t)
+            local angle = math.pi * t
+            local lift, span = math.sin(angle), 11 * math.cos(angle)
+            local last = 0
+            for i, strip in ipairs(parts) do
+                local u = i / #parts
+                local x = span * u + 2 * lift * math.sin(math.pi * u)
+                local rise = 2 * u + lift * (5 * u + 2 * math.sin(math.pi * u))
+                strip:SetPoint("TOPLEFT", self, "TOPLEFT", (16.5 + math.min(last, x)) * scale, (rise - 8.5) * scale)
+                strip:SetSize(math.abs(x - last) * scale + .45, 17 * scale)
+                last = x
+            end
+            self:SetAlpha(.88 * math.min(1, t * 7, (1 - t) * 7))
+        end
+    else
+        local path = { { 7.5, 25, 0 }, { 19.5, 17.5, .39 }, { 11.5, 13.5, .63 }, { 23.5, 7, 1 } }
+        for i = 1, 7 do
+            local spark = layer:CreateTexture(nil, "ARTWORK")
+            spark:SetTexture(controls .. "SoftGlow.tga")
+            spark:SetSize(i == 1 and 9 or 6, i == 1 and 9 or 6)
+            spark:SetVertexColor(1, 1 - .04 * i, 1 - .12 * i)
+            spark:SetAlpha(1 - (i - 1) / 7)
+            parts[i] = spark
+        end
+        function layer:draw(t)
+            for i, spark in ipairs(parts) do
+                local p = math.max(0, math.min(1, t * 1.15 - (i - 1) * .035))
+                local segment = p < path[2][3] and 1 or p < path[3][3] and 2 or 3
+                local a, b = path[segment], path[segment + 1]
+                local u = (p - a[3]) / (b[3] - a[3])
+                spark:SetPoint("CENTER", self, "TOPLEFT", (a[1] + (b[1] - a[1]) * u) * scale,
+                    -(a[2] + (b[2] - a[2]) * u) * scale)
+            end
+            self:SetAlpha(math.min(1, t * 12, (1 - t) * 9))
+        end
+    end
+    return layer
+end
+
 function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCaption, slideGroup)
     local tab = ui.place(CreateFrame("Button", nil, parent), parent, x, y, w, h)
+    local navigation = slideGroup and slideGroup.journalNavigation
+    local ornate = navigation or slideGroup and slideGroup.ornate
+    local glyphSize = navigation and 23 or 18
     local glow = tab:CreateTexture(nil, "BACKGROUND")
     glow:SetPoint("BOTTOM", tab, "BOTTOM", 0, -5)
     glow:SetHeight(14)
     glow:SetTexture(controls .. "SoftGlow.tga")
     glow:SetVertexColor(1, .65, .20)
-    local edge = ui.fill(tab, 3, h - 1, w - 6, 2, ui.gold)
+    local edge = ornate and journalTabRule(tab, w, h) or ui.fill(tab, 3, h - 1, w - 6, 2, ui.gold)
+    if ornate then
+        glow:ClearAllPoints()
+        glow:SetPoint("CENTER", edge)
+        glow:SetHeight(22)
+    end
     if label then
         tab.caption = ui.text(tab, 0, 0, w, h, 15, label)
         tab.caption:SetMaxLines(1)
         if centerCaption or not icon then tab.caption:SetJustifyH("CENTER") end
     end
-    if icon then tab.glyph = ui.icon(tab, 0, 0, 18, icon) end
+    if icon then tab.glyph = ui.icon(tab, 0, 0, glyphSize, icon) end
     local sliding
     local function layoutContents(width)
         local inset = math.max(4, math.floor((width - 102) / 2))
@@ -1737,11 +1945,11 @@ function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCapt
         local captionLeft = icon and inset + 24 or 3
         local captionWidth = width - captionLeft - 3
         if centerCaption and tab.caption then
-            local glyphSpace = icon and 24 or 0
+            local glyphSpace = icon and glyphSize + 6 or 0
             captionLeft = glyphSpace + 3
-            captionWidth = width - 2 * captionLeft
+            captionWidth = width - captionLeft - 3
             local textWidth = math.min(captionWidth, tab.caption:GetUnboundedStringWidth())
-            glyphLeft = (width - textWidth) / 2 - glyphSpace
+            glyphLeft = (width - textWidth - glyphSpace) / 2
         end
         if not sliding then edge:SetWidth(width - 6) end
         glow:SetWidth(width * .75)
@@ -1765,12 +1973,42 @@ function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCapt
     end
     tab:setTabWidth(w)
     local active, hovered = false, false
-    local function paint()
-        glow:SetAlpha((active and .36 or hovered and .13 or 0) * (glowScale or 1))
-        edge:SetAlpha(active and 1 or hovered and .35 or 0)
-        if tab.glyph then tab.glyph:SetVertexColor(unpack((active or hovered) and ui.gold or ui.muted)) end
-        if tab.caption then tab.caption:SetTextColor(unpack((active or hovered) and ui.paper or ui.muted)) end
+    local gear, turn = icon == "Settings", 0
+    local halo
+    if navigation or gear then
+        halo = tab:CreateTexture(nil, "BACKGROUND")
+        halo:SetTexture(controls .. "SoftGlow.tga")
+        halo:SetVertexColor(1, .61, .15)
+        halo:SetPoint("CENTER", tab.glyph)
+        halo:SetSize(44, 36)
     end
+    local function paint()
+        local hover = gear and turn or hovered and 1 or 0
+        glow:SetAlpha((active and .36 or .13 * hover) * (glowScale or 1))
+        edge:SetAlpha(active and 1 or .35 * hover)
+        if gear then
+            local tint = active and 1 or turn
+            local muted, gold = ui.muted, ui.gold
+            tab.glyph:SetRotation(-math.pi / 3 * turn)
+            tab.glyph:SetVertexColor(muted[1] + (gold[1] - muted[1]) * tint,
+                muted[2] + (gold[2] - muted[2]) * tint, muted[3] + (gold[3] - muted[3]) * tint)
+            halo:SetAlpha(.22 * tint + .24 * turn)
+        elseif tab.glyph then
+            tab.glyph:SetVertexColor(unpack((active or hovered) and ui.gold or ui.muted))
+            if halo then halo:SetAlpha(active and .24 or hovered and .14 or 0) end
+        end
+        if tab.caption then
+            local color = ornate and active and ui.gold or (active or hovered) and ui.paper or ui.muted
+            tab.caption:SetTextColor(unpack(color))
+        end
+    end
+    local motion = navigation and journalTabMotion(tab, icon, glyphSize)
+    local function settleGlyph()
+        ui.stopTransition(tab, "atlasGlyph")
+        motion:Hide()
+        paint()
+    end
+    if navigation then tab:HookScript("OnHide", settleGlyph) end
     local function resetUnderline()
         ui.stopTransition(tab)
         sliding = nil
@@ -1778,18 +2016,46 @@ function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCapt
         edge:SetPoint("TOPLEFT", tab, "TOPLEFT", 3, 1 - h)
         edge:SetWidth(tab:GetWidth() - 6)
     end
+    local function slideUnderline(left, width)
+        local origin = tab:GetLeft()
+        if not left or not origin or not active or not tab:IsVisible() then return end
+        local start = left - origin
+        sliding = true
+        ui.transition(tab, .16, function(t)
+            if t == 1 then resetUnderline(); return end
+            edge:ClearAllPoints()
+            edge:SetPoint("TOPLEFT", tab, "TOPLEFT", start + (3 - start) * t, 1 - h)
+            edge:SetWidth(width + (tab:GetWidth() - 6 - width) * t)
+        end)
+    end
     function tab:setActive(value)
+        local previous = slideGroup and slideGroup.current
         if slideGroup then
             if value then slideGroup.current = self
             elseif slideGroup.current == self then slideGroup.current = nil end
             if active and not value then resetUnderline() end
         end
+        local changed = active ~= value
         active = value
         paint()
+        if navigation and changed then
+            if not active or not self:IsVisible() then settleGlyph(); return end
+            if previous and previous ~= self and previous:IsVisible() then
+                slideUnderline(previous.underline:GetLeft(), previous.underline:GetWidth())
+            end
+            motion:Show()
+            ui.transition(self, icon == "Book" and .55 or .78, function(_, t)
+                if t == 1 then settleGlyph(); return end
+                motion:draw(t)
+                halo:SetAlpha(.24 + .18 * math.sin(math.pi * t))
+            end, "atlasGlyph")
+        end
     end
     if slideGroup then
         tab.underline = edge
         tab:HookScript("OnHide", resetUnderline)
+    end
+    if slideGroup and not navigation then
         tab:SetScript("OnClick", function(self, ...)
             local previous = slideGroup.current
             local left, width
@@ -1797,22 +2063,25 @@ function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCapt
                 left, width = previous.underline:GetLeft(), previous.underline:GetWidth()
             end
             callback(self, ...)
-            local origin = self:GetLeft()
-            if not left or not origin or not active or not self:IsVisible() then return end
-            local start = left - origin
-            sliding = true
-            ui.transition(self, .16, function(t)
-                if t == 1 then resetUnderline(); return end
-                edge:ClearAllPoints()
-                edge:SetPoint("TOPLEFT", self, "TOPLEFT", start + (3 - start) * t, 1 - h)
-                edge:SetWidth(width + (self:GetWidth() - 6 - width) * t)
-            end)
+            slideUnderline(left, width)
         end)
     else tab:SetScript("OnClick", callback) end
-    tab:SetScript("OnEnter", function() hovered = true; paint() end)
-    local function leave() hovered = false; paint() end
-    tab:SetScript("OnLeave", leave)
-    tab:SetScript("OnHide", leave)
+    local function setHover(value)
+        hovered = value
+        if not gear then paint(); return end
+        local from, goal = turn, value and 1 or 0
+        ui.transition(tab, value and .36 or .25, function(t)
+            turn = from + (goal - from) * t
+            paint()
+        end, "atlasGlyph")
+    end
+    tab:SetScript("OnEnter", function() setHover(true) end)
+    tab:SetScript("OnLeave", function() setHover(false) end)
+    tab:SetScript("OnHide", function()
+        if gear then ui.stopTransition(tab, "atlasGlyph"); turn = 0 end
+        hovered = false
+        paint()
+    end)
     paint()
     return tab
 end

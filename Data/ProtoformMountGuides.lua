@@ -10,15 +10,15 @@ end
 
 -- https://www.wowhead.com/quest=64829 and https://www.wowhead.com/quest=65427
 local commonPoints = {
-    pt(.338, .495, "Шифровальная консоль", "Cypher Console"),
+    pt(.338, .495, "Шифровальная консоль", "Cypher Console", 181397),
     pt(.614, .515, "Старейшина Амир", "Elder Amir", 180630),
     pt(.684, .302, "Вход в кузницу транспорта", "Mount forge entrance"),
     pt(.702, .286, "Кузница транспорта", "Mount synthesis forge"),
 }
 local unlock = {
-    title = "С чего начать", englishTitle = "Getting started",
-    text = "Если кузница транспорта уже открыта, переходи к схеме. Чтобы открыть её впервые, заверши третью главу кампании {zone:1970:Зерет Мортиса}. На шифровальной консоли {point:1} изучи «Понимание сопранийского». {npc:2} даст задание {quest:64829:В поисках Тали}. Пройди его цепочку. Затем выполни {quest:65426:Утраченный компонент} и {quest:65427:Новый архитектор}. Если продолжения ещё нет, вернись после ежедневного сброса.",
-    englishText = "If you already have the mount forge, skip to the schematic. To unlock it, finish chapter three of the {zone:1970:Zereth Mortis} campaign and research Sopranian Understanding at the Cypher Console {point:1}. Accept {quest:64829:Finding Tahli} from {npc:2:Elder Amir} and finish the quest line. Follow up with {quest:65426:The Lost Component} and {quest:65427:A New Architect}. If the follow-up is unavailable, return after the daily reset.",
+    title = "С чего начать", englishTitle = "Getting started", completionStep = 65427,
+    text = "Если кузница транспорта уже открыта, переходи к схеме. Чтобы открыть её впервые, заверши третью главу кампании {zone:1970:Зерет Мортиса}. Для исследования «Понимание сопранийского» тебе нужна {npc:1}. {npc:2} даст задание {quest:64829:В поисках Тали}. Пройди его цепочку. Затем выполни {quest:65426:Утраченный компонент} и {quest:65427:Новый архитектор}. Если продолжения ещё нет, вернись после ежедневного сброса.",
+    englishText = "If you already have the mount forge, skip to the schematic. To unlock it, finish chapter three of the {zone:1970:Zereth Mortis} campaign and research Sopranian Understanding at the {npc:1}. Accept {quest:64829:Finding Tahli} from {npc:2:Elder Amir} and finish the quest line. Follow up with {quest:65426:The Lost Component} and {quest:65427:A New Architect}. If the follow-up is unavailable, return after the daily reset.",
 }
 
 local function materials(slots, route, english)
@@ -36,6 +36,9 @@ end
 
 local function register(id, spell, route)
     local reward = atlas.mountRewardItems[id][1]
+    local schematicQuest, name, englishName = unpack(route.schematicQuest)
+    local questLink = ("{quest:%d:%s}"):format(schematicQuest, name)
+    local englishQuestLink = ("{quest:%d:%s}"):format(schematicQuest, englishName)
     local slots = atlas.protoformMountRecipes[reward.item].slots
     local points = { unpack(commonPoints) }
     for _, point in ipairs(route.points) do points[#points + 1] = point end
@@ -43,14 +46,14 @@ local function register(id, spell, route)
         spell = spell, points = points,
         sections = {
             unlock,
-            { title = "Где взять схему", englishTitle = "Find the schematic",
+            { title = "Где взять схему", englishTitle = "Find the schematic", completionStep = schematicQuest,
                 text = route.schematicItem .. "\n" .. route.schematic,
                 englishText = route.englishSchematicItem .. "\n" .. route.englishSchematic },
             { title = "Что собрать", englishTitle = "Gather the materials",
                 text = materials(slots, route, false), englishText = materials(slots, route, true) },
-            { title = "Собрать маунта", englishTitle = "Synthesize the mount",
-                text = ("Войди в хранилище {point:3}. У кузницы транспорта {point:4} сдай %s, чтобы изучить рецепт. Выбери его в меню кузницы, создай {item:%d:%s} и используй предмет из сумки."):format(route.questLink, reward.item, reward.name),
-                englishText = ("Enter the Protoform Repository {point:3}. At the mount forge inside {point:4}, turn in %s to learn the recipe. Select it in the forge menu, synthesize {item:%d:%s}, then use the item in your bags."):format(route.englishQuestLink, reward.item, reward.englishName) },
+            { title = "Собрать маунта", englishTitle = "Synthesize the mount", completionMount = id,
+                text = ("Войди в хранилище {point:3}. Внутри {npcID:181135:Интерфейс сервитора} {point:4} принимает %s и открывает рецепт. Выбери рецепт в меню кузницы и создай {item:%d:%s}."):format(questLink, reward.item, reward.name),
+                englishText = ("Enter the Protoform Repository {point:3}. Turn in %s to the {npcID:181135:Servitor Interface} {point:4} inside to learn the recipe. Select the recipe in the forge menu and synthesize {item:%d:%s}."):format(englishQuestLink, reward.item, reward.englishName) },
         },
     }
 end
@@ -58,7 +61,7 @@ end
 -- https://www.wowhead.com/item=189458 · https://www.wowhead.com/item=189180 · https://www.wowhead.com/item=189150
 register(1430, 342668, {
     schematicItem = "{item:189458:Схема: крылатый охотник пустыни}", englishSchematicItem = "{item:189458:Schematic: Desertwing Hunter}",
-    questLink = "{quest:65381:Воссоздание схемы «Крылатый охотник пустыни»}", englishQuestLink = "{quest:65381:Schematic Reassimilation: Desertwing Hunter}",
+    schematicQuest = { 65381, "Воссоздание схемы «Крылатый охотник пустыни»", "Schematic Reassimilation: Desertwing Hunter" },
     points = {
         pt(.620, .435, "Схема на колонне", "Schematic on the pillar"),
         pt(.609, .430, "Вороватая раптора", "Thieving Raptora", 185266),
@@ -77,14 +80,14 @@ register(1430, 342668, {
 -- https://www.wowhead.com/item=189176 and https://www.wowhead.com/item=187635
 register(1431, 342671, {
     schematicItem = "{item:189455:Схема: светлый королевский сервид}", englishSchematicItem = "{item:189455:Schematic: Pale Regal Cervid}",
-    questLink = "{quest:65375:Воссоздание схемы «Светлый королевский сервид»}", englishQuestLink = "{quest:65375:Schematic Reassimilation: Pale Regal Cervid}",
+    schematicQuest = { 65375, "Воссоздание схемы «Светлый королевский сервид»", "Schematic Reassimilation: Pale Regal Cervid" },
     points = {
         pt(.702, .286, "Интерфейс сервитора", "Servitor Interface", 181135),
         pt(.466, .110, "Подчиненный разрушитель миров", "Dominated Worldbreaker", 183249),
         pt(.500, .680, "Читали Старейший", "Chitali the Eldest", 183596),
     },
-    schematic = "Заверши все исследования на шифровальной консоли {point:1}, чтобы получить |cffffff00|Hachievement:15402|h[Шифры Предвечных]|h|r. Проверь почту персонажа, завершившего исследование. Если письма со схемой нет, в кузнице транспорта её бесплатно выдаст {npc:5}.",
-    englishSchematic = "Complete every research at the Cypher Console {point:1} to earn |cffffff00|Hachievement:15402|h[Cyphers of the First Ones]|h|r. Check the mailbox on the character who finished the research. If the schematic is missing, pick it up for free from the {npc:5:Servitor Interface} at the mount forge.",
+    schematic = "Когда {npc:1} завершит все исследования, ты получишь |cffffff00|Hachievement:15402|h[Шифры Предвечных]|h|r. Проверь почту персонажа, завершившего исследование. Если письма со схемой нет, в кузнице транспорта её бесплатно выдаст {npc:5}.",
+    englishSchematic = "Complete every research at the {npc:1} to earn |cffffff00|Hachievement:15402|h[Cyphers of the First Ones]|h|r. Check the mailbox on the character who finished the research. If the schematic is missing, pick it up for free from the {npc:5:Servitor Interface} at the mount forge.",
     rare = "добыча с подчинённых автомов на северо-западном острове. Одна из целей — {npc:6}.",
     englishRare = "loot dominated automa on Antecedent Isle, including enemies named {npc:6}.",
     lattice = "добыча с сервидов вдоль южной части кольцевой дороги. Одна из целей — {npc:7}. Матрицу также можно купить на аукционе.",
@@ -96,7 +99,7 @@ register(1431, 342671, {
 -- https://www.wowhead.com/item=189180 and https://www.wowhead.com/item=189154
 register(1433, 342678, {
     schematicItem = "{item:189472:Схема: Веспоид-стрекотун}", englishSchematicItem = "{item:189472:Schematic: Vespoid Flutterer}",
-    questLink = "{quest:65395:Воссоздание схемы «Веспоид-стрекотун»}", englishQuestLink = "{quest:65395:Schematic Reassimilation: Vespoid Flutterer}",
+    schematicQuest = { 65395, "Воссоздание схемы «Веспоид-стрекотун»", "Schematic Reassimilation: Vespoid Flutterer" },
     points = {
         pt(.503, .271, "Схема на верхней площадке", "Schematic on the upper platform"),
         pt(.504, .285, "Начало подъёма", "Start of the climb"),
@@ -119,7 +122,7 @@ register(1433, 342678, {
 -- https://www.wowhead.com/item=189145 and https://www.wowhead.com/npc=185487
 register(1448, 346719, {
     schematicItem = "{item:189461:Схема: серенада}", englishSchematicItem = "{item:189461:Schematic: Serenade}",
-    questLink = "{quest:65384:Воссоздание схемы «Серенада»}", englishQuestLink = "{quest:65384:Schematic Reassimilation: Serenade}",
+    schematicQuest = { 65384, "Воссоздание схемы «Серенада»", "Schematic Reassimilation: Serenade" },
     points = {
         pt(.809, .534, "Вход в Гробницу Предвечных", "Sepulcher of the First Ones entrance"),
         pt(.454, .326, "Схема на цепи", "Schematic on the chain", nil, 2047, "Гробница Предвечных", "Sepulcher of the First Ones"),
@@ -140,7 +143,7 @@ register(1448, 346719, {
 -- ATT Instances: map 2061, 63.2, 51.9; https://www.wowhead.com/item=189172; https://www.wowhead.com/item=189156
 register(1523, 359230, {
     schematicItem = "{item:189476:Схема: нюхач кристаллов}", englishSchematicItem = "{item:189476:Schematic: Curious Crystalsniffer}",
-    questLink = "{quest:65399:Воссоздание схемы «Любопытный нюхач кристаллов»}", englishQuestLink = "{quest:65399:Schematic Reassimilation: Curious Crystalsniffer}",
+    schematicQuest = { 65399, "Воссоздание схемы «Любопытный нюхач кристаллов»", "Schematic Reassimilation: Curious Crystalsniffer" },
     points = {
         pt(.809, .534, "Вход в Гробницу Предвечных", "Sepulcher of the First Ones entrance"),
         pt(.6318, .5192, "Схема во втором зале", "Schematic in the second room", nil, 2061, "Гробница Предвечных", "Sepulcher of the First Ones"),
@@ -162,7 +165,7 @@ register(1523, 359230, {
 -- https://www.wowhead.com/item=189175 and https://www.wowhead.com/item=187781
 register(1524, 359231, {
     schematicItem = "{item:189477:Схема: потемневшая вомбата}", englishSchematicItem = "{item:189477:Schematic: Darkened Vombata}",
-    questLink = "{quest:65400:Воссоздание схемы «Потемневшая вомбата»}", englishQuestLink = "{quest:65400:Schematic Reassimilation: Darkened Vombata}",
+    schematicQuest = { 65400, "Воссоздание схемы «Потемневшая вомбата»", "Schematic Reassimilation: Darkened Vombata" },
     points = {
         pt(.642, .356, "Схема в верхней клетке", "Schematic in the upper cage"),
         pt(.809, .534, "Вход в Гробницу Предвечных", "Sepulcher of the First Ones entrance"),
@@ -172,8 +175,8 @@ register(1524, 359231, {
     },
     schematic = "Подлети к обломку колонны рядом с подвешенной клеткой {point:5}. Перейди с колонны в верхнюю клетку и забери схему внутри. Без полёта до колонны можно добраться «Вратами теней» или с помощью гоблинского планера.",
     englishSchematic = "Fly to the broken pillar beside the suspended cage {point:5}. Step from the pillar into the upper cage and collect the schematic inside. Without flying, you can reach the pillar with Door of Shadows or a Goblin Glider Kit.",
-    rare = "войди в Гробницу Предвечных {point:6} на обычной сложности или выше. После Бдительного Стража пройди к залу Зи'мокса. Твоя цель — {npc:7}. Подведи к нему как минимум трёх брокеров. Убей его, когда на нём появится эффект отключения защиты, и открой ближайший Тайник с ценностями с помощью {item:190727:Сфера отключения защиты}. Альтернатива — случайная добыча из {item:187781:Припасы Олеа} у {npc:8} после цепочки {quest:65219:Джиро – герой!}.",
-    englishRare = "enter the Sepulcher of the First Ones {point:6} on Normal or higher. After the Vigilant Guardian, head toward Xy'mox's room. Bring at least three broker enemies close to {npc:7:Taskmaster Xy'pro}. Kill him while Security Override is active and open the nearby High Value Cache with the {item:190727:Security Override Orb}. Alternatively, try the {item:187781:Olea Cache} sold by {npc:8:Olea Manu} after the {quest:65219:Jiro to Hero} quest line.",
+    rare = "войди в Гробницу Предвечных {point:6} на обычной сложности или выше. После Бдительного Стража пройди к залу Зи'мокса. Твоя цель — {npc:7}. Подведи к нему как минимум трёх брокеров. Убей его, когда на нём появится эффект отключения защиты, и открой ближайший {object:375893:Тайник с ценностями} с помощью {item:190727:Сфера отключения защиты}. Альтернатива — случайная добыча из {item:187781:Припасы Олеа} у {npc:8} после цепочки {quest:65219:Джиро – герой!}.",
+    englishRare = "enter the Sepulcher of the First Ones {point:6} on Normal or higher. After the Vigilant Guardian, head toward Xy'mox's room. Bring at least three broker enemies close to {npc:7:Taskmaster Xy'pro}. Kill him while Security Override is active and open the nearby {object:375893:High Value Cache} with the {item:190727:Security Override Orb}. Alternatively, try the {item:187781:Olea Cache} sold by {npc:8:Olea Manu} after the {quest:65219:Jiro to Hero} quest line.",
     lattice = "добыча с вомбат к юго-востоку от Укрытия. Одна из целей — {npc:9}. Матрицу также можно купить на аукционе.",
     englishLattice = "loot vombata southeast of Haven, including the {npc:9}, or buy it at the Auction House.",
 })
@@ -182,7 +185,7 @@ register(1524, 359231, {
 -- https://www.wowhead.com/quest=65401, https://www.wowhead.com/item=189174 and https://www.wowhead.com/item=189156
 register(1525, 359232, {
     schematicItem = "{item:189478:Схема: роскошная вомбата}", englishSchematicItem = "{item:189478:Schematic: Adorned Vombata}",
-    questLink = "{quest:65401:Воссоздание схемы «Роскошная вомбата»}", englishQuestLink = "{quest:65401:Schematic Reassimilation: Adorned Vombata}",
+    schematicQuest = { 65401, "Воссоздание схемы «Роскошная вомбата»", "Schematic Reassimilation: Adorned Vombata" },
     points = {
         pt(.3834, .7798, "Вход в долину", "Way into the valley"),
         pt(.372, .782, "Та Фен", "Tah Fen", 185293),
@@ -202,7 +205,7 @@ register(1525, 359232, {
 -- https://www.wowhead.com/item=189178 and https://www.wowhead.com/item=187635
 register(1526, 359278, {
     schematicItem = "{item:189457:Схема: бегущий со смертью}", englishSchematicItem = "{item:189457:Schematic: Deathrunner}",
-    questLink = "{quest:65380:Воссоздание схемы «Бегущий со смертью»}", englishQuestLink = "{quest:65380:Schematic Reassimilation: Deathrunner}",
+    schematicQuest = { 65380, "Воссоздание схемы «Бегущий со смертью»", "Schematic Reassimilation: Deathrunner" },
     points = {
         pt(.706, .273, "Хранилище репозитория", "Repository Vault"),
         pt(.809, .534, "Вход в Гробницу Предвечных", "Sepulcher of the First Ones entrance"),
@@ -222,7 +225,7 @@ register(1526, 359278, {
 -- https://www.wowhead.com/item=189175 and https://www.wowhead.com/item=187635
 register(1528, 359277, {
     schematicItem = "{item:189456:Схема: расколотый зеретский бегун}", englishSchematicItem = "{item:189456:Schematic: Sundered Zerethsteed}",
-    questLink = "{quest:65379:Воссоздание схемы «Расколотый зеретский бегун»}", englishQuestLink = "{quest:65379:Schematic Reassimilation: Sundered Zerethsteed}",
+    schematicQuest = { 65379, "Воссоздание схемы «Расколотый зеретский бегун»", "Schematic Reassimilation: Sundered Zerethsteed" },
     points = {
         pt(.606, .305, "Тайник Верных Утробе", "Mawsworn Cache"),
         pt(.809, .534, "Вход в Гробницу Предвечных", "Sepulcher of the First Ones entrance"),
@@ -232,8 +235,8 @@ register(1528, 359277, {
     },
     schematic = "В Бескрайних песках расчисти проход между двумя клетками и открой Тайник Верных Утробе {point:5}. Если тайник уже открыт, ищи схему на земле между клетками.",
     englishSchematic = "Clear the enemies between two cages in the Endless Sands and open the Mawsworn Cache {point:5}. If you've already opened the treasure, look for the schematic on the ground between the cages.",
-    rare = "войди в Гробницу Предвечных {point:6} на обычной сложности или выше. После Бдительного Стража пройди к залу Зи'мокса. Твоя цель — {npc:7}. Подведи к нему как минимум трёх брокеров. Убей его, когда на нём появится эффект отключения защиты, и открой ближайший Тайник с ценностями с помощью {item:190727:Сфера отключения защиты}. Альтернатива — случайная добыча из {item:187781:Припасы Олеа} у {npc:8} после цепочки {quest:65219:Джиро – герой!}.",
-    englishRare = "enter the Sepulcher of the First Ones {point:6} on Normal or higher. After the Vigilant Guardian, head toward Xy'mox's room. Bring at least three broker enemies close to {npc:7:Taskmaster Xy'pro}. Kill him while Security Override is active and open the nearby High Value Cache with the {item:190727:Security Override Orb}. Alternatively, try the {item:187781:Olea Cache} sold by {npc:8:Olea Manu} after the {quest:65219:Jiro to Hero} quest line.",
+    rare = "войди в Гробницу Предвечных {point:6} на обычной сложности или выше. После Бдительного Стража пройди к залу Зи'мокса. Твоя цель — {npc:7}. Подведи к нему как минимум трёх брокеров. Убей его, когда на нём появится эффект отключения защиты, и открой ближайший {object:375893:Тайник с ценностями} с помощью {item:190727:Сфера отключения защиты}. Альтернатива — случайная добыча из {item:187781:Припасы Олеа} у {npc:8} после цепочки {quest:65219:Джиро – герой!}.",
+    englishRare = "enter the Sepulcher of the First Ones {point:6} on Normal or higher. After the Vigilant Guardian, head toward Xy'mox's room. Bring at least three broker enemies close to {npc:7:Taskmaster Xy'pro}. Kill him while Security Override is active and open the nearby {object:375893:High Value Cache} with the {item:190727:Security Override Orb}. Alternatively, try the {item:187781:Olea Cache} sold by {npc:8:Olea Manu} after the {quest:65219:Jiro to Hero} quest line.",
     lattice = "добыча с сервидов вдоль южной части кольцевой дороги. Одна из целей — {npc:9}. Матрицу также можно купить на аукционе.",
     englishLattice = "loot cervids along the southern stretch of the ring road, including {npc:9:Chitali the Eldest}, or buy it at the Auction House.",
 })
@@ -242,7 +245,7 @@ register(1528, 359277, {
 -- https://www.wowhead.com/object=375389 https://www.wowhead.com/item=189173 https://www.wowhead.com/item=189154
 register(1533, 359367, {
     schematicItem = "{item:189475:Схема: выкованный злыдень}", englishSchematicItem = "{item:189475:Schematic: Forged Spiteflyer}",
-    questLink = "{quest:65398:Воссоздание схемы «Выкованный злыдень»}", englishQuestLink = "{quest:65398:Schematic Reassimilation: Forged Spiteflyer}",
+    schematicQuest = { 65398, "Воссоздание схемы «Выкованный злыдень»", "Schematic Reassimilation: Forged Spiteflyer" },
     points = {
         pt(.533, .257, "Схема в гнезде веспоидов", "Schematic in the vespoid hive"),
         pt(.482, .100, "Подчиненный рунодел", "Dominated Runeshaper", 183253),
@@ -260,7 +263,7 @@ register(1533, 359367, {
 -- https://www.wowhead.com/item=189474 https://www.wowhead.com/npc=185502 https://www.wowhead.com/item=189176
 register(1534, 359366, {
     schematicItem = "{item:189474:Схема: Жужа}", englishSchematicItem = "{item:189474:Schematic: Buzz}",
-    questLink = "{quest:65397:Воссоздание схемы «Жужа»}", englishQuestLink = "{quest:65397:Schematic Reassimilation: Buzz}",
+    schematicQuest = { 65397, "Воссоздание схемы «Жужа»", "Schematic Reassimilation: Buzz" },
     points = {
         pt(.420, .342, "Измазанная реликвия", "Pulp-Covered Relic"),
         pt(.534, .258, "Измазанная реликвия", "Pulp-Covered Relic"),
@@ -284,7 +287,7 @@ register(1534, 359366, {
 -- https://www.wowhead.com/item=189473 https://www.wowhead.com/item=187663
 register(1535, 359364, {
     schematicItem = "{item:189473:Схема: Веспоид-бронзокрыл}", englishSchematicItem = "{item:189473:Schematic: Bronzewing Vespoid}",
-    questLink = "{quest:65396:Воссоздание схемы «Веспоид-бронзокрыл»}", englishQuestLink = "{quest:65396:Schematic Reassimilation: Bronzewing Vespoid}",
+    schematicQuest = { 65396, "Воссоздание схемы «Веспоид-бронзокрыл»", "Schematic Reassimilation: Bronzewing Vespoid" },
     points = {
         pt(.506, .319, "Вход в Приют Отягощенных", "Gravid Repose entrance"),
         pt(.4893, .4047, "Схема в конце подъёма", "Schematic at the top of the ramp", nil, 2029, "Приют Отягощенных", "Gravid Repose"),
@@ -304,7 +307,7 @@ register(1535, 359364, {
 -- https://www.wowhead.com/item=189459 https://www.wowhead.com/item=189175 https://www.wowhead.com/item=190727
 register(1536, 359372, {
     schematicItem = "{item:189459:Схема: раптора Утробы}", englishSchematicItem = "{item:189459:Schematic: Mawdapted Raptora}",
-    questLink = "{quest:65382:Воссоздание схемы «Раптора Утробы»}", englishQuestLink = "{quest:65382:Schematic Reassimilation: Mawdapted Raptora}",
+    schematicQuest = { 65382, "Воссоздание схемы «Раптора Утробы»", "Schematic Reassimilation: Mawdapted Raptora" },
     points = {
         pt(.614, .240, "Верный Утробе верзила", "Mawsworn Hulk", 181412),
         pt(.220, .380, "Надсмотрщик Зи'про", "Taskmaster Xy'pro", 185032, 2061, "Гробница Предвечных", "Sepulcher of the First Ones"),
@@ -312,8 +315,8 @@ register(1536, 359372, {
     },
     schematic = "Твоя цель в Бескрайних песках — {npc:5}. Проверь дорожки вокруг метки, чтобы найти больше верзил. Схема выпадает случайно.",
     englishSchematic = "Kill enemies named {npc:5} in the Endless Sands. Follow the paths around the marker to find more hulks, each with a chance to drop the schematic.",
-    rare = "Войди в Гробницу Предвечных на обычной сложности и победи Бдительного стража. На Эфемерных равнинах перед залом Зи'мокса стоит {npc:6}. Подведи к нему три живых ближайших противника и добей его, когда на нём появится эффект отключения защиты от трёх зарядов синергии. Подбери {item:190727:Сфера отключения защиты}, используй её у ближайшего «Тайника с ценностями» и открой тайник. Добыча из тайника доступна раз в неделю.",
-    englishRare = "Enter Sepulcher of the First Ones on Normal and defeat the Vigilant Guardian. Find {npc:6:Taskmaster Xy'pro} on the Ephemeral Plains before Xy'mox's room. Bring three nearby enemies to him, keep them alive and kill him while three stacks of Synergy grant him Security Override. Loot the {item:190727:Security Override Orb}, use it beside the High Value Cache and open the cache. You can loot the cache once per week.",
+    rare = "Войди в Гробницу Предвечных на обычной сложности и победи Бдительного стража. На Эфемерных равнинах перед залом Зи'мокса стоит {npc:6}. Подведи к нему три живых ближайших противника и добей его, когда на нём появится эффект отключения защиты от трёх зарядов синергии. Подбери {item:190727:Сфера отключения защиты}, используй её у ближайшего {object:375893:Тайник с ценностями} и открой тайник. Добыча из тайника доступна раз в неделю.",
+    englishRare = "Enter Sepulcher of the First Ones on Normal and defeat the Vigilant Guardian. Find {npc:6:Taskmaster Xy'pro} on the Ephemeral Plains before Xy'mox's room. Bring three nearby enemies to him, keep them alive and kill him while three stacks of Synergy grant him Security Override. Loot the {item:190727:Security Override Orb}, use it beside the {object:375893:High Value Cache} and open the cache. You can loot the cache once per week.",
     lattice = "добыча с раптор. Одна из целей — {npc:7}. Матрицу также можно купить на аукционе.",
     englishLattice = "Kill raptoras such as the {npc:7}, or buy it at the Auction House.",
 })
@@ -322,7 +325,7 @@ register(1536, 359372, {
 -- https://www.wowhead.com/item=187668 https://www.wowhead.com/item=189173 https://www.wowhead.com/item=189150
 register(1537, 359373, {
     schematicItem = "{item:189460:Схема: раптора-охотница}", englishSchematicItem = "{item:189460:Schematic: Raptora Swooper}",
-    questLink = "{quest:65383:Воссоздание схемы «Раптора-охотница»}", englishQuestLink = "{quest:65383:Schematic Reassimilation: Raptora Swooper}",
+    schematicQuest = { 65383, "Воссоздание схемы «Раптора-охотница»", "Schematic Reassimilation: Raptora Swooper" },
     points = {
         pt(.6574, .3593, "Вход в зал формовки", "Chamber of Shaping entrance"),
         pt(.674, .402, "Схема на столе", "Schematic on the table"),
@@ -341,7 +344,7 @@ register(1537, 359373, {
 -- https://www.wowhead.com/quest=66042 https://www.wowhead.com/item=191139 https://www.wowhead.com/item=189179
 register(1538, 359376, {
     schematicItem = "{item:189462:Схема: бронзовый хелицид}", englishSchematicItem = "{item:189462:Schematic: Bronze Helicid}",
-    questLink = "{quest:65385:Воссоздание схемы «Бронзовый хелицид»}", englishQuestLink = "{quest:65385:Schematic Reassimilation: Bronze Helicid}",
+    schematicQuest = { 65385, "Воссоздание схемы «Бронзовый хелицид»", "Schematic Reassimilation: Bronze Helicid" },
     points = {
         pt(.350, .648, "Верховный лорд Болвар Фордрагон", "Highlord Bolvar Fordragon", 181183),
         pt(.496, .311, "Конфигурация постоянного алькова", "Repertory Alcove Arrangement"),
@@ -362,7 +365,7 @@ register(1538, 359376, {
 -- LFR wing: https://worldofwarcraft.blizzard.com/ru-ru/news/23774003, NPC 205959 in Oribos.
 register(1539, 359377, {
     schematicItem = "{item:189463:Схема: неудачный прототип быстронога}", englishSchematicItem = "{item:189463:Schematic: Unsuccessful Prototype Fleetpod}",
-    questLink = "{quest:65386:Воссоздание схемы «Неудачный прототип быстронога»}", englishQuestLink = "{quest:65386:Schematic Reassimilation: Unsuccessful Prototype Fleetpod}",
+    schematicQuest = { 65386, "Воссоздание схемы «Неудачный прототип быстронога»", "Schematic Reassimilation: Unsuccessful Prototype Fleetpod" },
     points = {
         pt(.477, .346, "Конфигурация выступающего алькова", "Camber Alcove Arrangement"),
         pt(.506, .319, "Вход в Приют Отягощенных", "Gravid Repose entrance"),
@@ -371,8 +374,8 @@ register(1539, 359377, {
         pt(.415, .712, "Та'эльфар", "Ta'elfar", 205959, 1670, "Орибос", "Oribos"),
         pt(.554, .684, "Переросший хелицид", "Overgrown Helicid", 185487),
     },
-    schematic = "Заверши шестую главу «Цель и средства» до {quest:65328:Будущий Арбитр} и открой кузницу транспорта. На шифровальной консоли изучи «Понимание метрического», «Понимание аэлического», «Понимание деалического» и «Понимание сопранийского». Подлети к внешней задней стене зала Сосуда и активируй «Конфигурацию выступающего алькова» {point:5}. Набери 60 космической энергии около {zone:2029:Приюта Отягощенных} {point:6}, войди внутрь и выбери внутренний локус у Сдвига Локуса. На северо-западной платформе внутреннего зала воспользуйся вторым телепортом и отправься в выступающий альков. Внутри находится {npc:7}. Садись на улитку и проведи её через пять светящихся колец, объезжая кучи пыли, и подбери появившийся на полу чертёж {point:8}.",
-    englishSchematic = "Finish chapter six, A Means to an End, through {quest:65328:Arbiter in the Making} and unlock the mount forge. Research Metrial, Aealic, Dealic and Sopranian Understanding at the Cypher Console. Fly to the outside back wall of the Vessel's room and activate the Camber Alcove Arrangement {point:5}. Gather 60 Cosmic Energy near {zone:2029:Gravid Repose} {point:6}, enter the cavern and choose Interior Locus at the Locus Shift. On the northwest platform of the inner chamber, use the second teleporter to reach Camber Alcove. Enter the {npc:7:Inert Prototype}, steer the snail through five glowing rings while avoiding the dust piles, then loot the schematic that appears on the floor {point:8}.",
+    schematic = "Заверши шестую главу «Цель и средства» до {quest:65328:Будущий Арбитр} и открой кузницу транспорта. Для следующих исследований тебе нужна {npc:1}. Изучи «Понимание метрического», «Понимание аэлического», «Понимание деалического» и «Понимание сопранийского». Подлети к внешней задней стене зала Сосуда и активируй «Конфигурацию выступающего алькова» {point:5}. Набери 60 космической энергии около {zone:2029:Приюта Отягощенных} {point:6}, войди внутрь и выбери внутренний локус у Сдвига Локуса. На северо-западной платформе внутреннего зала воспользуйся вторым телепортом и отправься в выступающий альков. Внутри находится {npc:7}. Садись на улитку и проведи её через пять светящихся колец, объезжая кучи пыли, и подбери появившийся на полу чертёж {point:8}.",
+    englishSchematic = "Finish chapter six, A Means to an End, through {quest:65328:Arbiter in the Making} and unlock the mount forge. Research Metrial, Aealic, Dealic and Sopranian Understanding at the {npc:1}. Fly to the outside back wall of the Vessel's room and activate the Camber Alcove Arrangement {point:5}. Gather 60 Cosmic Energy near {zone:2029:Gravid Repose} {point:6}, enter the cavern and choose Interior Locus at the Locus Shift. On the northwest platform of the inner chamber, use the second teleporter to reach Camber Alcove. Enter the {npc:7:Inert Prototype}, steer the snail through five glowing rings while avoiding the dust piles, then loot the schematic that appears on the floor {point:8}.",
     rare = "Источник в Гробнице Предвечных — {npcID:184901:Лихувим}. В {zone:1670:Орибосе} {npc:9} предложит выбрать крыло поиска рейда. Выбери «Фундамент Созидания». Он третий босс крыла.",
     englishRare = "Defeat {npcID:184901:Lihuvim}, Principal Architect, in Sepulcher of the First Ones. For Raid Finder, speak to {npc:9:Ta'elfar} in {zone:1670:Oribos} and choose Cornerstone of Creation. He is the third boss of that wing.",
     lattice = "добыча с хелицидов на юге {zone:1970:Зерет Мортиса}. Одна из целей — {npc:10}. Матрицу также можно купить на аукционе.",
@@ -383,7 +386,7 @@ register(1539, 359377, {
 -- https://www.wowhead.com/object=375981 https://www.wowhead.com/npc=180746 https://www.wowhead.com/item=189145
 register(1540, 359378, {
     schematicItem = "{item:189464:Схема: алый хелицид}", englishSchematicItem = "{item:189464:Schematic: Scarlet Helicid}",
-    questLink = "{quest:65387:Воссоздание схемы «Алый хелицид»}", englishQuestLink = "{quest:65387:Schematic Reassimilation: Scarlet Helicid}",
+    schematicQuest = { 65387, "Воссоздание схемы «Алый хелицид»", "Schematic Reassimilation: Scarlet Helicid" },
     points = {
         pt(.477, .096, "Схема на вершине арки", "Schematic on top of the arch"),
         pt(.395, .268, "Защитник Предвечных", "Protector of the First Ones", 180746),
@@ -406,7 +409,7 @@ register(1540, 359378, {
 -- https://www.wowhead.com/npc=181685/tarachnid
 register(1541, 359401, {
     schematicItem = "{item:189465:Схема: сотворенный ползун}", englishSchematicItem = "{item:189465:Schematic: Genesis Crawler}",
-    questLink = "{quest:65388:Воссоздание схемы «Сотворенный ползун»}", englishQuestLink = "{quest:65388:Schematic Reassimilation: Genesis Crawler}",
+    schematicQuest = { 65388, "Воссоздание схемы «Сотворенный ползун»", "Schematic Reassimilation: Genesis Crawler" },
     points = {
         pt(.315, .503, "Схема над входом", "Schematic above the doorway"),
         pt(.345, .497, "Лежанка в пещере Фирима", "Pet bed in Firim's cave"),
@@ -425,7 +428,7 @@ register(1541, 359401, {
 -- https://www.wowhead.com/item=189177/revelation-key
 register(1542, 359402, {
     schematicItem = "{item:189466:Схема: тарахнид-ползун}", englishSchematicItem = "{item:189466:Schematic: Tarachnid Creeper}",
-    questLink = "{quest:65389:Воссоздание схемы «Тарахнид-ползун»}", englishQuestLink = "{quest:65389:Schematic Reassimilation: Tarachnid Creeper}",
+    schematicQuest = { 65389, "Воссоздание схемы «Тарахнид-ползун»", "Schematic Reassimilation: Tarachnid Creeper" },
     points = {
         pt(.629, .220, "Вход в здание", "Building entrance"),
         pt(.630, .215, "Схема на полу", "Schematic on the floor"),
@@ -449,7 +452,7 @@ register(1542, 359402, {
 -- https://www.wowhead.com/npc=183184/dominated-laborer
 register(1543, 359403, {
     schematicItem = "{item:189467:Схема: непостижимый быстролап}", englishSchematicItem = "{item:189467:Schematic: Ineffable Skitterer}",
-    questLink = "{quest:65390:Воссоздание схемы «Непостижимый быстролап»}", englishQuestLink = "{quest:65390:Schematic Reassimilation: Ineffable Skitterer}",
+    schematicQuest = { 65390, "Воссоздание схемы «Непостижимый быстролап»", "Schematic Reassimilation: Ineffable Skitterer" },
     points = {
         pt(.348, .488, "Тень Ирик-ту", "Shade of Irik-tu", 185092),
         pt(.474, .132, "Подчиненный работник", "Dominated Laborer", 183184),
@@ -468,7 +471,7 @@ register(1543, 359403, {
 -- https://www.wowhead.com/object=375950/bauble-of-pure-innovation
 register(1547, 359413, {
     schematicItem = "{item:189468:Схема: золотой буфонид}", englishSchematicItem = "{item:189468:Schematic: Goldplate Bufonid}",
-    questLink = "{quest:65391:Воссоздание схемы «Золотой буфонид»}", englishQuestLink = "{quest:65391:Schematic Reassimilation: Goldplate Bufonid}",
+    schematicQuest = { 65391, "Воссоздание схемы «Золотой буфонид»", "Schematic Reassimilation: Goldplate Bufonid" },
     points = {
         pt(.518, .758, "Ускоренный буфонид", "Accelerated Bufonid", 178803),
         pt(.345, .497, "Лежанка в пещере Фирима", "Pet bed in Firim's cave"),
@@ -488,7 +491,7 @@ register(1547, 359413, {
 -- https://www.wowhead.com/npc=183962/olea-manu
 register(1570, 363703, {
     schematicItem = "{item:189469:Схема: прототип прыгуна}", englishSchematicItem = "{item:189469:Schematic: Prototype Leaper}",
-    questLink = "{quest:65393:Воссоздание схемы «Прототип прыгуна»}", englishQuestLink = "{quest:65393:Schematic Reassimilation: Prototype Leaper}",
+    schematicQuest = { 65393, "Воссоздание схемы «Прототип прыгуна»", "Schematic Reassimilation: Prototype Leaper" },
     points = {
         pt(.670, .694, "Забытое протохранилище", "Forgotten Proto-Vault"),
         pt(.600, .688, "Начало локального задания", "World quest start"),
@@ -509,7 +512,7 @@ register(1570, 363703, {
 -- https://www.wowhead.com/item=189174/lens-of-focused-intention
 register(1571, 363706, {
     schematicItem = "{item:189471:Схема: терракотовый буфонид}", englishSchematicItem = "{item:189471:Schematic: Russet Bufonid}",
-    questLink = "{quest:65394:Воссоздание схемы «Терракотовый буфонид»}", englishQuestLink = "{quest:65394:Schematic Reassimilation: Russet Bufonid}",
+    schematicQuest = { 65394, "Воссоздание схемы «Терракотовый буфонид»", "Schematic Reassimilation: Russet Bufonid" },
     points = {
         pt(.348, .641, "Вило", "Vilo", 182257),
         pt(.518, .758, "Ускоренный буфонид", "Accelerated Bufonid", 178803),
@@ -527,7 +530,7 @@ register(1571, 363706, {
 -- https://www.wowhead.com/object=375974/crystallized-echo-of-the-first-song
 register(1580, 367673, {
     schematicItem = "{item:190585:Схема: верный люпин}", englishSchematicItem = "{item:190585:Schematic: Heartbond Lupine}",
-    questLink = "{quest:65680:Воссоздание схемы «Верный люпин»}", englishQuestLink = "{quest:65680:Schematic Reassimilation: Heartbond Lupine}",
+    schematicQuest = { 65680, "Воссоздание схемы «Верный люпин»", "Schematic Reassimilation: Heartbond Lupine" },
     points = {
         pt(.518, .627, "Вход в пещеру", "Cave entrance"),
         pt(.528, .636, "Неистовый люпин Утробы", "Maw-Frenzied Lupine", 179939),

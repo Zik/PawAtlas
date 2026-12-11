@@ -283,7 +283,7 @@ local function journalSourceFields(source, kind)
         if value and value ~= "" and not value:find(inlineReference) then
             if not place and placeLabels[label] then place = atlas.sourcePlaceValue(value, kind) end
             if not target and (sourceKinds[label] == kind
-                or (kind == "Добыча" or kind == "Рейд") and (dropLabels[label] or label == "NPC")) then
+                or (kind == "Добыча" or kind == "Рейд" or kind == "Рарка") and (dropLabels[label] or label == "NPC")) then
                 target = value
             end
         end
@@ -624,6 +624,7 @@ local function indexJournalMount(mount, id, name, spell, category, rawSource)
     mount.unavailable = unavailable
     mount.journalUnknownSourceNote = detail and detail.unknownSourceNote or nil
     mount.sourceRequirements = detail and detail.kind == kind and detail.requirements or nil
+    mount.finalRewardItem = detail and detail.kind == kind and detail.finalRewardItem or nil
     mount.weeklyRewardQuests = detail and detail.kind == kind and detail.weeklyRewardQuests or nil
     mount.journalSource = unavailable and "Недоступно для получения" or display(mount.journalSourceOverride or rawSource)
     mount.isRaid = raidSource(mount, source)

@@ -3,6 +3,7 @@ local ui = atlas.ui
 local L = atlas.L
 local media = LibStub("LibSharedMedia-3.0")
 atlas.addTranslations("enUS", {
+    ["Новый предмет для маунта"] = "New mount item",
     ["Скриншот при получении"] = "Screenshot on collection",
     ["Получен после %d попыток"] = "Obtained after %d attempts",
     ["Получен после %d попытки"] = "Obtained after %d attempts",
@@ -482,10 +483,10 @@ local function makeToast()
     frame:SetScript("OnMouseUp", function(self, button)
         if self.preview then
             if button ~= "RightButton" then return end
-        elseif button == "RightButton" then
-            local mountID = self.reward.mountID
-            if not (mountID and atlas.openMountCard and atlas.openMountCard(mountID)) then return end
-        elseif button ~= "LeftButton" then
+        elseif button == "LeftButton" then
+            local reward = self.reward
+            if not atlas.openMountCard or not atlas.openMountCard(reward.mountID, nil, reward.itemFilter) then return end
+        elseif button ~= "RightButton" then
             return
         end
         self:SetScript("OnUpdate", nil)
@@ -501,7 +502,7 @@ local function makeToast()
     ui.place(mascot, foreground, 0, -12, 126, 126)
     frame.mascot = mascot
     mascot:SetVertexColor(.90, .90, .90)
-    local heading = ui.text(foreground, 130, 20, 236, 23, 13, "Новый маунт в коллекции", ui.gold)
+    frame.heading = ui.text(foreground, 130, 20, 236, 23, 13, "", ui.gold)
     frame.nameGlow = {}
     for _, offset in ipairs({ { -1, 0 }, { 1, 0 }, { 0, -1 }, { 0, 1 },
         { -1.5, -1.5 }, { 1.5, -1.5 }, { -1.5, 1.5 }, { 1.5, 1.5 } }) do
@@ -518,7 +519,7 @@ local function makeToast()
     frame.name:SetMaxLines(2)
     frame.attempts = ui.text(foreground, 130, 87, 236, 19, 12, "", ui.muted)
     frame.attempts:SetMaxLines(1)
-    for _, text in ipairs({ heading, frame.name, frame.attempts }) do
+    for _, text in ipairs({ frame.heading, frame.name, frame.attempts }) do
         text:SetShadowColor(0, 0, 0, .95)
         text:SetShadowOffset(1, -1)
     end
@@ -596,6 +597,7 @@ nextReward = function()
     -- Choose only when a new toast starts, not on hover, fading or repositioning.
     toast.mascotPose = nextMascotPose()
     toast.mascot:SetTexture(string.format("Interface\\AddOns\\PawAtlas\\Media\\Illustrations\\Rewards\\GryphonReward%02d.tga", toast.mascotPose))
+    toast.heading:SetText(reward.itemID and "Новый предмет для маунта" or "Новый маунт в коллекции")
     toast.name:SetText(reward.name)
     local nameY, nameHeight = reward.attempts and 44 or 52, reward.attempts and 40 or 45
     toast.name:ClearAllPoints(); ui.place(toast.name, toast, 130, nameY, 236, nameHeight)
@@ -629,6 +631,18 @@ nextReward = function()
     end)
     toast:Show()
     screenshotReward(reward, toast)
+end
+
+-- Item awards share the presentation only. They never mark a mount as learned.
+function atlas.notifyPrerequisiteAward(item, link, icon, attempts, mountID)
+    local name = link:match("|h%[(.-)%]|h")
+    if not name or name == "" then return end
+    local mounts = atlas.sharedPrerequisiteMounts(item)
+    pending[#pending + 1] = {
+        itemID = item, mountID = mountID, name = name, icon = icon or 134400, attempts = attempts,
+        itemFilter = mounts and { name = name, mounts = mounts },
+    }
+    nextReward()
 end
 
 function atlas.setNotificationPositionUnlocked(value)
@@ -684,20 +698,34 @@ function atlas.announceMountLootAward(id, item, retry)
 end
 
 local function received(id, retry, fromLoot)
+    if fromLoot and seen[id] == "learnedWhileWaiting" then
+        -- Give the confirmed learn its own journal window on the existing timer.
+        seen[id], retry = "learned", 0
+    end
     local ok, name, _, icon, _, _, _, _, _, _, _, collected = pcall(C_MountJournal.GetMountInfoByID, id)
     if not ok or not readable(name) or type(name) ~= "string" or name == ""
         or not readable(collected) or type(collected) ~= "boolean" or (not fromLoot and not collected) then
         if retry < 60 then
             C_Timer.After(.5, function() received(id, retry + 1, fromLoot) end)
         else
+            if fromLoot then atlas.finishMountDrop(id, true) end
             seen[id] = nil
         end
         return
     end
-    if not fromLoot and atlas.completePlanTarget then atlas.completePlanTarget(id) end
+    if fromLoot and seen[id] == "waitingForOwnership" then
+        if collected then seen[id] = nil; return end
+        seen[id] = "loot"
+    end
     if atlas.mountLootAttemptsPending(id) then
         C_Timer.After(.25, function() received(id, retry, fromLoot) end)
         return
+    end
+    if collected and (not fromLoot or seen[id] ~= "learned") and atlas.completePlanTarget then atlas.completePlanTarget(id) end
+    local previous, discard
+    if fromLoot then
+        previous, discard = atlas.finishMountDrop(id, collected and seen[id] ~= "learned")
+        if discard then seen[id] = "learned"; return end
     end
     if not readable(icon) or (type(icon) ~= "number" and type(icon) ~= "string") then icon = 132261 end
     local acquired = atlas.acquisitionAttempts("mount:" .. id)
@@ -706,7 +734,8 @@ local function received(id, retry, fromLoot)
             if mount.id == id then acquired = atlas.captureMountAcquisition(mount); break end
         end
     end
-    if fromLoot and collected ~= true then
+    if previous == acquired then acquired = nil end
+    if fromLoot and not collected and seen[id] ~= "learned" then
         -- Keep the loot-to-learn deduplication across reloads and characters.
         if type(MountAtlasAccountDB) ~= "table" then MountAtlasAccountDB = {} end
         local notifications = lootNotifications() or {}
@@ -720,14 +749,17 @@ local function received(id, retry, fromLoot)
     nextReward()
 end
 
-local function announceMountItem(item, trackedReward)
-    local id = C_MountJournal.GetMountFromItem(item)
+local function announceMountItem(item, trackedReward, personalDrop, lineID)
+    local id = atlas.mountDropID(item)
     if not readable(id) or type(id) ~= "number" or id <= 0 then return false end
     local collected = select(11, C_MountJournal.GetMountInfoByID(id))
-    if readable(collected) and collected == false then
-        if atlas.completePlanTarget then atlas.completePlanTarget(id) end
-        if seen[id] then return true end
-        seen[id] = true
+    local known = readable(collected) and type(collected) == "boolean"
+    if not known or not collected then
+        local repeatDrop = personalDrop and atlas.beginMountDrop(id, item, lineID, not known)
+        if not known and not repeatDrop and not personalDrop then return false end
+        if not repeatDrop and (seen[id] or (lootNotifications() or {})[id]) then return true end
+        -- Reuse the journal retry for a first personal drop even when its item is cached.
+        seen[id] = (known or repeatDrop) and "loot" or "waitingForOwnership"
         if trackedReward then
             -- Reserve the notification now. The existing .1s loot timer
             -- settles the tracked award before we display its attempt count.
@@ -740,8 +772,9 @@ local function announceMountItem(item, trackedReward)
 end
 
 local waitingItemData = {}
-function atlas.notifyMountItemLoot(item, trackedReward)
-    if not C_MountJournal.GetMountFromItem or announceMountItem(item, trackedReward) or waitingItemData[item] then return end
+function atlas.notifyMountItemLoot(item, trackedReward, personalDrop, lineID)
+    if not C_MountJournal.GetMountFromItem or announceMountItem(item, trackedReward, personalDrop, lineID)
+        or waitingItemData[item] then return end
     if not C_Item or not C_Item.GetItemInfoInstant then return end
     local _, _, _, _, _, class, subclass = C_Item.GetItemInfoInstant(item)
     local misc = Enum and Enum.ItemMiscellaneousSubclass
@@ -753,7 +786,7 @@ function atlas.notifyMountItemLoot(item, trackedReward)
     waitingItemData[item] = true
     Item:CreateFromItemID(item):ContinueOnItemLoad(function()
         waitingItemData[item] = nil
-        announceMountItem(item, trackedReward)
+        announceMountItem(item, trackedReward, personalDrop, lineID)
     end)
 end
 
@@ -770,12 +803,14 @@ events:SetScript("OnEvent", function(self, event, id)
     elseif event == "NEW_MOUNT_ADDED" and readable(id) and type(id) == "number" then
         local notifications = lootNotifications()
         local shownAtLoot = notifications and notifications[id]
-        if shownAtLoot then
-            notifications[id] = nil
+        if shownAtLoot or seen[id] == "loot" or seen[id] == "waitingForOwnership" then
+            if shownAtLoot then notifications[id] = nil end
+            seen[id] = seen[id] == "waitingForOwnership" and "learnedWhileWaiting" or "learned"
             if atlas.completePlanTarget then atlas.completePlanTarget(id) end
+            return
         end
-        if shownAtLoot or seen[id] then return end
-        seen[id] = true
+        if seen[id] then return end
+        seen[id] = "learned"
         -- Let the receipt and attempt handlers settle before the collection toast.
         C_Timer.After(.25, function() received(id, 0) end)
     end

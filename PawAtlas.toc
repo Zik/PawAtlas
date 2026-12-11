@@ -9,7 +9,7 @@
 ## Category: Collections
 ## Category-ruRU: Коллекции отряда
 ## IconTexture: Interface\AddOns\PawAtlas\Media\Brand\MountAtlasHeader.tga
-## Version: 0.3.52
+## Version: 0.3.75
 ## SavedVariablesPerCharacter: MountAtlasDB
 ## SavedVariables: MountAtlasAccountDB
 Libs/LibStub/LibStub.lua
@@ -35,13 +35,23 @@ Data/QuestSources.lua
 Data/SecretMountGuides.lua
 Data/DragonIslesMountGuides.lua
 Data/LootSources.lua
+Data/DreamseedMountGuides.lua
+Data/IslandExpeditionMountGuides.lua
+Data/RevisitedVisionMountGuides.lua
+Data/ArdenwealdAndRevendrethMountGuides.lua
+Data/ShadowlandsEventMountGuides.lua
+Data/SilverwindMountGuide.lua
 Data/ProtoformMountGuides.lua
 Data/LegacyMountGuides.lua
+Data/StormPeaksMountGuides.lua
+Data/CovenantMountGuides.lua
 Data/NetherwingMountGuide.lua
 Data/ArgentTournamentMountGuides.lua
 Data/LegionClassMountGuides.lua
 Data/FalcosaurMountGuides.lua
 Data/GarrisonStablesMountGuides.lua
+Data/GarrisonInvasionMountGuides.lua
+Data/CloudSerpentMountGuides.lua
 Data/UndermineMountGuides.lua
 Data/PuzzleMountGuides.lua
 Data/RecentMountGuides.lua

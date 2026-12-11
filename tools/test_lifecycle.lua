@@ -2368,6 +2368,10 @@ do
     equal(clicked[1], "spell:88750", "the guide link opens the exact spell payload")
     equal(clicked[2], env.C_Spell.GetSpellLink(88750), "the Blizzard reference keeps its native link")
     local draft = whisper.text
+    local objectLink = "|cff65dbba|Hpawatlasobject:369329|h[Invasive\194\160Mawshroom]|h|r"
+    assert(links.linkSource("pawatlasobject:369329", whisper, objectLink))
+    equal(whisper.text, draft .. "Invasive Mawshroom", "sharing a world object inserts its localized name into the active chat")
+    draft = whisper.text
     assert(links.linkSource("spell:88750", whisper, "[Mount]"), "a guide spell can be shared")
     equal(whisper.text, draft .. env.C_Spell.GetSpellLink(88750), "the focused chat receives the native spell link")
     env.C_Garrison = {
@@ -2865,7 +2869,7 @@ do
     end }
     env.C_MountJournal = {
         GetMountFromItem = function(item)
-            if item > 1000 and item <= 1008 then return item - 1000 end
+            if item > 1000 and item <= 1009 then return item - 1000 end
             if item == 186657 then return 1501 end
             if item == 223315 then return 2192 end
             return islandItems[item]
@@ -2874,8 +2878,10 @@ do
             if loaded[id] then return "Маунт " .. id, 99, 123, nil, nil, nil, nil, nil, nil, nil, mounted[id] end
         end,
     }
+    local primalEggCount = 0
     env.C_Item = {
         GetItemCount = function(item)
+            if item == 94295 then return primalEggCount end
             if item == 173989 then return salvageCount end
             if item == 187029 then return giftCount end
         end,
@@ -2886,7 +2892,7 @@ do
     env.DEFAULT_CHAT_FRAME = { AddMessage = function(_, message) chat[#chat + 1] = message end }
     local notifications = {
         ui = {}, mounts = {}, addTranslations = function() end, getLocale = function() return "ruRU" end,
-        L = function(message) return message end,
+        L = function(message, ...) return select("#", ...) > 0 and message:format(...) or message end,
         currentAttemptCharacter = function() return character end,
         isCharacterSuppressed = function() return false end,
         pendingIslandExpeditionMap = function() return pendingIslandMap end,
@@ -2900,6 +2906,7 @@ do
             [2] = { reward = { key = "mount:2", item = 1002, method = "ENCOUNTER", encounters = { 100 } } },
             [3] = { reward = { key = "mount:3", item = 1003, method = "ENCOUNTER", encounters = { 101 } } },
             [7] = { reward = { key = "mount:7", item = 1007, method = "ENCOUNTER", encounters = { 102 } } },
+            [9] = { reward = { key = "mount:9", item = 1009, method = "ENCOUNTER", encounters = { 109 } } },
             [8201] = { reward = { key = "mount:8201", name = "Dungeon reins", method = "ENCOUNTER", encounters = { 8201 } } },
             [8202] = { reward = { key = "mount:8202", item = 8202, method = "NPC", npcs = { 8202 } } },
         },
@@ -2908,7 +2915,7 @@ do
     for _, path in ipairs({ "Data/JournalData.lua", "Data/LootSources.lua" }) do
         assert(loadfile(path))("PawAtlas", catalog)
     end
-    for _, id in ipairs({ 1313, 537, 538, 539, 540, 1501, 2119, 2192, 2786 }) do notifications.attemptStages[id] = catalog.attemptStages[id] end
+    for _, id in ipairs({ 16, 1313, 537, 538, 539, 540, 1501, 2119, 2192, 2786 }) do notifications.attemptStages[id] = catalog.attemptStages[id] end
     notifications.islandSalvageMounts = {}
     for _, id in pairs(islandItems) do
         notifications.attemptStages[id] = catalog.attemptStages[id]
@@ -3121,6 +3128,30 @@ do
     receipt("You receive loot: " .. scale .. ".", 505)
     advance(.2)
     equal(#chat, 5, "shared collection opt-out applies to item receipts")
+    do
+        local function lootDinosaur(serial)
+            corpse = "Creature-0-1-2-3-69983-" .. serial
+            event("LOOT_READY", true)
+            event("LOOT_CLOSED")
+            corpse = nil
+            advance(.2)
+        end
+        loaded[538], mounted[538] = true, true
+        primalEggCount = 1
+        event("BAG_UPDATE_DELAYED")
+        lootDinosaur("000000002")
+        equal(notifications.rawStageAttempts("item:94295"), 8, "an unhatched egg pauses dinosaur attempts")
+        primalEggCount = 0
+        event("BAG_UPDATE_DELAYED")
+        receipt("You receive loot: |Hitem:94291|h[Reins of the Red Primal Raptor]|h.", 53801)
+        advance(.2)
+        equal(notifications.rawStageAttempts("item:94295"), 8, "a duplicate color neither counts nor resets the hunt")
+        lootDinosaur("000000003")
+        for _, id in ipairs({539, 540}) do
+            equal(notifications.itemAttemptProgress({id=id}).attempts, 9, "both missing colors resume the same hunt")
+        end
+        loaded[538], mounted[538] = nil, nil
+    end
     -- Zenet's egg has a catalogued reward but no independent attempt stage.
     loaded[1672], mounted[1672] = true, false
     settings.mountCollectionChat = true
@@ -3281,10 +3312,11 @@ do
     equal(#chat, 15, "learning Beledar's Spawn keeps the single loot announcement")
     print("PawAtlas staged boss chat passed: ownership and item retry, independent totals, event deduplication and opt-out")
 
-    local rewardToast, tooltipOwner, openID
+    local rewardToast, tooltipOwner, openID, openFilter
     local canOpen = true
     local function noop() end
     local widget = {
+        SetText = function(self, text) self.text = text end,
         GetCenter = function() return 400, 300 end,
         GetSize = function() return 800, 600 end,
         GetEffectiveScale = function() return 1 end,
@@ -3327,7 +3359,10 @@ do
     notifications.ui.text = createWidget
     notifications.ui.itemIcon = function() return createWidget(), nil, createWidget() end
     notifications.ui.muted = { .6, .6, .6 }
-    notifications.openMountCard = function(id) openID = id; return canOpen end
+    notifications.openMountCard = function(id, _, filter)
+        openID, openFilter = id, filter
+        return canOpen
+    end
     settings.rewardToast, settings.rewardSoundEnabled = true, false
 
     loaded[901], mounted[901] = true, true
@@ -3340,16 +3375,93 @@ do
     rewardToast.scripts.OnEnter(rewardToast)
     equal(tooltipOwner, nil, "hovering the reward does not open a tooltip")
     canOpen = false
-    rewardToast.scripts.OnMouseUp(rewardToast, "RightButton")
-    equal(openID, 901, "right-click targets the displayed reward")
+    rewardToast.scripts.OnMouseUp(rewardToast, "LeftButton")
+    equal(openID, 901, "left-click targets the newly learned mount")
     assert(rewardToast:IsShown(), "a missing card does not consume the current reward")
     canOpen = true
-    rewardToast.scripts.OnMouseUp(rewardToast, "RightButton")
+    rewardToast.scripts.OnMouseUp(rewardToast, "LeftButton")
     equal(tooltipOwner, nil, "opening the card clears the reward tooltip")
     equal(rewardToast.reward.mountID, 902, "opening a card advances to the next reward")
-    rewardToast.scripts.OnMouseUp(rewardToast, "LeftButton")
-    equal(openID, 901, "left-click does not open the second reward")
-    assert(not rewardToast:IsShown(), "left-click dismisses the last reward")
+    rewardToast.scripts.OnMouseUp(rewardToast, "RightButton")
+    equal(openID, 901, "right-click does not open the second reward")
+    assert(not rewardToast:IsShown(), "right-click dismisses the last reward")
+
+    do
+        local oldItem, oldEnum = env.Item, env.Enum
+        local oldInfo, oldCached = env.C_Item.GetItemInfoInstant, env.C_Item.IsItemDataCachedByID
+        local oldMountFromItem = env.C_MountJournal.GetMountFromItem
+        env.Enum = { ItemClass = { Miscellaneous = 15 }, ItemMiscellaneousSubclass = { Mount = 5 } }
+        env.Item = { CreateFromItemID = function() error("the teaching item is already cached") end }
+        env.C_Item.GetItemInfoInstant = function(item) return item, nil, nil, nil, nil, 15, 5 end
+        env.C_Item.IsItemDataCachedByID = function() return true end
+        env.C_MountJournal.GetMountFromItem = function(item) return item - 1000 end
+        local function loot(id, line)
+            loaded[id] = true
+            receipt(("You receive loot: |Hitem:%d|h[Reins]|h."):format(1000 + id), line)
+        end
+        local function dismiss(id)
+            assert(rewardToast:IsShown() and rewardToast.reward.mountID == id, "missing first-drop toast for mount " .. id)
+            rewardToast.scripts.OnMouseUp(rewardToast, "RightButton")
+            assert(not rewardToast:IsShown(), "only one toast for the personal loot receipt")
+        end
+
+        loot(903, 90301)
+        loot(903, 90301)
+        loot(903, 90302)
+        advance(2)
+        assert(not rewardToast:IsShown() and not account.mountLootNotifications[903], "wait for readable ownership")
+        mounted[903] = false
+        advance(2)
+        dismiss(903)
+        assert(account.mountLootNotifications[903], "the first drop survives reload before learning")
+        mounted[903] = true
+        event("NEW_MOUNT_ADDED", 903)
+        advance(2)
+        assert(not rewardToast:IsShown() and not account.mountLootNotifications[903], "learning consumes the saved award")
+
+        loot(904, 90401)
+        mounted[904] = true
+        advance(2)
+        assert(not rewardToast:IsShown() and not account.mountLootNotifications[904], "an already-owned drop stays silent")
+
+        loot(905, 90501)
+        mounted[905] = true
+        event("NEW_MOUNT_ADDED", 905)
+        advance(2)
+        dismiss(905)
+        assert(not account.mountLootNotifications[905], "learning before ownership resolves leaves no pending award")
+
+        loot(906, 90601)
+        advance(120)
+        mounted[906] = false
+        advance(2)
+        assert(not rewardToast:IsShown() and not account.mountLootNotifications[906], "expired receipts stay silent")
+        loot(906, 90602)
+        advance(2)
+        dismiss(906)
+
+        loot(907, 90701)
+        advance(29.8)
+        event("NEW_MOUNT_ADDED", 907)
+        advance(.7)
+        mounted[907] = true
+        advance(2)
+        dismiss(907)
+        assert(not account.mountLootNotifications[907], "late learning consumes the first-drop notification")
+
+        loot(908, 90801)
+        advance(10)
+        event("NEW_MOUNT_ADDED", 908)
+        advance(20)
+        event("NEW_MOUNT_ADDED", 908)
+        advance(12)
+        mounted[908] = true
+        advance(2)
+        assert(not rewardToast:IsShown(), "duplicate learn events cannot extend the journal wait")
+        env.Item, env.Enum = oldItem, oldEnum
+        env.C_Item.GetItemInfoInstant, env.C_Item.IsItemDataCachedByID = oldInfo, oldCached
+        env.C_MountJournal.GetMountFromItem = oldMountFromItem
+    end
 
     notifications.mounts = { { id = 901, name = "Preview" } }
     notifications.setNotificationPositionUnlocked(true)
@@ -3363,6 +3475,144 @@ do
     rewardToast.scripts.OnMouseUp(rewardToast, "RightButton")
     equal(openID, 901, "preview never opens a card")
     assert(not rewardToast:IsShown(), "right-click dismisses the preview")
+    do
+        settings.mountCollectionChat = false
+        local chatBefore = #chat
+        loaded[538], mounted[538] = true, true
+        local originalMount = env.C_MountJournal.GetMountFromItem
+        env.C_MountJournal.GetMountFromItem = function(item)
+            if item == 94291 then return 538 end
+            if item == 94292 then return 539 end
+            return originalMount(item)
+        end
+        env.C_Item.GetItemIconByID = function(item) if item == 94295 then return 12345 end end
+        receipt("Another player receives loot: " .. egg .. ".", 53802)
+        receipt("You receive loot: |Hitem:94291|h[Red Raptor]|h.", 53803)
+        receipt(bones .. "x3.", 53804)
+        advance(.5)
+        assert(not rewardToast:IsShown(), "other players, duplicate raptors and bulk materials never award a toast")
+        local expected = notifications.rawStageAttempts("item:94295") + 1
+        corpse = "Creature-0-1-2-3-69983-000000004"
+        event("LOOT_READY", true)
+        receipt("You receive loot: " .. egg .. ".", 53805)
+        receipt("You receive loot: " .. egg .. ".", 53805)
+        event("LOOT_CLOSED")
+        corpse = nil
+        advance(.5)
+        equal(#chat, chatBefore, "item toasts are independent of collection chat")
+        assert(rewardToast:IsShown())
+        equal(rewardToast.heading.text, "Новый предмет для маунта", "the egg is not a learned mount")
+        equal(rewardToast.name.text, "Primal Egg", "use the actual loot link label")
+        equal(rewardToast.reward.icon, 12345, "use the egg icon")
+        equal(rewardToast.attempts.text, ("Получен после %d попыток"):format(expected), "include the final drop")
+        equal((account.mountLootNotifications or {})[539], nil, "an egg must not reserve the actual mount")
+        rewardToast.scripts.OnMouseUp(rewardToast, "LeftButton")
+        equal(openID, 539, "a shared egg starts on an uncollected color")
+        equal(openFilter.name, "Primal Egg", "the search field names this egg")
+        assert(openFilter.mounts[538] and openFilter.mounts[539] and openFilter.mounts[540],
+            "a shared egg includes its collected and missing colors")
+        equal(openFilter.mounts[16], nil, "a different egg stays outside this filter")
+        assert(not rewardToast:IsShown(), "one shared egg yields one toast across duplicate events and colors")
+        receipt("You receive loot: |Hitem:94292|h[Black Raptor]|h.", 53806)
+        advance(.5)
+        assert(rewardToast:IsShown())
+        equal(rewardToast.heading.text, "Новый маунт в коллекции", "the mount keeps its own title after an egg")
+        equal(rewardToast.reward.mountID, 539, "the new color receives its own award")
+        openID = nil
+        rewardToast.scripts.OnMouseUp(rewardToast, "LeftButton")
+        equal(openID, 539, "the reins open their card while still in the bag")
+        equal(openFilter, nil, "the reins open a single card")
+        mounted[539] = true
+        event("NEW_MOUNT_ADDED", 539)
+        advance(.5)
+        assert(not rewardToast:IsShown(), "learning the same drop does not replay it")
+        mounted[540] = true
+        receipt("You receive loot: " .. egg .. ".", 53807)
+        advance(.5)
+        assert(not rewardToast:IsShown(), "no item toast after collecting every possible color")
+        loaded[16], mounted[16] = true, false
+        character.stageAttempts["item:268730"] = 27
+        receipt("You receive loot: |cnIQ3:|Hitem:268730|h[Nether-Warped Egg]|h|r.", 53808)
+        advance(.5)
+        assert(rewardToast:IsShown())
+        equal(rewardToast.name.text, "Nether-Warped Egg", "the egg can also come from a treasure chest")
+        equal(rewardToast.reward.attempts, nil, "a chest drop must not borrow the last fishing attempt")
+        rewardToast.scripts.OnMouseUp(rewardToast, "LeftButton")
+        equal(openID, 16, "a prerequisite with one reward opens that card")
+        equal(openFilter, nil, "a single reward does not filter the catalog")
+    end
+    do
+        setfenv(assert(loadfile("Core/WarbandPlan.lua")), env)("PawAtlas", notifications)
+        notifications.refreshPlanSnapshot = nil
+        local profile = { name = "Raid", plan = { ["9"] = true }, planOrder = { "9" } }
+        account.plan, account.planOrder = { ["9"] = true }, { "9" }
+        account.planProfiles = { version = 1, entries = { raid = profile }, order = { "raid" } }
+        settings.mountCollectionChat, settings.chatMessages = true, false
+        loaded[9], mounted[9], character.stageAttempts["mount:9"] = true, false, 5
+        notifications.mountRewardItems = { [9] = { { item = 1009 } } }
+        local imported = { attempts = 3, source = "rarity", item = 1009 }
+        account.acquisitionAttempts["mount:9"] = imported
+        local message, before = "You receive loot: |Hitem:1009|h[Raid reins]|h.", #chat
+        local function encounter()
+            advance(35)
+            event("ENCOUNTER_END", 109, "Raid boss", 16, 20, 1)
+        end
+        local function award(attempt, count)
+            advance(.5)
+            equal(#chat, before + count, "one message per personal drop")
+            equal(chat[#chat], "PawAtlas: Маунт 9 получен! Попытка №" .. attempt .. ".", "latest raid drop in chat")
+            assert(rewardToast:IsShown() and rewardToast.reward.mountID == 9)
+            equal(rewardToast.reward.attempts, attempt, "latest raid drop on the toast")
+            rewardToast.scripts.OnMouseUp(rewardToast, "LeftButton")
+            assert(not rewardToast:IsShown(), "no duplicate queued toast")
+        end
+        encounter()
+        receipt(message, 90001)
+        equal(notifications.acquisitionAttempts("mount:9"), imported, "do not discard history before settlement")
+        award(6, 1)
+        event("TRADE_CLOSED")
+        event("BAG_UPDATE_DELAYED")
+        receipt(message, 90001)
+        receipt("You receive item: |Hitem:1009|h[Raid reins]|h.", 90002)
+        advance(.5)
+        assert(account.plan["9"] and profile.plan["9"], "trading away an unlearned drop keeps every plan")
+        assert(not rewardToast:IsShown() and #chat == before + 1, "a replay or bag push is not a second win")
+        encounter()
+        advance(.5)
+        equal(notifications.rawStageAttempts("mount:9"), 7, "the next eligible attempt still counts")
+        encounter()
+        local resolve = env.C_MountJournal.GetMountFromItem
+        env.C_MountJournal.GetMountFromItem = function() return nil end
+        loaded[9] = nil
+        receipt(message, 90003)
+        receipt(message, 90003)
+        advance(.3)
+        equal(notifications.acquisitionAttempts("mount:9").attempts, 6, "unknown ownership preserves the previous award")
+        equal(#chat, before + 1, "wait for the journal before announcing a new drop")
+        loaded[9] = true
+        award(8, 2)
+        env.C_MountJournal.GetMountFromItem = resolve
+        assert(account.plan["9"] and profile.plan["9"], "a second drop still needs learning")
+
+        -- Recreate the notification listener with only account data surviving.
+        for _, handler in ipairs(handlers) do handler:UnregisterEvent("NEW_MOUNT_ADDED") end
+        local create, listener = env.CreateFrame, setmetatable({ events = {} }, { __index = frame })
+        env.CreateFrame = function() return listener end
+        setfenv(assert(loadfile("UI/Notifications.lua")), env)("PawAtlas", notifications)
+        env.CreateFrame = create
+        listener.onEvent(listener, "PLAYER_LOGIN")
+        mounted[9] = true
+        listener.onEvent(listener, "NEW_MOUNT_ADDED", 9)
+        listener.onEvent(listener, "NEW_MOUNT_ADDED", 9)
+        advance(.5)
+        assert(not account.plan["9"] and not profile.plan["9"], "learning completes every plan after reload")
+        assert(not account.mountLootNotifications[9], "learning consumes the pending notification")
+        encounter()
+        receipt(message, 90004)
+        advance(.5)
+        equal(notifications.acquisitionAttempts("mount:9").attempts, 8, "learned success stays fixed")
+        assert(not rewardToast:IsShown() and #chat == before + 2, "learning and learned duplicates stay silent")
+    end
     print("PawAtlas collection toast passed: card target, silent hover, queue, and preview dragging")
 end
 
@@ -4498,7 +4748,11 @@ do
     assert(popup.checked and not journalRetry and not brokerFrame.events.MOUNT_JOURNAL_SEARCH_UPDATED,
         "late source data refreshes the defeated row in an already-open Broker without a planner")
     planned.personal[1] = bossSource
+    local cardCredits
+    probe.onCardAttempt = function(ids) cardCredits = ids end
     probe.recordBrokerAttempt({ [6] = true, [5] = true })
+    assert(cardCredits[5] and cardCredits[6], "the open card receives all credited mounts, not just the Broker target")
+    probe.onCardAttempt = nil
     refresh()
     equal(saved.brokerLastMountID, 5, "a shared credit selects by mount ID")
     equal(display.text, "PawAtlas", "a target without stats uses the neutral label")

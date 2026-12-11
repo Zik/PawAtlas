@@ -34,8 +34,10 @@ end
 assert(loadfile("Locales/enUS_Sources.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/JournalData.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/QuestSources.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/SilverwindMountGuide.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/FalcosaurMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/GarrisonStablesMountGuides.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/CovenantMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/LootSources.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/Respawns.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/Expansions.lua"))("PawAtlas", atlas)
@@ -66,7 +68,8 @@ for _, mountID in ipairs({ 538, 539, 540 }) do
     equal(container.contentsRate, 3, "Each Primal Raptor has an estimated one-in-three chance per opened egg")
     equal(atlas.attemptStages[mountID].item.rate, 100, "The chance to loot the egg is separate from its contents")
     equal(#container.mountIDs, 3, "Cracked Primal Egg has three documented mount outcomes")
-    equal(container.text, "Из созревшего яйца выпадет один из трёх древних ящеров.", "container outcome wording")
+    assert(container.text:find("динозавров", 1, true) and container.text:find("трёх древних ящеров", 1, true),
+        "the shared hint covers both the drop and the three possible outcomes")
     for index, outcomeID in ipairs({ 538, 539, 540 }) do
         equal(container.mountIDs[index], outcomeID, "container outcome IDs are stable and ordered")
     end
@@ -97,6 +100,167 @@ assert(loadfile("Core/Sources.lua"))("PawAtlas", atlas)
 assert(loadfile("Core/VendorSources.lua"))("PawAtlas", atlas)
 assert(loadfile("Core/SourceDetails.lua"))("PawAtlas", atlas)
 assert(loadfile("UI/Theme.lua"))("PawAtlas", atlas)
+do
+    local original = C_QuestLog
+    local guide = atlas.mountGuides[1404]
+    local first, second, third = unpack(guide.collection.groups)
+    local char, account = {}, {}
+    C_QuestLog = {
+        IsQuestFlaggedCompleted = function(id) return char[id] == true end,
+        IsQuestFlaggedCompletedOnAccount = function(id) return account[id] == true end,
+    }
+    local function expect(group, count, size)
+        local done, total = atlas.guideCollectionProgress(guide, group)
+        equal(done, count, "credit for collected shards")
+        equal(total, size, "shards in this part of the route")
+    end
+    expect(nil, 0, 50)
+    char[guide.sections[45].completionFlag.id] = true
+    account[guide.sections[45].completionFlag.id] = true
+    account[guide.sections[46].completionFlag.id] = true
+    char[guide.sections[53].completionFlag.id] = true
+    expect(first, 1, 45)
+    expect(second, 1, 2)
+    expect(third, 0, 3)
+    expect(nil, 2, 50)
+    for i = 1, 50 do account[guide.sections[i].completionFlag.id] = true end
+    expect(nil, 50, 50)
+    assert(not atlas.progressGuideSectionCompleted(guide.sections[51]), "all shards do not award the mallet")
+    C_QuestLog = {}
+    expect(nil, nil, 50)
+    C_QuestLog = original
+end
+do
+    local quest, journal, pet, achievement, rep, gossip = C_QuestLog, C_MountJournal, C_PetJournal,
+        GetAchievementInfo, C_Reputation, C_GossipInfo
+    local function done(section) return atlas.progressGuideSectionCompleted(section) end
+    C_QuestLog = { IsQuestFlaggedCompleted = function(id) return id == 10 end,
+        IsQuestFlaggedCompletedOnAccount = function(id) return id == 12 end }
+    local section = { completionAll = { 10, { 11, 12 } } }
+    equal(done(section), false, "both permanent objectives are required on the character")
+    section.account = true
+    equal(done(section), true, "account credit may satisfy an explicitly shared route")
+    equal(done({ completionAll = {} }), false, "an empty route proves nothing")
+    local charCalls, accountCalls = 0, 0
+    C_QuestLog = { IsQuestFlaggedCompleted = function() charCalls = charCalls + 1; return false end,
+        IsQuestFlaggedCompletedOnAccount = function() accountCalls = accountCalls + 1; return true end }
+    local observation = { account = {}, character = {} }
+    for i = 1, 2 do
+        assert(atlas.questProgressStepCompleted(20, true, observation))
+        assert(atlas.questProgressStepCompleted(20, false, observation) == false)
+    end
+    equal(charCalls + accountCalls, 2, "one quest query per scope and observation")
+    GetAchievementInfo = function(id) return id, "Title", 10, id == 15 end
+    equal(done({ completionAchievement = { 14, 15 } }), true, "either faction achievement is sufficient")
+    local oldCriterion = GetAchievementCriteriaInfoByID
+    GetAchievementCriteriaInfoByID = function(id, criterionID)
+        assert(id == 14802)
+        return "Sabriel", 0, true, 1, 1, nil, nil, 168147, nil, 48874
+    end
+    equal(done({ completionCriterion = { achievement = 14802, id = 48874 } }), true, "Sabriel has her own criterion")
+    equal(done({ completionCriterion = { achievement = 14802, id = 88928 } }), nil, "a CriteriaTree ID cannot prove this fight")
+    GetAchievementCriteriaInfoByID = oldCriterion
+    C_MountJournal = { GetMountInfoByID = function(id) if id == 10 then
+        return "Mount", 99, 123, false, false, nil, nil, nil, nil, nil, true end end }
+    equal(done({ completionMount = 10 }), true, "mount ownership uses the journal collection field")
+    equal(done({ completionMount = 11 }), nil, "a cold journal has no proof")
+    C_PetJournal = { GetNumCollectedInfo = function(id) return id == 10 and 1 or 0, 3 end }
+    equal(done({ completionPet = 11 }), false, "species collection limit does not imply ownership")
+    equal(done({ completionPet = 10 }), true, "the hatchling entered the pet journal")
+    C_Reputation = { GetFactionDataByID = function() return { reaction = 7 } end }
+    equal(done({ completionStanding = { factionID = 10, rank = 8 } }), false, "exalted requires rank eight")
+    C_GossipInfo = { GetFriendshipReputation = function() return { friendshipFactionID = 2375, standing = 5700 } end }
+    equal(done({ completionFriendship = { factionID = 2375, threshold = 5700 } }), true, "companion reached the threshold")
+    equal(done({ completionFriendship = { factionID = 2389, threshold = 5700 } }), nil, "another companion cannot satisfy the step")
+    equal(done({ completionFriendship = { factionID = 2375, andFactionID = 2389, threshold = 5700 } }), nil,
+        "both named friendships must meet the threshold")
+    C_QuestLog, C_MountJournal, C_PetJournal, GetAchievementInfo, C_Reputation, C_GossipInfo = quest, journal, pet, achievement, rep, gossip
+end
+do
+    local function label(width, offset)
+        return {
+            GetPoint = function() return nil, nil, nil, offset, 0 end,
+            GetWidth = function(self) return self.width end,
+            SetWidth = function(self, value) self.width = value end,
+            width = width,
+        }
+    end
+    local command, feedback, hint = label(331, 44), label(481, -29), label(400)
+    local frame = label(1040)
+    function hint:GetParent() return frame end
+    function hint:GetUnboundedStringWidth() return 360 end
+    function hint:Show() self.shown = true end
+    function hint:Hide() self.shown = false end
+    atlas.ui.bindJournalShareHint(hint, command, feedback)
+    local quest, item = {}, {}
+    assert(not hint.shown)
+    hint:showFor(quest)
+    assert(hint.shown and 44 + command.width < 340 and 1040 - 29 - feedback.width > 700,
+        "leave space for a centered chat hint between the command and the plan")
+    hint:showFor(item)
+    hint:hideFor(quest)
+    assert(hint.shown, "leaving an older link must not clear the current hint")
+    hint:hideFor(item)
+    assert(not hint.shown and command.width == 331 and feedback.width == 481, "restore both footer labels on leave")
+    hint:showFor(quest)
+    hint:hideFor()
+    assert(not hint.shown, "closing the journal clears its hint")
+end
+do
+    local labels = {}
+    local function noop() end
+    local function label()
+        local text = { SetJustifyH = noop, SetPoint = noop, Hide = noop }
+        function text:SetShown(shown) self.shown = shown end
+        function text:SetText(value) self.text = value end
+        function text:SetAlpha(alpha) self.alpha = alpha end
+        labels[#labels + 1] = text
+        return text
+    end
+    local ui = setmetatable({ text = label }, { __index = atlas.ui })
+    assert(loadfile("UI/CardDetails.lua"))("PawAtlas", { ui = ui, L = atlas.L, sanctumProgress = atlas.sanctumProgress })
+    local mount = { id = 1409, spell = 336041 }
+    local choice = { classification = { key = "profession" } }
+    local upgrade = ui.sanctumProgressLine(mount, choice)
+    equal(select(2, upgrade:gsub("WHITE8X8", "")), 5, "one segment per required factory rank")
+    assert(upgrade:find("— / 5", 1, true) and not upgrade:find("tracker-check", 1, true))
+    equal(ui.sanctumProgressLine(mount, { classification = { key = "purchase" } }), nil, "only show matching upgrades")
+    local timer = { SetScript = function(self, event, fn) self[event] = fn end }
+    local counter = { atlasTransition = timer, HookScript = timer.SetScript, IsVisible = function() return true end }
+    local track = { value = {}, setFill = function(self, value) self.fill = value end }
+    track.value.SetText = function(self, value) self.text = value end
+    ui.bindAttemptProgress(counter, track, { attemptCountText = function(_, count) return count end })
+    local function update(n, credited)
+        counter.credited = credited
+        counter:setProgress(n, 1 - .99 ^ n, false)
+    end
+    update(82)
+    assert(not timer.OnUpdate and labels[1].text == "82" and track.value.text == "≈ 56,14 %")
+    update(83, true)
+    timer:OnUpdate(.15)
+    assert(labels[2].shown and labels[2].text == "83" and labels[1].alpha > 0 and labels[1].alpha < 1)
+    assert(track.fill > 1 - .99 ^ 82 and track.fill < track.probability and track.probability == 1 - .99 ^ 83)
+    update(83)
+    timer:OnUpdate(.15)
+    assert(not timer.OnUpdate and labels[1].text == "83" and track.value.text == "≈ 56,58 %")
+    update(84, true)
+    timer:OnUpdate(.1)
+    local halfway = track.fill
+    update(85, true)
+    equal(track.fill, halfway, "a second attempt starts from the visible fill")
+    counter:OnHide()
+    assert(not timer.OnUpdate and labels[1].text == "85" and not labels[2].shown)
+    update(90, true)
+    assert(not timer.OnUpdate, "a new card cannot inherit a pending animation")
+    update(110)
+    assert(not timer.OnUpdate and labels[1].text == "110", "imported history updates immediately")
+    counter.credited = true
+    counter:resetProgress()
+    counter:setProgress(120, .8, false)
+    assert(not timer.OnUpdate and track.fill == .8, "changing source cancels a queued credit")
+    counter:setProgress(nil, 1, true)
+    equal(track.value.text, "100 %", "guaranteed rewards retain their fixed bar")
+end
 do
     local ui = atlas.ui
     local originalTooltipLine = ui.tooltipLine
@@ -141,6 +305,12 @@ do
 end
 do
     local space = "\194\160"
+    equal(atlas.ui.inlineLinks("Оставь 3 500 анимы и 1 200 000 золота."),
+        "Оставь 3" .. space .. "500 анимы и 1" .. space .. "200" .. space .. "000 золота.",
+        "keep thousands together even without a link")
+    local numberedIcon = "|TInterface\\Icons\\Test 1 234:16|t"
+    equal(atlas.ui.inlineLinks(numberedIcon .. " 2 500"), numberedIcon .. " 2" .. space .. "500",
+        "binding a price preserves numeric texture paths")
     local pin = "|A:Waypoint-MapPin-Untracked:16:16|a"
     local link = "|Hpawatlaspoint:961:1|h"
     equal(atlas.ui.inlineLinks("Go to " .. link .. pin .. " 50.8, 54.0|h now"),
@@ -154,17 +324,22 @@ do
         "decorated NPC links keep intrinsic punctuation in tooltip and chat text")
     equal(atlas.ui.inlineLinks(icon .. " " .. color .. mount .. "Two Words|h|r"),
         color .. mount .. icon .. space .. "Two" .. space .. "Words|h|r", "keep the mount icon and name together, preserving the texture path")
-    for _, case in ipairs({ { "1000", "×", color, "|Hcurrency:1220|h" }, { "6", "x", "", "|Hitem:123|h" } }) do
+    for _, case in ipairs({ { "1000", "×", color, "|Hcurrency:1220|h" },
+        { "1,500", "×", color, "|Hitem:225950|h" }, { "2" .. space .. "500", "x", color, "|Hcurrency:1813|h" },
+        { "25", "x", "|cff0070dd", "|Hitem:234741|h" }, { "6", "x", "", "|Hitem:123|h" } }) do
         local count, sign, tint, target = unpack(case)
         local source = "Cost " .. count .. " " .. sign .. " " .. tint .. target .. icon .. " [Two Words]|h."
-        local expected = "Cost " .. tint .. target .. count .. space .. sign .. space .. icon .. space
+        local expected = "Cost " .. target .. count .. space .. sign .. space .. tint .. icon .. space
             .. "[Two" .. space .. "Words]|r.|h"
         equal(atlas.ui.inlineLinks(source), expected, "resource count and icon share one display link")
         equal(atlas.ui.inlineLinks(expected), expected, "resource grouping is idempotent")
     end
 
     assert(loadfile("Data/RecentMountGuides.lua"))("PawAtlas", atlas)
-    local previousItemAPI = C_Item
+    local previousItemAPI, previousCurrencyAPI = C_Item, C_CurrencyInfo
+    C_CurrencyInfo = { GetCurrencyInfo = function(id)
+        if id == 1813 then return { iconFileID = 3528288, quality = 1 } end
+    end }
     C_Item = {
         GetItemIconByID = function() return 132165 end,
         GetItemInfo = function(id)
@@ -173,16 +348,20 @@ do
     }
     local torcali = { id = 1249, spell = 297560 }
     local section = atlas.mountGuides[torcali.id].sections[2]
+    local dredwing = { id = 1376, spell = 312777 }
+    local purchase = atlas.sourceMountGuide(dredwing, { covenantVariant = 2 }).sections[2]
     for _, locale in ipairs({ "ruRU", "enUS" }) do
         language = locale
         local caption = atlas.mountGuideSectionText(torcali, section)
         for _, native in ipairs({ false, true }) do
             local formatted = atlas.ui.inlineLinks(native and atlas.ui.safeText(caption) or caption)
             assert(atlas.ui.hasInlineResourceCount(formatted))
-            local resource = assert(formatted:match("|cnIQ2_COLOR:|Hitem:160975|h.-|h"))
+            local resource = assert(formatted:match("|Hitem:160975|h.-|h"))
             local sign = native and "x" or "×"
-            assert(resource:find("8" .. space .. sign .. space .. "|T132165:16:16|t" .. space, 1, true))
+            assert(resource:find("|h8" .. space .. sign .. space .. "|cnIQ2_COLOR:|T132165:16:16|t" .. space, 1, true))
             assert(resource:find("|r.|h", 1, true))
+            equal(atlas.ui.sourceLinkText(resource), resource:gsub("|r%.|h$", "|h|r"),
+                "counted item keeps its color reset when stripping punctuation")
             assert(formatted:find("|Hitem:150347|h10" .. space .. sign .. space, 1, true))
             local function measure(line)
                 local visible = line:gsub("|cn[%w_]+:", ""):gsub("|H[^|]+|h", ""):gsub("|h", ""):gsub("|r", "")
@@ -195,11 +374,22 @@ do
                 "move the entire Torcali resource to the next line")
             equal(atlas.ui.wrapInlineResources(prefix .. resource, width + #prefix, measure), prefix .. resource,
                 "keep the Torcali resource on a line with sufficient width")
-            equal(atlas.ui.wrapInlineResources(prefix .. resource, width - 2, measure),
-                "Collect\n" .. resource:gsub(space, " "), "allow a resource wider than the whole column to wrap")
+            local price = atlas.mountGuideSectionText(dredwing, purchase)
+            price = atlas.ui.inlineLinks(native and atlas.ui.safeText(price) or price)
+            local anima = assert(price:match("|Hcurrency:1813|h.-|h"))
+            local amount = locale == "ruRU" and "5" .. space .. "000" or "5,000"
+            assert(anima:find("|h" .. amount .. space .. sign .. space, 1, true), "Temel's full price belongs to the currency link")
+            assert(atlas.ui.hasInlineResourceCount(anima) and anima:find("|T3528288:16:16|t", 1, true))
+            equal(atlas.ui.wrapInlineResources(prefix .. anima, measure(anima) + 1, measure),
+                "Collect\n" .. anima, "move the entire grouped price with its icon and punctuation")
+            for _, value in ipairs({ resource, anima }) do
+                local narrow = atlas.ui.wrapInlineResources(prefix .. value, measure(value) - 1, measure)
+                local start, name = value:match("^(.-%[)(.*)$")
+                equal(narrow, "Collect\n" .. start .. name:gsub(space, " "), "allow only the long resource name to wrap")
+            end
         end
     end
-    language, C_Item = "ruRU", previousItemAPI
+    language, C_Item, C_CurrencyInfo = "ruRU", previousItemAPI, previousCurrencyAPI
 end
 assert(loadfile("UI/DifficultyBadge.lua"))("PawAtlas", atlas)
 do
@@ -332,6 +522,12 @@ add(1358, 1, conservatoryJournal.ruRU, 332247)
 add(1387, 1, venthyrJournal.ruRU, 332949)
 add(1389, 1, venthyrJournal.ruRU, 333023)
 add(1394, 0, kyrianJournal.ruRU, 334382)
+add(1409, 4, "Профессия: сшивание поганищ\nЗона: Малдраксус", 336041)
+add(1367, 6, 'Достижение: "Как здорово, что все мы здесь"\nКатегория: обители ковенантов', 332460)
+add(1371, 6, 'Достижение: "Чем заняться после смерти"\nКатегория: обители ковенантов', 332467)
+add(1401, 0, kyrianJournal.ruRU, 334408)
+add(1402, 0, kyrianJournal.ruRU, 334409)
+add(1429, 3, "Торговец: Паутинник\nЗона: Арденвельд", 342667)
 
 -- Real zone-only journal sources have no Drop heading to mask a wrong index.
 -- Rarity CE DB/Mounts/BattleForAzeroth.lua links each spell/item to NPC loot.
@@ -381,6 +577,10 @@ for _, id in ipairs({ 1305, 1309, 1422, 1423 }) do
     add(id, 1, "Приключения: Темные Земли", atlas.journalSourceDetails[id].spell)
 end
 add(1645, 1, "|cFFFFD200Источник:|r Приливы Снов", 374278)
+add(1672, 0, "|cFFFFD200Источник:|r яйцо Зенет|n|cFFFFD200Зона:|r равнины Он'ары", 385266)
+add(1438, 0, "|cFFFFD200Источник:|r сочащееся яйцо некроската|n", 344574)
+add(1439, 0, "|cFFFFD200Drop:|r Oozing Necroray Egg|n", 344576)
+add(1440, 0, "|cFFFFD200Источник:|r сочащееся яйцо некроската|n", 344575)
 add(1671, 3, "Vendor: Celestine of the Harvest\nZone: Thaldraszus\nCost: 1000|Hitem:207026|h[Dreamsurge Coalescence]|h", 385262)
 add(2950, 1, "Drop: Rotmire\nLocation: Sporefall", 1284973)
 add(2821, 6, '|cFFFFD200Достижение: |r"Гладиатор: 2-й сезон Midnight"|n|cFFFFD200Категория: |rPvP', 1266211)
@@ -478,7 +678,8 @@ local function checkEggAndCachePlaces(eggPlace, cachePlace)
             for _, route in ipairs(routes) do equal(route.place, cachePlace, "both cache routes belong to Nazjatar") end
         else
             equal(mount.place, eggPlace, "the fresh egg drops on the Isle of Giants")
-            assert(atlas.decorateSource(mount):find("|Hitem:94295", 1, true), "link to the egg that drops")
+            assert(not atlas.decorateSource(mount):find("|Hitem:94295", 1, true), "no duplicate egg paragraph under the hint")
+            equal(atlas.heldItemForMount(id).item, 94295, "the tracked item row still shows the original egg")
         end
     end
 end
@@ -1074,6 +1275,10 @@ do
         and body:find("10 игроков", 1, true) and body:find("|Hpawatlasnpcid:1774:16061|", 1, true),
         "Valiance explains the apple, raid size and final encounter")
     equal(atlas.rewardItem(valiance).item, 206585, "the dropped reins and the offered apple are distinct items")
+    local choice = atlas.mountSourceChoices(valiance)[1]
+    equal(atlas.sourceGuaranteedReward(valiance, choice).item, 206585, "the puzzle awards the reins")
+    choice.attemptStage = "starter"
+    assert(not atlas.sourceGuaranteedReward(valiance, choice), "gathering items for the puzzle does not award the mount")
 end
 do
     local mount = atlas.mountByID(1674)
@@ -1148,6 +1353,27 @@ assert(#kuriPager == 3 and kuriPager[1] == kuri[1] and kuriPager[2] == kuri[2] a
     "one coordinator groups the stages, removes identical entries, and retains separate actions at a shared point")
 assert(not atlas.mountByID(92011).sourceRequirements, "exploration by itself does not imply a guarantee")
 local classify = atlas.classifyMountSource
+do
+    local zenet = assert(atlas.mountByID(1672))
+    equal(classify(zenet).subtype, "Рарка", "Zenet Egg has a rare source")
+    equal(zenet.boss, "Зенет Авис", "the card names the rare instead of the egg")
+    local point = assert(atlas.mountLocations(zenet, nil, true)[1])
+    equal(point.npc, 193209, "Zenet Avis is the source of the egg")
+    equal(point.map, 2023, "Zenet Avis is in the Ohn'ahran Plains")
+    local previousPortrait = SetPortraitTextureFromCreatureDisplayID
+    SetPortraitTextureFromCreatureDisplayID = function() end
+    equal(select(2, atlas.sourcePortrait(zenet, zenet, point)), 101441, "Zenet Avis has her own portrait on the card")
+    SetPortraitTextureFromCreatureDisplayID = previousPortrait
+    equal(atlas.lootItems[1672].item, 200879, "the card still shows the original Zenet Egg")
+    for _, id in ipairs({ 1438, 1439, 1440 }) do
+        local mount = assert(atlas.mountByID(id))
+        local source = assert(mount.journalSourceOverride)
+        assert(source:find("{item:181732:", 1, true) and source:find("{item:181733:", 1, true),
+            "both tributes that drop the original egg are shown")
+        equal(atlas.heldItemForMount(id).item, 184159, "the card tracks the unhatched Necroray Egg")
+    end
+    equal(atlas.questMountRewards[1043].starter, atlas.attemptStages[1043].item.item, "Kua'fon's egg starts the chain")
+end
 do
     local priorFaction = UnitFactionGroup
     local salvage = atlas.islandSalvage
@@ -1923,6 +2149,9 @@ local testPoints = { { map = 627, x = .1, y = .2 }, { map = 627, x = .3, y = .4 
 equal(atlas.ui.waypointGroupSize(testPoints), 2, "the waypoint action counts distinct markers only")
 local previousTomTom = TomTom
 TomTom = nil
+assert(loadfile("UI/PlannerSources.lua"))("PawAtlas", atlas)
+equal(atlas.ui.planWaypointReason(true), "Для нескольких меток нужен TomTom",
+    "the planner explains a missing TomTom even with usable points")
 equal(atlas.ui.waypointAction({}, testPoints[1], testPoints, "RightButton"), nil,
     "without TomTom bulk click does not overwrite the game's single waypoint")
 local markers = 0
@@ -1931,9 +2160,19 @@ local previousAccount = MountAtlasAccountDB
 MountAtlasAccountDB = { settings = { waypointProvider = "wow" } }
 equal(atlas.ui.waypointAction({}, testPoints[1], testPoints, "RightButton"), nil,
     "the selected WoW provider disables bulk click even when TomTom is installed")
-equal(atlas.bulkWaypointUnavailableText(), "Для нескольких меток выбери TomTom",
+equal(atlas.ui.planWaypointReason(false), "Для нескольких меток выбери TomTom",
     "the tooltip recognizes an installed TomTom in WoW mode")
 atlas.setWaypointProvider("tomtom")
+do
+    local reason = atlas.ui.planWaypointReason
+    local used, detail = reason(false, { completedAttempts = 1, totalAttempts = 1 })
+    equal(used, "Все доступные попытки использованы.", "a shared attempt can exhaust several sources")
+    equal(detail, "Для текущего персонажа нет оставшихся точек фарма.", "the planner identifies the current character")
+    local partial = { completedAttempts = 1, totalAttempts = 2 }
+    equal(reason(false, partial), "Для текущего персонажа нет подходящих координат.", "remaining attempts without coordinates")
+    equal(reason(false), "Для текущего персонажа нет подходящих координат.", "missing progress cannot prove exhaustion")
+    equal(reason(true, partial), nil, "a usable point keeps the bulk action enabled")
+end
 atlas.ui.waypointAction({}, testPoints[1], testPoints, "RightButton")
 equal(markers, 2, "TomTom right-click adds all distinct current waypoints")
 MountAtlasAccountDB = previousAccount
@@ -2343,6 +2582,10 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
     local phalynx = assert(atlas.mountByID(1394))
     phalynx.indexed = false
     entries[1394].source = kyrianJournal[locale]
+    for _, id in ipairs({ 1401, 1402, 1429 }) do
+        atlas.mountByID(id).indexed = false
+        entries[id].source = id ~= 1429 and kyrianJournal[locale] or atlas.reviewedVendorOffers[id].native[en and 2 or 1]
+    end
     for _, id in ipairs({ 1305, 1309, 1422, 1423 }) do
         atlas.mountByID(id).indexed = false
         entries[id].source = en and "Adventures: Shadowlands" or "Приключения: Темные Земли"
@@ -2370,6 +2613,24 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
         end
         C_CurrencyInfo = previous
     end
+    for _, id in ipairs({ 1367, 1371, 1409, 1401, 1402, 1429 }) do
+        local mount = assert(atlas.mountByID(id))
+        local choice = assert(atlas.mountSourceChoices(mount)[1])
+        local _, _, target = atlas.sanctumProgress(mount, choice)
+        if id == 1429 then
+            equal(target, 1, "the Ring needs the travel network")
+            equal(choice.vendor.npc, 174766, "Cortinarius sells the flutterwing")
+            assert(choice.vendor.conditions:find(en and "Marasmius" or "Чесночник", 1, true))
+        elseif id == 1401 or id == 1402 then
+            equal(target, 4, "late Wisdom encounters need Path rank 4")
+            local achievement = id == 1401 and 14863 or 14861
+            local body = atlas.decorateSource({ id = id, spell = mount.spell, vendorName = choice.vendor.name,
+                journalSourceRaw = choice.vendor.conditions })
+            assert(body:find("|Hachievement:" .. achievement .. "|", 1, true), "clickable vendor condition in " .. locale)
+        else
+            equal(target, 5, "the factory rank is separate from the recipe or achievement")
+        end
+    end
     for _, id in ipairs({ 1355, 1358 }) do
         local sources = atlas.mountSourceChoices(assert(atlas.mountByID(id)))
         equal(#sources, 1, "the runestag has one verified acquisition choice")
@@ -2382,7 +2643,9 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
         local body = atlas.decorateSource(garden.view)
         local tier, grains = 5, 4
         if id == 1355 then tier, grains = 2, 2 end
-        assert(body:find((en and "Tier %d" or "%d-й уровень"):format(tier), 1, true))
+        local label, _, required = atlas.sanctumProgress(atlas.mountByID(id), garden)
+        equal(label, garden.view.place, "localized garden upgrade")
+        equal(required, tier, "conservatory tier is a progress goal")
         assert(body:find(en and "Queen's Conservatory Cache" or "Тайник королевского зимнего сада", 1, true))
         local grainAt = assert(body:find("|Hitem:176832", 1, true))
         local spiritAt = assert(body:find("|Hitem:177698", 1, true))
@@ -2452,8 +2715,10 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
             assert(body:find(reward.condition, 1, true), "the same condition remains in the compact source copy")
         else
             equal(choice.view.boss, en and "Forgotten Chest" or "Позабытый сундук", "the chest identifies the source")
-            assert(body:find(en and "rank 3" or "3-го уровня", 1, true))
-            assert(body:find(en and "Repair a mirror" or "Почини зеркало", 1, true))
+            local label, _, required = atlas.sanctumProgress(mount, choice)
+            equal(label, en and "Transport Network" or "Транспортная сеть", "broken mirror network")
+            equal(required, 3, "the mirror network needs rank three")
+            assert(body:find(en and "Repair a broken mirror" or "Почини зеркало", 1, true))
             equal(choice.view.trackingCompatible, true, "the mirror chest retains its known attempt counter")
             equal(reward, nil, "the mirror chest drop is not guaranteed")
         end
@@ -2474,11 +2739,22 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
         equal(data.item, item, "exact covenant mount teaching item")
         local choices = atlas.covenantVariantChoices(mount)
         equal(#choices, 4, "each covenant has a page")
+        local tiers = { [1376] = { 3, 1, 5, 1 }, [1392] = { 3, 3, 5, 1 },
+            [1408] = { 2, 3, 5, 1 }, [1413] = { 4, 3, 5, 1 } }
+        local steps = {}
         for page, choice in ipairs(choices) do
             local covenant = ({ 2, 3, 1, 4 })[page]
             local isVendor = covenant == 4 or covenant == 2 and id == 1376 or covenant == 1 and id ~= 1413
             local route = atlas.classifyMountSource(mount, choice)
             equal(choice.covenantVariant, covenant, "stable covenant order")
+            equal(select(3, atlas.sanctumProgress(mount, choice)), tiers[id][covenant], "rank of the selected covenant")
+            local guide = assert(atlas.sourceMountGuide(mount, choice))
+            equal(guide.covenant, covenant, "guide follows the source page")
+            assert(#guide.sections >= 2)
+            for _, section in ipairs(guide.sections) do
+                assert(not steps[section], "steps from other covenants must stay hidden")
+                steps[section] = true
+            end
             equal(route.key, isVendor and "purchase" or "loot", "use the selected covenant acquisition path")
             equal(route.icon, isVendor and "Vendor" or "Loot", "use the corresponding summary glyph")
             equal(choice.view.sourceMap, ({ 1707, id == 1376 and 1525 or 1644, 1662, 1698 })[covenant], "exact route map")
@@ -2531,6 +2807,7 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
             end
         end
         mount.spell = 1
+        assert(not atlas.sourceMountGuide(mount, choices[1]) and not atlas.sanctumProgress(mount, choices[1]))
         equal(atlas.covenantVariantChoices(mount), nil, "different teaching spell keeps the native route")
         mount.spell, mount.journalSourceRaw = data.spell, "Vendor: New source"
         equal(atlas.covenantVariantChoices(mount), nil, "changed source keeps the native route")

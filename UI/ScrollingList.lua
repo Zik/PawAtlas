@@ -81,6 +81,7 @@ function ui.scrollingList(parent, x, y, width, step, capacity, smooth, cornerPad
         syncing = true
         slider:SetValue(position)
         syncing = false
+        if list.onScroll then list:onScroll(position, capacity) end
     end
 
     function list:redraw(force, rebind)
@@ -135,31 +136,39 @@ function ui.scrollingList(parent, x, y, width, step, capacity, smooth, cornerPad
         if progress == 1 then stopScroll() end
     end
 
+    local function scrollTo(goal)
+        goal = math.max(0, math.min(goal, limit))
+        if goal == (target or position) then return end
+        start, target, elapsed = position, goal, 0
+        list:SetScript("OnUpdate", updateScroll)
+    end
+
     function list:scroll(delta)
         if smooth then
-            local goal = math.max(0, math.min((target or math.floor(position + .5)) + delta, limit))
-            if goal == (target or position) then return end
-            start, target, elapsed = position, goal, 0
-            self:SetScript("OnUpdate", updateScroll)
+            scrollTo((target or math.floor(position + .5)) + delta)
         else
             self.offset = self.offset + delta
             self:redraw()
         end
     end
-    function list:reveal(item)
-        if smooth then stopScroll() end
+    function list:indexOf(item)
         for i, value in ipairs(self.items) do
-            if value == item then
-                local offset = smooth and math.floor(position + .5) or self.offset
-                local outside = i <= offset or i > offset + capacity
-                if smooth then
-                    setPosition(outside and i - 1 or offset)
-                elseif outside then
-                    self.offset = i - 1
-                    self:redraw()
-                end
-                break
-            end
+            if value == item then return i end
+        end
+    end
+    function list:reveal(item, animate)
+        if smooth then stopScroll() end
+        local i = self:indexOf(item)
+        if not i then return end
+        local offset = smooth and math.floor(position + .5) or self.offset
+        local outside = i <= offset or i > offset + capacity
+        if smooth and animate and outside then
+            scrollTo(i - 1 - math.floor((capacity - 1) / 2))
+        elseif smooth then
+            setPosition(outside and i - 1 or offset)
+        elseif outside then
+            self.offset = i - 1
+            self:redraw()
         end
     end
     local function wheel(_, delta) list:scroll(-delta) end

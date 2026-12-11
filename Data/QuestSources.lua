@@ -27,6 +27,29 @@ atlas.questMountRewards[1482] = { spell = 353264,
 -- Both rewards are turned in to the same Zo'turu outside the raid.
 atlas.questGiverWaypoints[92082] = atlas.questGiverWaypoints[91487]
 
+-- The final quest uses the adult Kua'fon at the verified Zuldazar waypoint.
+-- https://www.wowhead.com/quest=50944/down-but-not-out
+atlas.questMountRewards[1043].quests[1].givers = { 135744 }
+
+-- Time to Fly is offered automatically. These are the quest turn-in NPCs.
+-- https://www.wowhead.com/quest=75874/time-to-fly
+-- https://www.wowhead.com/quest=75877/time-to-fly
+atlas.questInteractionWaypoints[75874] = { { map = 1165, x = .458, y = .362, npc = 122696, faction = "Horde" } }
+atlas.questInteractionWaypoints[75877] = { { map = 1161, x = .696, y = .130, npc = 142073, faction = "Alliance" } }
+atlas.questGiverNames[122696] = { name = "Дрессировщик Калатак", englishName = "Beast Handler Kalatak" }
+atlas.questGiverNames[142073] = { name = "Лейла Стаффорд", englishName = "Leila Stafford" }
+
+-- At rank 20 the active Nazjatar companion offers the reward while following the player.
+-- https://warcraft.wiki.gg/wiki/Wild_Tame
+-- https://warcraft.wiki.gg/wiki/Good_Girl
+atlas.questMountRewards[1255].quests[1].givers = { 149804 }
+atlas.questMountRewards[1255].quests[1].rewardItem = { item = 169200, name = "Коралловый морской варан",
+    englishName = "Deepcoral Snapdragon", icon = "Interface\\Icons\\inv_snapdragonmount03", quality = 4 }
+atlas.questMountRewards[1256].quests[1].givers = { 150209 }
+atlas.questGiverNames[150209] = { name = "Нери Остроерш", englishName = "Neri Sharpfin" }
+atlas.questMountRewards[1256].quests[1].rewardItem = { item = 169199, name = "Морской варан из леса водорослей",
+    englishName = "Snapdragon Kelpstalker", icon = "Interface\\Icons\\inv_snapdragonmount02", quality = 4 }
+
 -- https://www.wowhead.com/quest=64202/gotta-hand-it-to-ya
 -- The five flags mark rings placed on the hand in the Rift.
 -- https://github.com/kemayo/wow-handynotes-shadowlandstreasures/blob/main/zones/Maw.lua#L894-L917
@@ -215,19 +238,20 @@ atlas.questMountRewards[1834].quests[1].rewardItem = { item = 210774,
 -- Retail covenant sanctum upgrade reward groups, checked against ATT
 -- bab4c3ddab11ddec2143d3c589b29c51c9e0c4a2 and Blizzard UiMap IDs.
 atlas.covenantVariantSources = {
-    [1376] = { spell = 312777, item = 181316, spirit = 178882, spiritName = "Дух гордыни",
+    -- Minimum tiers indexed by covenant ID (Kyrian, Venthyr, Night Fae, Necrolord).
+    [1376] = { spell = 312777, item = 181316, tiers = { 3, 1, 5, 1 }, spirit = 178882, spiritName = "Дух гордыни",
         englishSpiritName = "Prideful Spirit", achievement = 14858, name = "Проклятие жажды",
         englishName = "Curse of Thirst" },
-    [1392] = { spell = 334365, item = 180726, spirit = 177698, spiritName = "Неукрощенный дух",
+    [1392] = { spell = 334365, item = 180726, tiers = { 3, 3, 5, 1 }, spirit = 177698, spiritName = "Неукрощенный дух",
         englishSpiritName = "Untamed Spirit", achievement = 14860, name = "Ничего лишнего", englishName = "Bare Necessities",
         chests = { { 356712, "Экстравагантные дары капитана-егеря Корейн", "Hunt-Captain Korayn's Extravagant Tribute" },
             { 356709, "Экстравагантные дары леди Лунной Ягоды", "Lady Moonberry's Extravagant Tribute" } } },
-    [1408] = { spell = 336039, item = 181300, spirit = 178874, spiritName = "Воинственный дух",
+    [1408] = { spell = 336039, item = 181300, tiers = { 2, 3, 5, 1 }, spirit = 178874, spiritName = "Воинственный дух",
         englishSpiritName = "Martial Spirit", achievement = 14853, name = "Все оттенки боли",
         englishName = "All The Colors of the Painbow",
         chests = { { 356697, "Экстравагантные дары Александроса Могрейна", "Alexandros Mograine's Extravagant Tribute" },
             { 356693, "Экстравагантные дары баронессы Вайш", "Baroness Vashj's Extravagant Tribute" } } },
-    [1413] = { spell = 336064, item = 181317, spirit = 178881, spiritName = "Дух служения",
+    [1413] = { spell = 336064, item = 181317, tiers = { 4, 3, 5, 1 }, spirit = 178881, spiritName = "Дух служения",
         englishSpiritName = "Dutiful Spirit",
         chests = { { 356728, "Экстравагантные дары Миканикоса", "Mikanikos' Extravagant Tribute" },
             { 356725, "Экстравагантные дары полемарха Адреста", "Polemarch Adrestes' Extravagant Tribute" } } },
@@ -241,10 +265,10 @@ atlas.singleCovenantMountSources = {
     [1355] = { spell = 332244, item = 180414, covenant = 3, spirit = 177698, spiritName = "Неукрощенный дух",
         englishSpiritName = "Untamed Spirit", tier = 2, grains = 2, replacesSource = nightFaeArdenwealdSource },
     -- https://www.warcraftmounts.com/mount.php?mountid=1251
-    [1358] = { spell = 332247, item = 180723, covenant = 3, spirit = 177698, spiritName = "Неукрощенный дух",
+    [1358] = { spell = 332247, item = 180723, covenant = 3, tier = 5, spirit = 177698, spiritName = "Неукрощенный дух",
         englishSpiritName = "Untamed Spirit", replacesSource = nightFaeArdenwealdSource },
     -- https://www.wowhead.com/news/desires-battle-gargon-mount-found-reward-from-the-countess-at-the-ember-court-321356
-    [1387] = { spell = 332949, item = 182209, covenant = 2, replacesSource = venthyrRevendrethSource,
+    [1387] = { spell = 332949, item = 182209, covenant = 2, tier = 4, replacesSource = venthyrRevendrethSource,
         portraitNpc = 165269,
         map = 1644, place = "Пепельный двор", englishPlace = "Ember Court", boss = "Графиня", englishBoss = "The Countess",
         rewardLine = "Награда — |cffffd200Щедрые дары Графини|r или |cffffd200Экстравагантные дары Графини|r",
@@ -253,13 +277,13 @@ atlas.singleCovenantMountSources = {
         englishCondition = "Before the Court — become Best Friends with the Countess.\nAt the Court — invite her again. Finish with her mood at Very Happy or Elated.",
         guaranteed = true },
     -- https://www.warcraftmounts.com/mounts/battlegargonsilessa.php
-    [1389] = { spell = 333023, item = 183798, covenant = 2, replacesSource = venthyrRevendrethSource,
+    [1389] = { spell = 333023, item = 183798, covenant = 2, tier = 3, feature = "TravelPortals", replacesSource = venthyrRevendrethSource,
         map = 1525, place = "Ревендрет", englishPlace = "Revendreth", boss = "Позабытый сундук", englishBoss = "Forgotten Chest",
-        condition = "Улучши транспортную сеть до 3-го уровня. Почини зеркало и открой позабытый сундук за ним.",
-        englishCondition = "Upgrade the transportation network to rank 3. Repair a mirror and open the Forgotten Chest behind it.",
+        condition = "Почини зеркало и открой позабытый сундук за ним.",
+        englishCondition = "Repair a broken mirror and open the Forgotten Chest behind it.",
         trackingCompatible = true },
     -- https://www.wowhead.com/guide/kyrian-path-of-ascension-mad-mortimer-strategies-in-ascension-coliseum-12151
-    [1394] = { spell = 334382, item = 180761, covenant = 1, kind = "Добыча",
+    [1394] = { spell = 334382, item = 180761, covenant = 1, tier = 2, kind = "Добыча",
         -- Ortim opens the three-part Mortimer encounter. Use his model only for the portrait.
         -- https://www.wowhead.com/spell=336374/burning-glob
         portraitNpc = 172101,
@@ -281,6 +305,25 @@ atlas.covenantVariantVendors = {
     [4] = { npc = 159238, name = "Аттикус", englishName = "Atticus", map = 1698, x = .488, y = .150, anima = 5000,
         place = "Престол Примаса", englishPlace = "Seat of the Primus",
         reputation = { id = 2462, name = "Штопальщики", englishName = "Stitchmasters" } },
+}
+
+-- Only the matching source needs this upgrade. A conductor may be used by another player.
+-- https://warcraft.wiki.gg/wiki/Anima_Conductor
+-- https://www.wowhead.com/guide/night-fae-covenant-transportation-network-marasmius
+atlas.sanctumRequirements = {
+    [1310] = { spell = 332882, route = "loot", covenant = 2, feature = "AnimaDiversion", tier = 1, summon = true },
+    [1370] = { spell = 332466, route = "loot", covenant = 4, feature = "AnimaDiversion", tier = 3, summon = true },
+    [1393] = { spell = 334366, route = "loot", covenant = 3, feature = "AnimaDiversion", tier = 3, summon = true },
+    [1395] = { spell = 334386, route = "loot", covenant = 1, feature = "AnimaDiversion", tier = 1 },
+    [1411] = { spell = 336045, route = "loot", covenant = 4, feature = "AnimaDiversion", tier = 1, summon = true },
+    [1359] = { spell = 332248, route = "purchase", covenant = 3, feature = "TravelPortals", tier = 1 },
+    [1429] = { spell = 342667, route = "purchase", covenant = 3, feature = "TravelPortals", tier = 1 },
+    [1366] = { spell = 332457, route = "loot", covenant = 4, tier = 2 },
+    [1367] = { spell = 332460, route = "achievement", covenant = 4, tier = 5 },
+    [1371] = { spell = 332467, route = "achievement", covenant = 4, tier = 5 },
+    [1409] = { spell = 336041, route = "profession", covenant = 4, tier = 5 },
+    [1401] = { spell = 334408, route = "purchase", covenant = 1, tier = 4 },
+    [1402] = { spell = 334409, route = "purchase", covenant = 1, tier = 4 },
 }
 
 -- These merchants sell the exact quest reward items. Choosing one free colour
@@ -667,6 +710,7 @@ atlas.reviewedVendorOffers[1356] = { spell = 332245, item = 180415, covenant = 3
     condition = "Репутация: Двор Ночи (Почтение)", englishCondition = "Reputation: Court of Night (Revered)" }
 
 -- https://www.wowhead.com/item=180724/enchanted-winterborn-runestag
+-- https://www.warcraftmounts.com/mount.php?mountid=1314
 -- https://www.wowhead.com/quest=57583/through-the-veil
 atlas.reviewedVendorOffers[1359] = { spell = 332248, item = 180724, covenant = 3,
     npc = 174766, map = 1819, x = .561, y = .513, name = "Паутинник", englishName = "Cortinarius",
@@ -674,6 +718,11 @@ atlas.reviewedVendorOffers[1359] = { spell = 332248, item = 180724, covenant = 3
     currency = 1813, amount = 5000, currencyName = "Запасенная анима", englishCurrencyName = "Reservoir Anima",
     condition = "Репутация: Чесночник (Почтение)\nУсловие: выполнить {quest:57583:Сквозь завесу}.",
     englishCondition = "Reputation: Marasmius (Revered)\nRequirement: Complete {quest:57583:Through the Veil}." }
+local flutterwing = {}
+for key, value in pairs(atlas.reviewedVendorOffers[1359]) do flutterwing[key] = value end
+flutterwing.spell, flutterwing.item = 342667, 183801
+flutterwing.native = { "Торговец: Паутинник\nЗона: Арденвельд", "Vendor: Cortinarius\nZone: Ardenweald" }
+atlas.reviewedVendorOffers[1429] = flutterwing
 
 -- https://www.wowhead.com/item=182954/inquisition-gargon
 atlas.reviewedVendorOffers[1382] = { spell = 332923, item = 182954, covenant = 2,
@@ -933,6 +982,124 @@ atlas.mountSourcesWithoutWaypoints = {
 
 local goldCoin = "|TInterface\\MoneyFrame\\UI-GoldIcon:14:14|t"
 atlas.acquisitionNotes = {
+    -- https://warcraft.wiki.gg/wiki/Reins_of_the_Bronze_Drake
+    [248] = { spell = 59569, route = "loot", finalRewardItem = 43951,
+        text = "В героическом режиме победи осквернителя за 25 минут от первой волны Плети. Выпадает один маунт на группу.",
+        englishText = "On Heroic, defeat the Infinite Corruptor within 25 minutes of the first Scourge wave. One mount drops for the party." },
+    -- https://www.wowhead.com/guide/aeonaxx-mount
+    [393] = { spell = 88718, route = "loot", finalRewardItem = 63042,
+        text = "{npcID:50062:Эонакс} появляется редко. Поводья выпадают с самого дракона.",
+        englishText = "{npcID:50062:Aeonaxx} is a rare spawn. The reins are a guaranteed drop from the dragon." },
+    -- https://warcraft.wiki.gg/wiki/Amani_Battle_Bear
+    [419] = { spell = 98204, route = "loot", finalRewardItem = 69747,
+        sourceNames = { "Сумка Кайши", "Kasha's Bag" },
+        text = "В героическом Зул’Амане освободи четырёх пленников до истечения таймера. В сумке Кайши лежит один маунт на группу.",
+        englishText = "In Heroic Zul’Aman, rescue all four prisoners before time runs out. Kasha’s Bag contains one mount for the party." },
+    -- https://warcraftmounts.com/mounts/subduedseahorse.php
+    [420] = { spell = 98718, route = "loot", finalRewardItem = 67151,
+        text = "Цель — {npcID:50005:Посейдус}. Ищи его в Бездонных глубинах и Мерцающем просторе.",
+        englishText = "The reins drop from {npcID:50005:Poseidus}. Look for him in the Abyssal Depths and the Shimmering Expanse." },
+    -- https://warcraft-secrets.com/guides/voidtalon-of-the-dark-star
+    [682] = { spell = 179478, route = "loot", finalRewardItem = 121815,
+        sourceNames = { "Яйцо Когтя Бездны", "Voidtalon Egg" },
+        text = "Портал появляется редко. Первый вошедший может забрать маунта из яйца.",
+        englishText = "The portal is a rare spawn. The first player to enter can claim the mount from the egg." },
+    -- https://warcraft-secrets.com/guides/kosumoth-the-hungering
+    [838] = { spell = 223018, route = "loot", worldQuest = 43798, worldQuestItem = 138201,
+        text = "Проверь награду {quest:43798:ОЧЕНЬ ОПАСЕН: Косумот Алчущий} на карте. Маунт достанется за выполнение, только если он указан наградой в этом цикле.",
+        englishText = "Check the map reward for {quest:43798:DANGER: Kosumoth the Hungering}. Completing it awards the mount only when it is this rotation’s reward." },
+    -- https://warcraft.wiki.gg/wiki/Shadowy_Reins_of_the_Accursed_Wrathsteed
+    [931] = { spell = 238454, route = "loot", finalRewardItem = 142233,
+        text = "Победи редкого противника чернокнижником, который уже получил основного классового маунта оплота.",
+        englishText = "Defeat the rare on a warlock who has already earned the class hall’s Netherlord’s Chaotic Wrathsteed." },
+    -- https://www.wowhead.com/guide/mount-collecting-battle-for-azeroth
+    [1057] = { spell = 275623, route = "loot", finalRewardItem = 161479,
+        text = "Маунта получает игрок, который сам призвал служителя глубин.",
+        englishText = "The player who summons the Adherent of the Abyss receives the mount." },
+    -- https://www.wowhead.com/guide/rewards-from-the-darkshore-warfront
+    [1201] = { spell = 288499, route = "loot", finalRewardItem = 166433,
+        sourceNames = { "Испуганный кодо", "Frightened Kodo" },
+        text = "В версии Тёмных берегов времён Четвёртой войны первым подойди к кодо и успокой его.",
+        englishText = "In the Battle for Azeroth phase of Darkshore, be the first player to interact with the frightened kodo." },
+    -- https://www.wowhead.com/news/fabious-mount-solved-selfie-picture-required-292687
+    [1258] = { spell = 300150, route = "loot", finalRewardItem = 169201,
+        text = "Когда в кадре появится {npcID:65090:Чудний}, сделай снимок. Подойдёт {item:122637:Камера СЕЛФИ} или её улучшенная версия. Каждый игрок может сделать свой снимок.",
+        englishText = "Take a picture of {npcID:65090:Fabious} using your {item:122637:S.E.L.F.I.E. Camera} or its upgraded version. Each player can take their own photo." },
+    -- https://www.wowhead.com/guide/lord-of-the-reins-shadowlands-zone-mount-guide-10975
+    [1306] = { spell = 312767, route = "loot", finalRewardItem = 180728,
+        text = "{item:178675:Ловушка снов} позволяет войти в фазу ночной кобылы и сразиться с ней. Маунт выпадает после победы.",
+        englishText = "The {item:178675:Dream Catcher} lets you enter Night Mare’s phase and fight her. Defeating her awards the mount." },
+    [1362] = { spell = 334364, route = "loot", finalRewardItem = 180725,
+        text = "Найди редкого наездника среди патрулей. Маунт выпадает после победы над самим укротителем гормов.",
+        englishText = "Look for the rare rider among the patrols. The mount drops from Gormtamer Tizo himself." },
+    -- https://warcraft.wiki.gg/wiki/Wildseed_Cradle
+    [1397] = { spell = 334352, route = "loot", finalRewardItem = 180731,
+        sourceNames = { "Тайник луны", "Cache of the Moon" },
+        text = "Верни садовнице инструменты и получи лунное зрение. Оно откроет тайник с маунтом.",
+        englishText = "Return the gardener’s tools to gain Moonsight, then open the Cache of the Moon for the mount." },
+    -- https://www.wowhead.com/item=180772/silverwind-larion
+    [1404] = { spell = 334433, route = "loot", finalRewardItem = 180772,
+        sourceNames = { "Дар Серебряного Ветра", "Gift of the Silver Wind" },
+        text = "Собери 50 осколков анимы, получи молот и ударь в колокол Серебряного Ветра.",
+        englishText = "Collect 50 anima shards, obtain the mallet, and ring the Vesper of the Silver Wind." },
+    -- https://www.warcraftmounts.com/mounts/arborealgulper.php
+    [1415] = { spell = 339632, route = "loot", finalRewardItem = 182650,
+        text = "Посади {item:175247:Необычайно крупный гриб} в сырую почву. Маунт выпадает с появившегося противника.",
+        englishText = "Plant an {item:175247:Unusually Large Mushroom} in the Damp Loam. The summoned enemy drops the mount." },
+    -- https://warcraft.wiki.gg/wiki/Slime_Serpent
+    [1445] = { spell = 346141, route = "loot", directUnlock = true,
+        sourceNames = { "Слизистая змея", "Slime Serpent" },
+        text = "Пройди Чумные каскады в одиночку в героическом или эпохальном режиме. Вернись к площадке предпоследнего босса. Рядом в слизи ждёт {npcID:158626:Любопытная слизистая змея}. Погладь её.",
+        englishText = "Solo Plaguefall on Heroic or Mythic, then return to Domina’s platform and pet the {npcID:158626:Curious Slime Serpent}." },
+    -- https://warcraft.wiki.gg/wiki/Seething_Slug
+    [1623] = { spell = 374138, route = "loot", finalRewardItem = 192779,
+        sourceNames = { "Бурлящий тайник", "Seething Cache" },
+        text = "Собери три бурлящие сферы. С тремя зарядами эффекта открой бурлящий тайник.",
+        englishText = "Collect three Seething Orbs, then open the Seething Cache while you have all three stacks." },
+    -- https://www.warcraftmounts.com/mounts/untaintedgrovecrawler.php
+    [2747] = { spell = 1260354, route = "loot", finalRewardItem = 256423,
+        sourceNames = { "Спороцветный сундук", "Sporespawned Cache" },
+        text = "Подбери грибную колотушку в деревне Фунгара. Пока действует её эффект, ударь в гонг и открой появившийся сундук.",
+        englishText = "Pick up the Fungal Mallet in Fungara Village. Ring the Mycelium Gong while its buff is active and open the cache that appears." },
+    -- https://www.wowhead.com/guide/collections/midnight-mounts-locations-appearances
+    [2778] = { spell = 1261360, route = "loot", finalRewardItem = 257223,
+        sourceNames = { "Сундук почетного воина", "Honored Warrior's Cache" },
+        text = "Осмотри сундук и собери четыре трофея со стражей у погребальных урн Зул’Амана. Вернись к сундуку за маунтом.",
+        englishText = "Inspect the cache, then collect four trophies from the guardians at Zul’Aman’s burial urns. Return to the cache for the mount." },
+    -- https://www.method.gg/guides/mounts/insatiable-shredclaw-mount-guide
+    [2790] = { spell = 1261583, route = "loot", finalRewardItem = 257446,
+        sourceNames = { "Последняя кладка Предаксаса", "Final Clutch of Predaxas" },
+        text = "В логове Предаксаса пройди между яйцами, уклоняясь от разрядов на полу. Маунт лежит в последней кладке в конце комнаты.",
+        englishText = "In the Den of Predaxas, move between the eggs while avoiding the floor shocks. The final clutch at the far end of the room contains the mount." },
+    -- https://www.wowhead.com/news/get-the-delvers-arcane-golem-quickly-in-patch-12-1-382433
+    -- https://warcraft.wiki.gg/wiki/Gnarldor_Isle_(delve)
+    [2839] = { spell = 1268919, route = "loot", finalRewardItem = 262496,
+        sourceNames = { "Прочный сундук", "Sturdy Chest" },
+        sourcePlaces = { "Остров Дряздор", "Gnarldor Isle" },
+        text = "В вылазке «Остров Дряздор» открой сундук на уступе разрушенной башни у лестницы (60, 68). Подходит любой уровень вылазки.",
+        englishText = "In the Gnarldor Isle delve, open the chest on the ruined tower ledge beside the stairs (60, 68). Any delve tier works." },
+    -- https://www.method.gg/guides/mounts/nesting-swarmite-mount-guide
+    [2178] = { spell = 447189, route = "loot",
+        text = "В мусорной куче может оказаться другое существо. Если появился {npcID:239581:Гнездящийся роевик}, после победы над ним выпадает маунт.",
+        englishText = "A trash pile may contain another creature. If the {npcID:239581:Nesting Swarmite} appears, defeating it awards the mount." },
+    [16] = { spell = 3363, route = "fishing",
+        text = "Яйцо также можно найти в сундуке, который появляется при рыбалке в Midnight.",
+        englishText = "You can also find the egg in a Patient Treasure chest that appears while fishing in Midnight." },
+    -- https://warcraft.wiki.gg/wiki/Mysterious_Egg
+    [278] = { spell = 61294, route = "loot", price = "3" .. goldCoin,
+        reputation = { id = 1105, name = "Оракулы", englishName = "The Oracles", standing = 7 },
+        text = "Предмет: {item:39878:Таинственное яйцо}",
+        englishText = "Item: {item:39878:Mysterious Egg}" },
+    [1407] = { spell = 336038, route = "loot",
+        text = "Среди источников яйца — {npcID:170456:Больной бурекрик} и {npcID:170893:Костекрыл-визгун}.",
+        englishText = "The egg drops from creatures such as {npcID:170456:Diseased Galescreamer} and {npcID:170893:Flayedwing Screamer}." },
+    [1043] = { spell = 267270, route = "quest",
+        text = "{side:Horde} Среди источников яйца — {npcID:122113:Терродактиль-бритвокрыл} и {npcID:128658:Морской терродактиль}.",
+        englishText = "{side:Horde} The egg drops from creatures such as {npcID:122113:Pterrordax Skyrender} and {npcID:128658:Seaspray Pterrordax}." },
+    -- https://warcraft.wiki.gg/wiki/Lost_Razorwing_Egg
+    [1510] = { spell = 354361, route = "progress",
+        text = "Яйца роняют пожиратели Кортии, например {npcID:177582:Ловкий мародер}.",
+        englishText = "The eggs drop from devourers in Korthia, such as the {npcID:177582:Nimble Scavenger}." },
     -- https://github.com/kemayo/wow-handynotes-shadowlandstreasures/blob/main/zones/Korthia.lua
     [1511] = { spell = 354362, route = "quest", points = atlas.questGiverWaypoints[64292],
         text = "Когда из Приюта Хранителя пропадает {npcID:179912:Маэли Странница}, найди и успокой её в {zone:1961:Кортии}. Повтори одним персонажем 6 раз в разные дни. В Приюте Хранителя задание {quest:64292:Маэли Странница} принимает {npc:1}.",
@@ -1020,6 +1187,23 @@ atlas.acquisitionNotes = {
         englishText = "Combine three boosters at the Arcane Forge in {zone:2112:Valdrakken}." },
 }
 
+-- https://www.wowhead.com/guide/vanity-collections/warlords-of-draenor-mount-collectors-guide
+for id, reward in pairs({
+    [612] = {171620, 116659}, [614] = {171622, 116661}, [627] = {171636, 116674},
+    [630] = {171824, 116767}, [636] = {171830, 116773}, [655] = {171849, 116792},
+}) do
+    atlas.acquisitionNotes[id] = {
+        spell = reward[1], route = "loot", finalRewardItem = reward[2],
+        text = "Маунта получает каждый игрок, которому засчитано участие в победе над редким противником.",
+        englishText = "Each player who gets credit for defeating the rare receives the mount.",
+    }
+end
+
+for _, id in ipairs({ 248, 393, 420, 612, 614, 627, 630, 636, 655, 838, 931, 1057, 1258, 1306, 1362, 1415 }) do
+    local boss = atlas.dropSourceInfo[id]
+    atlas.acquisitionNotes[id].sourceNames = { boss.boss, boss.englishBoss }
+end
+
 -- https://worldofwarcraft.blizzard.com/en-us/news/22864566/the-not-so-secret-life-of-the-hivemind
 -- https://warcraft-secrets.com/guides/the-hivemind (Retail platform route)
 -- https://www.wowhead.com/guide/the-hivemind (Vashj'ir trades and letter locations)
@@ -1098,8 +1282,8 @@ atlas.mountGuides = {
             { 19, 3, "{item:156774:Яркая чешуя морского змея}", "{item:156774:Shiny Sea Serpent Scale}" },
             { 14, 40, "{item:156789:Планктон-симбионт}", "{item:156789:Symbiotic Plankton}" },
         }, {
-            "За планктон отдашь две из трёх чешуек. {npc:8} примет 50 × {item:156790:Чешуйка сверкающего окуня} и 40 × {item:156789:Планктон-симбионт} в обмен на 5 × {item:156793:Искрящийся мурлочий лосьон для для кожи}.",
-            "The plankton costs two of the three scales. At {npc:8}, trade 50 × {item:156790:Glittergill Glitter} and 40 × {item:156789:Symbiotic Plankton} for 5 × {item:156793:Scintillating Murloc Skin Lotion}.",
+            "За планктон отдай 2 × {item:156774:Яркая чешуя морского змея}. {npc:8} примет 50 × {item:156790:Чешуйка сверкающего окуня} и 40 × {item:156789:Планктон-симбионт} в обмен на 5 × {item:156793:Искрящийся мурлочий лосьон для для кожи}.",
+            "The plankton costs 2 × {item:156774:Shiny Sea Serpent Scale}. At {npc:8}, trade 50 × {item:156790:Glittergill Glitter} and 40 × {item:156789:Symbiotic Plankton} for 5 × {item:156793:Scintillating Murloc Skin Lotion}.",
         }),
         hivemindTradeSection("Вайш’ир · Выделения брюхонога", "Vashj’ir · Gastropod gloop", 300, {
             { 17, 30, "{item:156771:Непроглядно черное чернило кальмара}", "{item:156771:Vantus Black Squid Ink}" },
@@ -1120,8 +1304,8 @@ atlas.mountGuides = {
             text = "{npc:8} обменяет три товара на {item:156725:Монокль из красного кристалла}:\n5 × {item:156793:Искрящийся мурлочий лосьон для для кожи}\n5 × {item:156788:Сочные выделения брюхонога}\n5 × {item:156787:Пойманный кавитационный пузырек}.",
             englishText = "At {npc:8}, trade three goods for {item:156725:Red Crystal Monocle}:\n5 × {item:156793:Scintillating Murloc Skin Lotion}\n5 × {item:156788:Potent Gastropod Gloop}\n5 × {item:156787:Captured Cavitation Bubble}." },
         { title = "Барьер в Сурамаре", englishTitle = "The Suramar barrier",
-            text = "Четверо надевают свои монокли и находят иссохших в {zone:680:Сурамаре}:\nКрасный — {npc:2}\nСиний — {npc:3}\nЗелёный — {npc:4}\nЖёлтый — {npc:5}\n\nУ всех должен быть одинаковый режим войны. Пятый ждёт на втором этаже дома у барьера {point:6}. По команде оставьте каждому иссохшему 1 ед. здоровья. Каждый луч погаснет на шесть секунд. Как только погаснут все четыре, пятый заходит за барьер и трогает игрушку за подушками. Запиши урон от игрушки в журнале боя. Прибавь поглощённый и избыточный урон, если они указаны. Сумма — код группы. Если в нём меньше пяти цифр, допишите нули слева.",
-            englishText = "Four players equip their monocles and find the matching withered in {zone:680:Suramar}:\nRed — {npc:2}\nBlue — {npc:3}\nGreen — {npc:4}\nYellow — {npc:5}\n\nUse the same War Mode setting across the party. The fifth player waits by the barrier on the upper floor of the house {point:6}. Bring all four withered to 1 health together. Each beam goes out for six seconds. When all four are out, the fifth player goes inside and touches the toy behind the cushions. Check the toy’s damage in the combat log. Include any absorbed or overkill damage in your group’s code. Pad it to five digits with leading zeroes." },
+            text = "Четверо надевают свои монокли и находят иссохших в {zone:680:Сурамаре}:\n{item:156725:Монокль из красного кристалла} — {npc:2}\n{item:156724:Монокль из синего кристалла} — {npc:3}\n{item:156727:Монокль из зеленого кристалла} — {npc:4}\n{item:156726:Монокль из желтого кристалла} — {npc:5}\n\nУ всех должен быть одинаковый режим войны. Пятый ждёт на втором этаже дома у барьера {point:6}. По команде оставьте каждому иссохшему 1 ед. здоровья. Каждый луч погаснет на шесть секунд. Как только погаснут все четыре, пятый заходит за барьер и трогает игрушку за подушками. Запиши урон от игрушки в журнале боя. Прибавь поглощённый и избыточный урон, если они указаны. Сумма — код группы. Если в нём меньше пяти цифр, допишите нули слева.",
+            englishText = "Four players equip their monocles and find the matching withered in {zone:680:Suramar}:\n{item:156725:Red Crystal Monocle} — {npc:2}\n{item:156724:Blue Crystal Monocle} — {npc:3}\n{item:156727:Green Crystal Monocle} — {npc:4}\n{item:156726:Yellow Crystal Monocle} — {npc:5}\n\nUse the same War Mode setting across the party. The fifth player waits by the barrier on the upper floor of the house {point:6}. Bring all four withered to 1 health together. Each beam goes out for six seconds. When all four are out, the fifth player goes inside and touches the toy behind the cushions. Check the toy’s damage in the combat log. Include any absorbed or overkill damage in your group’s code. Pad it to five digits with leading zeroes." },
         { title = "Котята · Квартал Звезд", englishTitle = "Kittens · Court of Stars",
             text = "Соберитесь впятером у входа в {zone:761:Квартал Звезд} в {zone:680:Сурамаре} {point:25}. Спуститесь к порталу на лифте. В подземелье каждый использует сигнальный фонарь в конце причала и садится в гондолу. Первый босс — {npcID:104215:Капитан патруля Гердо}. После победы пройдите во двор, где ждёт {npcID:104217:Таликса Пламя Гнева}. {npc:26} и котята находятся в доме к юго-западу от двора.\n\nЦифры кода слева направо задают число эффектов мурлыканья у этих котят:\n1. {npcID:132603:Мадам Пушелия}\n2. {npcID:132604:Тенечка}\n3. {npcID:132600:Мяу}\n4. {npcID:132602:Пепел}\n5. {npcID:132601:Белла}\n\nРаспределите котят между игроками и гладьте их по общей команде. Мурлыканье держится 15 секунд. Если цифра котёнка — ноль, пропустите его. Когда все пять значений совпадут одновременно, за спиной хозяйки котят появится сфера. Воспользуйтесь ею всей группой, чтобы попасть к платформам над пропастью.",
             englishText = "Meet as a group of five at the {zone:761:Court of Stars} entrance in {zone:680:Suramar} {point:25}. Take the elevator down to the portal. Inside, each player uses the Signal Lantern at the end of the pier and takes a gondola. Defeat {npcID:104215:Patrol Captain Gerdo}, then continue to the courtyard with the second boss, {npcID:104217:Talixae Flamewreath}. {npc:26} and her kittens are in the house southwest of {npcID:104217:Talixae Flamewreath}.\n\nThe digits from left to right give the required Purring stacks for these kittens:\n1. {npcID:132603:Mrs. Fluffymuffins}\n2. {npcID:132604:Shadow}\n3. {npcID:132600:Mew}\n4. {npcID:132602:Ash}\n5. {npcID:132601:Bella}\n\nAssign one kitten per player and pet them together. Purring lasts 15 seconds. Skip any kitten whose digit is zero. When all five counts match at the same time, an orb appears behind {npc:26}. Have all five players use it to reach the platforms over the chasm." },
@@ -1133,7 +1317,7 @@ atlas.mountGuides = {
         { title = "Переправа", englishTitle = "The crossing",
             text = "За дверью подойдите к лестнице перед мостом с магическим полем. Встаньте чуть ниже её вершины и нажмите на движущуюся платформу, когда она приблизится. Пробуйте пересечь поле парами. Найдите участника, с которым проходят разные пары: это водитель. Пробуйте тройки с водителем. Двое, с кем он проедет одновременно, — дети. Оставшиеся двое — взрослые.\n\nВодитель в каждой поездке. Порядок:\n1. Туда: оба ребёнка.\n2. Назад: один ребёнок.\n3. Туда: первый взрослый.\n4. Назад: ребёнок с дальнего берега.\n5. Туда: оба ребёнка.\n6. Назад: один ребёнок.\n7. Туда: второй взрослый.\n8. Назад: ребёнок с дальнего берега.\n9. Туда: оба ребёнка.\n\nСоберитесь впятером у двери на дальнем берегу, чтобы открыть её.",
             englishText = "Beyond the door, walk to the stairs before the bridge covered by a magical field. Stand just below the top and click the moving platform when it comes near. Test pairs until you identify the player who can cross with different partners: the driver. Try groups of three with the driver. The two who can ride together are the children. The remaining two are adults.\n\nThe driver rides every trip. Follow this order:\n1. Across: both children.\n2. Back: one child.\n3. Across: the first adult.\n4. Back: the child on the far bank.\n5. Across: both children.\n6. Back: one child.\n7. Across: the second adult.\n8. Back: the child on the far bank.\n9. Across: both children.\n\nGather all five players at the far door to open it." },
-        { title = "Коллективный разум", englishTitle = "The Hivemind",
+        { title = "Коллективный разум", englishTitle = "The Hivemind", completionMount = 1025,
             text = "В последней комнате каждый занимает своё фиолетовое пятно. {npcID:132609:Коллективный разум} находится в центре. Взаимодействуйте с ним одновременно. {item:156798:Коллективный разум} появится в сумках у всех пятерых.",
             englishText = "In the last room, each player stands on a different purple spot. Click {npcID:132609:The Hivemind} in the center and channel together. All five players receive {item:156798:The Hivemind} in their bags." },
     } },
@@ -1417,7 +1601,6 @@ do
         -- https://www.wowhead.com/guide/grateful-offering-anima-conductor-currency-shadowlands
         [1420] = missingZonePrice(340503, "Веретенос", "Spindlenose",
             anima .. " + " .. iconPrice(5, "currency:1885", "INV_Misc_OrnateBox"), "Арденвельд", "Ardenweald"),
-        [1429] = missingZonePrice(342667, "Паутинник", "Cortinarius", anima, "Арденвельд", "Ardenweald"),
         -- https://www.wowhead.com/item=232901/lunar-launcher
         [2327] = missingPrice(472253, "Лунный фестиваль", "Lunar Festival",
             iconPrice(75, "item:21100", "INV_Misc_ElvenCoins"), { "Продавец: Лунный фестиваль", "Vendor: Lunar Festival" }),
@@ -1662,8 +1845,8 @@ local function primalEggSource(spell)
     local russian = "Источник: треснутое древнее яйцо"
     local english = "Drop: Cracked Primal Egg"
     return { spell = spell, kind = "Добыча", replacesKind = "Добыча", replacesSource = { russian, english },
-        source = russian .. "\nЗона: Остров Великанов\n{item:94295:Древнее яйцо} можно добыть с динозавров острова. Оно созревает за три дня.",
-        englishSource = english .. "\nZone: Isle of Giants\nDinosaurs on the island can drop the {item:94295:Primal Egg}. It takes three days to hatch." }
+        source = russian .. "\nЗона: Остров Великанов",
+        englishSource = english .. "\nZone: Isle of Giants" }
 end
 
 -- https://www.wowhead.com/guide/garrisons/garrison-invasions
@@ -1703,7 +1886,29 @@ end
 local retiredRecruit = { "Пригласи друга", "Recruit-a-Friend" }
 local retiredScroll = { "Промоакция: Свиток воскрешения", "Promotion: Scroll of Resurrection" }
 
+-- https://warcraft.wiki.gg/wiki/Necroray_Egg
+-- https://warcraft.wiki.gg/wiki/Tribute_of_the_Ambitious
+-- https://warcraft.wiki.gg/wiki/Tribute_of_the_Duty-Bound
+local function necrorayEggSource(spell)
+    return { spell = spell, kind = "Добыча", replacesKind = "Добыча",
+        replacesSource = { "Источник: сочащееся яйцо некроската", "Drop: Oozing Necroray Egg" },
+        source = "Зона: Малдраксус\nБери задания-призывы в обители своего ковенанта.\n"
+            .. "{item:181732:Дар честолюбивых} — за призывы в Малдраксусе.\n"
+            .. "{item:181733:Дар верных долгу} — за «Испытания Малдраксуса» или «Буря в Утробе».",
+        englishSource = "Zone: Maldraxxus\nPick up Callings in your Covenant Sanctum.\n"
+            .. "{item:181732:Tribute of the Ambitious} — from Maldraxxus Callings.\n"
+            .. "{item:181733:Tribute of the Duty-Bound} — from Challenges in Maldraxxus or Storm the Maw." }
+end
+
 atlas.journalSourceDetails = {
+    [1438] = necrorayEggSource(344574),
+    [1439] = necrorayEggSource(344576),
+    [1440] = necrorayEggSource(344575),
+    -- The journal lists the egg rather than the rare that drops it.
+    -- https://warcraft.wiki.gg/wiki/Zenet_Avis
+    [1672] = { spell = 385266, kind = "Рарка", replacesKind = "Добыча",
+        source = "Источник: Зенет Авис\nЗона: Равнины Он'ары",
+        englishSource = "Drop: Zenet Avis\nZone: Ohn'ahran Plains" },
     -- Previous Trading Post rotations; only C_PerksProgram confirms a current offer.
     -- https://worldofwarcraft.blizzard.com/en-us/news/24022618
     -- https://worldofwarcraft.blizzard.com/en-us/news/24295383
@@ -1858,7 +2063,7 @@ atlas.journalSourceDetails = {
         replacesSource = { "Пригласи друга", "Recruit-a-Friend", "Внутриигровой магазин", "In-Game Shop" },
         source = "Пригласи друга" },
     -- https://warcraft-secrets.com/guides/naxxramas-ancient-secrets
-    [1774] = { spell = 413922, kind = "Добыча", replacesKind = "Добыча",
+    [1774] = { spell = 413922, kind = "Добыча", replacesKind = "Добыча", finalRewardItem = 206585,
         replacesSource = { "Открытие: Отвага\nЗона: Наксрамас", "Discovery: Valiance\nLocation: Naxxramas" },
         source = "Зона: Наксрамас\nОткрой тайны Наксрамаса и войди в рейд на 10 игроков."
             .. "\n{npcID:206572:Закетт Черебдыщер} продаёт {item:208068:Гнилая вкуснятина} за 30 × {item:206576:Жетон сделки со смертью}. Скорми яблоко коню: {npcID:206712:Отвага}."
@@ -1876,11 +2081,11 @@ atlas.journalSourceDetails = {
     -- https://github.com/ATTWoWAddon/AllTheThings/blob/b2d15612a1319d450ffe844ee6b9ef708aa9d2c9/.contrib/.db/standard/06%20-%20Expansion%20Features/11%20-%20The%20War%20Within/Revisited%20Horrific%20Visions.lua
     -- https://news.blizzard.com/en-us/article/24179881/the-making-of-ratts-revenge-deciphering-incognitro-the-indecipherable-felcycle
     -- https://www.wowhead.com/guide/secrets/ratts-revenge-incognitro-felcycle-guide
-    [1943] = { spell = 428013, replacesKind = "Событие", kind = "Исследование",
+    [1943] = { spell = 428013, replacesKind = "Событие", kind = "Исследование", finalRewardItem = 229348,
         replacesSource = { "Событие: 20-я годовщина World of Warcraft?", "World Event: WoW's 20th Anniversary?" },
         source = "Головоломки «Месть Раттс»\nВыбери звание «Детектив». В {zone:2339:Дорногале} тебя ждёт {npcID:230042:Уцелевшая жительница Даларана}. Поговори с ней, чтобы начать «Поиски Раттс». После девятой головоломки забери {item:229348:Ключи от Инкогнитро, непостижимого скверноцикла} из сундука.",
         englishSource = "Ratts' Revenge puzzles\nUse the Detective title and speak to the {npcID:230042:Dalaran Survivor} in {zone:2339:Dornogal} to start Ratts' Race. After the ninth puzzle, collect {item:229348:Keys to Incognitro, the Indecipherable Felcycle} from the chest." },
-    [1948] = { spell = 428068, replacesKind = "Торговец", kind = "Квест", replacesSource = {
+    [1948] = { spell = 428068, replacesKind = "Торговец", kind = "Квест", finalRewardItem = 211089, replacesSource = {
         "Зона: видение Штормграда (возвращение)\nЗона: видение Оргриммара (возвращение)",
         "Zone: Vision of Stormwind (Revisited)\nZone: Vision of Orgrimmar (Revisited)",
     } },
@@ -1946,8 +2151,9 @@ atlas.journalSourceDetails = {
 -- https://www.wowhead.com/news/mounts-from-adventure-table-missions-and-venture-plan-addon-spotlight-320112
 local adventureSources = { "Приключения: Темные Земли", "Adventures: Shadowlands" }
 local adventureCampaign = { currency = 1889, required = 16 }
-for id, spell in pairs({ [1305] = 312763, [1309] = 312776, [1422] = 341766, [1423] = 341776 }) do
-    atlas.journalSourceDetails[id] = { spell = spell, kind = "Добыча", replacesKind = "Добыча",
+for id, reward in pairs({ [1305] = {312763, 183052}, [1309] = {312776, 183617},
+    [1422] = {341766, 183615}, [1423] = {341776, 183618} }) do
+    atlas.journalSourceDetails[id] = { spell = reward[1], finalRewardItem = reward[2], kind = "Добыча", replacesKind = "Добыча",
         replacesSource = adventureSources, adventureCampaign = adventureCampaign,
         source = adventureSources[1] .. "\nЗаверши 16 приключений кампании за столом своего ковенанта. Затем успешно выполни приключение, в наградах которого указан этот маунт.",
         englishSource = adventureSources[2] .. "\nComplete 16 campaign adventures at your covenant's command table. Then complete the adventure that lists this mount as a reward." }

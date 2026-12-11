@@ -160,7 +160,7 @@ local function addFalcosaurGuide(mountID, data)
     local worldQuest = data.worldQuest
     local zoneMap = data.points[2].map
     local sections = {
-        { title = "С чего начать", englishTitle = "Getting started",
+        { title = "С чего начать", englishTitle = "Getting started", completionPet = data.hatchling.speciesID,
             text = "Если локальные задания Legion ещё закрыты, выполни {quest:43341:Союз фракций}. Обучись битвам питомцев. Возьми с собой 1 × " .. itemLink(data.food, 2) ..
                 ". Продавец — {npc:1} {point:1}. Когда в " .. ("{zone:%d:%s}"):format(zoneMap, data.zone) .. " появится " .. questLink(worldQuest[1], worldQuest[2]) ..
                 ", убей матриарха. Цель — {npc:2} {point:2}. После победы тебя ждёт {npc:3} {point:3}. Покорми птенца через диалог." ..
@@ -170,7 +170,7 @@ local function addFalcosaurGuide(mountID, data)
                 " is active in " .. ("{zone:%d}"):format(zoneMap) .. ", defeat the elite {npc:2} {point:2}. Then feed {npc:3} {point:3} through its dialogue." ..
                 (data.approach and (" " .. data.approach[2]) or ""),
         },
-        { title = "Первые задания птенца", englishTitle = "The hatchling's first quests",
+        { title = "Первые задания птенца", englishTitle = "The hatchling's first quests", completionStep = chain.quests[5], account = true,
             text = "Призови питомца из журнала. Задания выдаёт " .. ("{npcID:%d:%s}"):format(data.hatchling.id, data.hatchling[1]) ..
                 ". Если птенец устал, снова призови его после ежедневного сброса. В уроках охоты побеждай диких питомцев, включая птенца в команду.\n\n" ..
                 table.concat(route[1], "\n\n"),
@@ -178,13 +178,13 @@ local function addFalcosaurGuide(mountID, data)
                 " offers the quests. If the hatchling needs rest, summon it again after the daily reset. For hunting lessons, defeat wild battle pets with the hatchling on your team.\n\n" ..
                 table.concat(englishRoute[1], "\n\n"),
         },
-        { title = "Локальные задания, подарок и уроки охоты", englishTitle = "World quests, a gift, and hunting lessons",
+        { title = "Локальные задания, подарок и уроки охоты", englishTitle = "World quests, a gift, and hunting lessons", completionStep = chain.quests[10], account = true,
             text = table.concat(route[2], "\n\n"), englishText = table.concat(englishRoute[2], "\n\n"),
         },
-        { title = "Подземелье, рейд и командные бои", englishTitle = "Dungeon, raid, and team battles",
+        { title = "Подземелье, рейд и командные бои", englishTitle = "Dungeon, raid, and team battles", completionStep = chain.quests[#chain.quests - 1], account = true,
             text = table.concat(route[3], "\n\n"), englishText = table.concat(englishRoute[3], "\n\n"),
         },
-        { title = "Воссоединение", englishTitle = "Reunion",
+        { title = "Воссоединение", englishTitle = "Reunion", completionStep = reward.id, account = true,
             text = "Возьми " .. questLink(reward.id, reward.name) .. ". С призванным птенцом вернись в " .. data.finish[1] ..
                 " {point:5}. Когда появится {npc:5}, выбери в диалоге перевязку. Если NPC исчезнет, заверши задание кнопкой в журнале. Награда — " ..
                 itemLink(data.mount, 2) .. ".",
@@ -200,7 +200,7 @@ end
 addFalcosaurGuide(793, {
     zone = "Азсуне",
     worldQuest = { 44894, "Стая кровоглядов!", "Bloodgazer Swarm!" },
-    hatchling = { "Детеныш кровогляда", "Bloodgazer Hatchling", id = 115787 },
+    hatchling = { "Детеныш кровогляда", "Bloodgazer Hatchling", id = 115787, speciesID = 1977 },
     food = { 128843, "Азсунский виноград", "Azsunian Grapes" },
     gift = { 142498, "Фиолетовый цветок", "Purple Blossom" },
     mount = { 137577, "Хищный кровогляд", "Predatory Bloodgazer" },
@@ -241,7 +241,7 @@ addFalcosaurGuide(793, {
 addFalcosaurGuide(794, {
     zone = "Штормхейме",
     worldQuest = { 44893, "Нашествие злобоклювов!", "Direbeak Swarm!" },
-    hatchling = { "Детеныш злобоклюва", "Direbeak Hatchling", id = 115785 },
+    hatchling = { "Детеныш злобоклюва", "Direbeak Hatchling", id = 115785, speciesID = 1975 },
     food = { 128763, 'Вонючий врайкульский сыр "Гамалост"', "Pungent Vrykul Gamalost" },
     gift = { 142499, "Фальшивые зубы", "Fake Teeth" },
     mount = { 137579, "Яркий злобоклюв", "Brilliant Direbeak" },
@@ -281,7 +281,7 @@ addFalcosaurGuide(794, {
 addFalcosaurGuide(795, {
     zone = "Крутогорье",
     worldQuest = { 44892, "Стая снегоспинов!", "Snowfeather Swarm!" },
-    hatchling = { "Детеныш снегоспина", "Snowfeather Hatchling", id = 115784 },
+    hatchling = { "Детеныш снегоспина", "Snowfeather Hatchling", id = 115784, speciesID = 1974 },
     food = { 128839, "Копченое мясо старорога", "Smoked Elderhorn" },
     gift = { 142501, "Крохотная сумка", "Tiny Pack" },
     mount = { 137578, "Снегоспин-охотник", "Snowfeather Hunter" },
@@ -322,7 +322,7 @@ addFalcosaurGuide(795, {
 addFalcosaurGuide(796, {
     zone = "Валь'шаре",
     worldQuest = { 44895, "Стая острокогтей!", "Sharptalon Swarm!" },
-    hatchling = { "Детеныш острокогтя", "Sharptalon Hatchling", id = 115786 },
+    hatchling = { "Детеныш острокогтя", "Sharptalon Hatchling", id = 115786, speciesID = 1976 },
     food = { 128837, "Сушеная черника", "Dried Bilberries" },
     gift = { 142500, "Грязная ложка", "Dirty Spoon" },
     mount = { 137580, "Изумрудный острокоготь", "Viridian Sharptalon" },

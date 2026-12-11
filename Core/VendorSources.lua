@@ -117,7 +117,7 @@ function atlas.reviewedVendorSource(mount)
     for _, native in ipairs(offer.native or {}) do
         if raw == normalized(native) then matches = true; break end
     end
-    if offer.covenant then matches = covenantVendorMatches(raw, offer) end
+    if offer.covenant and not matches then matches = covenantVendorMatches(raw, offer) end
     if not matches then return end
     local english = atlas.getLocale() == "enUS"
     local lines = {}
@@ -297,7 +297,7 @@ local function merchantNumber(value)
         and value >= 0 and value < math.huge
 end
 
-local function garrisonVendorPosition(route)
+function atlas.garrisonVendorPosition(route)
     if not UnitFactionGroup or UnitFactionGroup("player") ~= route.faction or not C_Garrison
         or not C_Garrison.GetGarrisonPlotsInstancesForMap or not C_Garrison.GetOwnedBuildingInfoAbbrev then return end
     local plots = C_Garrison.GetGarrisonPlotsInstancesForMap(route.map)
@@ -336,7 +336,7 @@ local function correctVendorRoute(mount, group)
             group.name, group.place = english and route.englishName or route.name, english and route.englishPlace or route.place
             group.npc, group.map, group.faction = route.npc, route.map, route.faction or group.faction
             group.replacedBy = route.replacedBy
-            if route.garrison then group.x, group.y = garrisonVendorPosition(route)
+            if route.garrison then group.x, group.y = atlas.garrisonVendorPosition(route)
             else group.x, group.y = route.x, route.y end
             return route, english and review.englishEvent or review.event
         end

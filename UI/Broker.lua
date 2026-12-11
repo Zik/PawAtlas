@@ -294,6 +294,7 @@ function atlas.recordBrokerAttempt(mountIDs, condition, anniversaryNPC)
     local stage = type(mountIDs) == "table" and mountIDs[winner]
     saved.brokerLastAttemptStage = type(stage) == "string" and stage or nil
     atlas.queuePlanBrokerStatsRefresh()
+    if atlas.onCardAttempt then atlas.onCardAttempt(mountIDs, anniversaryNPC) end
 end
 
 local function selectBrokerTarget(frame, mount)

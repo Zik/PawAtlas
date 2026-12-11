@@ -154,6 +154,7 @@ local function matchesCatalogTerms(key, category, terms)
 end
 
 function atlas.matchesMountSearch(mount, query)
+    if query.mountIDs then return query.mountIDs[mount.id] == true end
     if query.key == "" then return true end
     local category = atlas.collectionCategory(mount)
     if query.expansion then return category == query.expansion end

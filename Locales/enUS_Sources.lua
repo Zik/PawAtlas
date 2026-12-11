@@ -1,5 +1,12 @@
 local _, atlas = ...
 atlas.addTranslations("enUS", {
+    ["Путь Перерождения"] = "Path of Ascension",
+    ["Пепельный двор"] = "Ember Court",
+    ["Королевский зимний сад"] = "Queen's Conservatory",
+    ["Фабрика поганищ"] = "Abomination Factory",
+    ["Проводник анимы"] = "Anima Conductor",
+    ["Проводник анимы для призыва"] = "Anima Conductor to summon",
+    ["Транспортная сеть"] = "Transport Network",
     ["%s мин"] = "%s min",
     ["У Эонакса и кровопийцы общий интервал появления."] = "Aeonaxx and the Blood Seeker share a spawn window.",
     ["Общий интервал для фигурок. Только одна из них переносит к Дормусу."] = "Both figurines share this window. Only one takes you to Dormus.",

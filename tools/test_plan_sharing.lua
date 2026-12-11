@@ -374,6 +374,7 @@ do
     local originalCreateFrame, originalCreateColor, originalUI, originalL = CreateFrame, CreateColor, atlas.ui, atlas.L
     local originalPreview = atlas.previewPlanImport
     local edits, labels, buttons, previewCalls = {}, {}, {}, 0
+    local previewList
     local methods = {}
     for _, method in ipairs({ "SetToplevel", "EnableMouse", "Raise", "SetPoint", "ClearAllPoints",
         "SetMultiLine", "SetAutoFocus", "SetTextColor", "SetMaxLetters", "SetMaxLines", "SetJustifyH", "SetJustifyV", "HighlightText",
@@ -426,6 +427,20 @@ do
     CreateColor = function(...) return { ... } end
     atlas.ui = {
         gold = {}, paper = {}, muted = {}, setFont = function() end, fieldSurface = function() end,
+        crossButton = function(parent, _, _, _, _, click)
+            buttons.close = widget("Button", parent)
+            buttons.close.click = click
+        end,
+        squareIcon = function(parent) return parent:CreateTexture(), parent:CreateTexture() end,
+        scrollingList = function(parent)
+            previewList = widget("Frame", parent)
+            previewList.rows = { widget("Button", previewList) }
+            function previewList:resetScroll() self.offset = 0 end
+            function previewList:redraw()
+                if self.items[1] then self:render(self.rows[1], self.items[1]) end
+            end
+            return previewList
+        end,
         place = function(object, _, x, y, width, height)
             object.x, object.y = x, y
             object:SetSize(width, height)
@@ -463,6 +478,10 @@ do
         end,
     }
     atlas.ui.tab = atlas.ui.action
+    local oldDisplay, oldQuality, oldColor = atlas.displayMountName, atlas.mountDisplayQuality, atlas.qualityColor
+    atlas.displayMountName = function(mount) return mount.name end
+    atlas.mountDisplayQuality = function() return 4 end
+    atlas.qualityColor = function() return 1, 1, 1 end
     atlas.L = function(text, ...) return string.format(text, ...) end
     atlas.previewPlanImport = function(value)
         previewCalls = previewCalls + 1
@@ -471,14 +490,15 @@ do
     assert(loadfile("UI/PlanSharing.lua"))("PawAtlas", atlas)
     local window = widget("Frame")
     local parent = widget("Frame", window)
-    local changed, summary = 0
+    local changed, summary, ready = 0
     local dialog = atlas.makePlanSharing(parent, function() changed = changed + 1 end)
     assert(#edits == 4 and #timers == 0)
     local code, input, name = edits[1], edits[2], edits[3]
-    for _, label in ipairs(labels) do
+    for i, label in ipairs(labels) do
         if label.text == "" and label.parent == input.parent.parent.parent then summary = label end
+        if label.text == "К импорту" then ready = labels[i + 1] end
     end
-    assert(summary)
+    assert(summary and ready)
     local function notify() input:GetScript("OnTextChanged")(input, false) end
     local function rename(value)
         name.text = value
@@ -487,7 +507,10 @@ do
     local function openImport()
         dialog:open({ id = "personal", name = "Личный план" })
         assert(code:GetText() == atlas.exportPlan("personal"))
+        local _, _, _, _, csv = serializer:Deserialize(code:GetText())
+        assert(table.concat(previewList.items, ",") == csv, "preview uses the serialized order including unresolved IDs")
         buttons["Импорт"].click()
+        assert(#previewList.items == 0, "an empty import cannot show the exported targets")
     end
     openImport()
     input:SetText(payload("3", "Предложенное"))
@@ -495,22 +518,25 @@ do
     assert(#timers == 1 and not buttons["Импортировать"].enabled and summary:GetText() == "",
         "identical layout notifications must preserve the pending validation timer")
     runTimer()
-    assert(previewCalls == 1 and buttons["Импортировать"].enabled and summary:GetText() ~= "")
+    assert(previewCalls == 1 and buttons["Импортировать"].enabled and ready:GetText() == "1"
+        and previewList.items[1] == 3 and previewList.rows[1].name:GetText() == "Three")
     rename("Мой импорт")
-    local validSummary = summary:GetText()
+    local validSummary = ready:GetText()
     for _ = 1, 5 do notify() end
     assert(#timers == 0 and previewCalls == 1 and buttons["Импортировать"].enabled
-        and summary:GetText() == validSummary and name:GetText() == "Мой импорт",
+        and ready:GetText() == validSummary and name:GetText() == "Мой импорт",
         "identical notifications must preserve a valid preview and a manually edited name")
 
     input:SetText(payload("3", "Устаревшее"))
     input:SetText(export)
-    assert(#timers == 2 and summary:GetText() == "" and not buttons["Импортировать"].enabled)
+    assert(#timers == 2 and #previewList.items == 0 and not buttons["Импортировать"].enabled)
     table.remove(timers, 1)()
     assert(previewCalls == 1 and summary:GetText() == "" and not buttons["Импортировать"].enabled,
         "a changed input must cancel the older validation")
     runTimer()
     local expected = assert(originalPreview(export))
+    assert(table.concat(previewList.items, ",") == table.concat(expected.ids, ",")
+        and ready:GetText() == tostring(#expected.ids), "show only eligible import targets")
     assert(previewCalls == 2 and #expected.ids > 0 and buttons["Импортировать"].enabled
         and name:GetText() == "Мой импорт", "personal-plan exports validate without overwriting a manual name")
     local beforeDialogImport, previousActive = personalBytes(), atlas.activePlanID()
@@ -533,7 +559,7 @@ do
     table.remove(timers, 1)()
     assert(previewCalls == beforeReopen, "a hidden dialog's pending timer must remain stale after reopening")
     runTimer()
-    assert(previewCalls == beforeReopen + 1 and buttons["Импортировать"].enabled and summary:GetText() ~= ""
+    assert(previewCalls == beforeReopen + 1 and buttons["Импортировать"].enabled and ready:GetText() == tostring(#expected.ids)
         and name:GetText() == "Повторный импорт", "the same string revalidates when the import dialog reopens")
 
     local scroll, cursor = input:GetParent(), input:GetScript("OnCursorChanged")
@@ -553,9 +579,14 @@ do
         "the import dialog waits while a known target's source is loading")
     sources[3].indexed = true
     runTimer()
-    assert(#timers == 0 and buttons["Импортировать"].enabled and summary:GetText() ~= "",
+    assert(#timers == 0 and buttons["Импортировать"].enabled and ready:GetText() == "1",
         "a pending import revalidates when its source becomes available")
-    dialog:Hide()
+    input:SetText("invalid")
+    runTimer()
+    assert(#previewList.items == 0 and not buttons["Импортировать"].enabled
+        and summary:GetText() == "Не удалось прочитать план")
+    buttons.close.click()
+    assert(not dialog:IsShown())
 
     local planName, confirmName = edits[4], buttons["Создать план"]
     local profile = { id = previousActive, name = entries[previousActive].name }
@@ -599,6 +630,7 @@ do
 
     CreateFrame, CreateColor, atlas.ui, atlas.L, atlas.previewPlanImport =
         originalCreateFrame, originalCreateColor, originalUI, originalL, originalPreview
+    atlas.displayMountName, atlas.mountDisplayQuality, atlas.qualityColor = oldDisplay, oldQuality, oldColor
 end
 
 for _ = 2, 20 do assert(atlas.importPlan(payload("3"))) end

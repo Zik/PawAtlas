@@ -32,6 +32,15 @@ end
 local function complete(state) return state == "attempt" or state == "boss" end
 local located = atlas.hasSourceCoordinates
 
+function ui.planWaypointReason(hasPoints, progress)
+    if not atlas.hasTomTomWaypoints() then return atlas.bulkWaypointUnavailableText() end
+    if hasPoints then return end
+    if progress and progress.totalAttempts > 0 and progress.completedAttempts == progress.totalAttempts then
+        return L("Все доступные попытки использованы."), L("Для текущего персонажа нет оставшихся точек фарма.")
+    end
+    return L("Для текущего персонажа нет подходящих координат.")
+end
+
 local function indexProgress(mount, guid)
     local progress = atlas.planOpportunityProgress(mount, guid)
     local byKey = {}
@@ -160,9 +169,12 @@ function atlas.makePlannerSources(parent)
     disabledHover:SetAllPoints(bulk)
     disabledHover:SetFrameLevel(bulk:GetFrameLevel() + 1)
     disabledHover:EnableMouse(true)
+    local waypointReason, waypointDetail
     local function showWaypointTooltip(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        ui.tooltipTitle(atlas.hasTomTomWaypoints() and L("Поставить все метки") or atlas.bulkWaypointUnavailableText())
+        ui.tooltipTitle(L("Поставить все метки"))
+        if waypointReason then ui.tooltipLine(waypointReason, ui.paper[1], ui.paper[2], ui.paper[3], true) end
+        if waypointDetail then ui.tooltipLine(waypointDetail, ui.muted[1], ui.muted[2], ui.muted[3], true) end
         GameTooltip:Show()
     end
     local function hideWaypointTooltip(self)
@@ -326,7 +338,8 @@ function atlas.makePlannerSources(parent)
         if not mount then return end
         if selectedGUID and atlas.isWarbandCharacterHidden(selectedGUID) then selectedGUID = nil end
         current = UnitGUID("player")
-        currentStates = indexProgress(mount, current)
+        local currentProgress
+        currentStates, currentProgress = indexProgress(mount, current)
         characters, snapshots = {}, {}
         local groups, byKey, points = {}, {}, {}
         for _, character in ipairs(atlas.accountCharacters()) do
@@ -369,11 +382,13 @@ function atlas.makePlannerSources(parent)
             end
             multiple = multiple or #item.waypoints > 1
         end
-        local enabled = multiple and atlas.hasTomTomWaypoints() and #waypointPoints() > 0
+        waypointReason, waypointDetail = ui.planWaypointReason(#waypointPoints() > 0, currentProgress)
+        local enabled = multiple and not waypointReason
         bulk:SetShown(multiple)
         bulk:SetEnabled(enabled == true)
         bulk:SetAlpha(enabled and 1 or .55)
         disabledHover:SetShown(multiple and not enabled)
+        if GameTooltip:IsOwned(disabledHover) then showWaypointTooltip(disabledHover) end
         local selected = list.items[1]
         for _, item in ipairs(list.items) do if item.identity == previous then selected = item end end
         list:redraw()

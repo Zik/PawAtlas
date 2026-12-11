@@ -64,7 +64,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     local scroll = ui.place(CreateFrame("ScrollFrame", nil, window), window, 14, 47, 1, 1)
     local content = ui.place(CreateFrame("Frame", nil, scroll), scroll, 0, 0, 1, 1)
     scroll:SetScrollChild(content)
-    local shareHint = ui.text(window, 0, 0, 1, 18, 11, L("Shift + ЛКМ — вставить ссылку в открытый чат"), ui.muted)
+    local shareHint = ui.text(window, 0, 0, 1, 18, 11, ui.shareHintText, ui.muted)
     shareHint:ClearAllPoints()
     shareHint:SetPoint("BOTTOMLEFT", 15, 4)
     shareHint:SetPoint("BOTTOMRIGHT", -25, 4)
@@ -127,6 +127,8 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
 
     local noteRows, questNodes, expanded = {}, {}, {}
     local rows = noteRows
+    local collectionHeaders, openCollectionList = {}, nil
+    local introduction
     local questLines = CreateFrame("Frame", nil, content)
     local connectors, connectorCount = {}, 0
     local references = {}
@@ -158,7 +160,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             for i in pairs(sections) do
                 if rows[i].caption then
                     rows[i].caption = nil
-                    if expanded[i] then queueLayout() end
+                    if expanded[i] or rows[i].group and rows[i].button:IsShown() then queueLayout() end
                 end
             end
         end
@@ -168,9 +170,15 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     end
     atlas.guideEntityLoaded = invalidate
 
+    -- Let the FontString scale square icons with the player's guide font.
+    local function scaleGuideIcons(text)
+        return (text:gsub("(|[TA]:?[^:|]+):(%d+):(%d+)([:|])", function(tag, height, width, tail)
+            if height == width then return tag .. ":0:0" .. tail end
+        end))
+    end
     local function noteCaption(row, sectionIndex)
         local points = atlas.mountGuidePoints(window.mount)
-        local text = atlas.mountGuideSectionText(window.mount, row.section)
+        local text = scaleGuideIcons(atlas.mountGuideSectionText(window.mount, row.section))
         -- A mount link uses its teaching spell, whose data can arrive after its journal entry.
         for spellID in text:gmatch("|Hspell:(%d+)") do
             trackReference("spell", tonumber(spellID), sectionIndex)
@@ -226,7 +234,8 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     local function updateRowCompletion(row)
         local complete, manual
         if rows == noteRows then
-            complete, manual = atlas.guideStepMarked(window.mount.id, row.section)
+            if row.group then complete = atlas.guideAutoMarksEnabled() and row.collected
+            else complete, manual = atlas.guideStepMarked(window.mount.id, row.section) end
             local check = row.check
             check.manual = manual
             if complete then
@@ -236,7 +245,16 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         else
             complete = atlas.progressGuideSectionCompleted(row.section) == true
         end
-        local alpha = complete and .60 or 1
+        local finished = complete or row.collected and not manual
+        local struck = row.group ~= nil and row.collected == true
+        if row.struck ~= struck then
+            row.struck = struck
+            if not struck then
+                for _, stripe in ipairs(row.strikes or {}) do stripe:Hide() end
+            end
+            if row.group and row.leaf and row.button:IsVisible() then queueLayout() end
+        end
+        local alpha = finished and .60 or 1
         row.check:SetShown(complete)
         row.heading:SetAlpha(alpha)
         if row.skin then
@@ -244,14 +262,32 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             row.icon:SetAlpha(alpha)
         else
             row.number:SetAlpha(alpha)
-            row.body:SetAlpha(alpha)
+            if row.body then row.body:SetAlpha(alpha) end
+            if row.leaf then row.leaf:SetAlpha(row.group and 1 or alpha) end
         end
-        return complete
+        return complete, manual
+    end
+
+    local function hasStepActions(row)
+        return not row.group or (row.guidePoints ~= nil and #row.guidePoints > 1)
     end
 
     local function showStepMenu(row)
+        if not hasStepActions(row) then return end
         local mountID, section = window.mount.id, row.section
         MenuUtil.CreateContextMenu(row.button, function(_, menu)
+            if row.group then
+                for _, point in ipairs(row.guidePoints) do
+                    if point ~= window.guide.points[section.point] then
+                        menu:CreateButton(atlas.pointTargetLabel(point), function()
+                            if window.mount.id == mountID and row.section == section then
+                                setFooter(ui.waypointAction({ id = mountID, inlineWaypoint = true }, point, nil, "LeftButton"))
+                            end
+                        end)
+                    end
+                end
+                return
+            end
             local marked, manual = atlas.guideStepMarked(mountID, section)
             local function apply(value)
                 if not row.button:IsVisible() or rows ~= noteRows or row.section ~= section or window.mount.id ~= mountID then return end
@@ -265,7 +301,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         end)
     end
 
-    local function makeRow(i)
+    local function makeNoteHeader(i, toggle)
         local button = ui.place(CreateFrame("Button", nil, content), content, 0, 0, 1, 28)
         local number = ui.text(button, 6, 0, 29, 28, 13, tostring(i), ui.muted, true)
         local heading = ui.text(button, 36, 0, 1, 28, 15, "", ui.gold, true)
@@ -294,23 +330,26 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         local hover = button:CreateTexture(nil, "HIGHLIGHT")
         hover:SetAllPoints()
         hover:SetColorTexture(.75, .65, .42, .09)
-        local body = ui.text(content, 0, 0, 1, 0, 14, "", ui.paper, true)
-        body.atlasGameText = true
-        body.atlasWrapLinks = true
-        body:SetJustifyV("TOP")
-        body:SetMaxLines(0)
-        local row = { button = button, heading = heading, number = number, mark = mark, body = body, check = check }
+        local row = { button = button, number = number, heading = heading, mark = mark, check = check, line = line, hover = hover }
         local function clickStep(_, mouseButton)
+            if row.linkHovered then return end
             if mouseButton == "RightButton" then showStepMenu(row)
-            elseif mouseButton == "LeftButton" then
-                expanded[i] = not expanded[i]
-                window:layout()
-            end
+            elseif mouseButton == "LeftButton" then toggle() end
         end
         local function enterStep(owner)
-            shareHint:SetText(L("ПКМ — действия"))
-            shareHint:Show()
-            if owner == check then showCheckTooltip(check) end
+            local actions = hasStepActions(row)
+            if actions then shareHint:SetText(L("ПКМ — действия")) end
+            shareHint:SetShown(actions)
+            if owner == check then showCheckTooltip(check)
+            elseif row.group and not row.linkHovered then
+                local hint = atlas.getLocale() == "ruRU" and row.section.hint or row.section.englishHint
+                if not hint then return end
+                ui.setTooltipOwner(owner)
+                GameTooltip:ClearLines()
+                if row.collected then ui.tooltipLine(L("Собрано"), unpack(ui.completedStatus)) end
+                ui.tooltipSourceText(atlas.sourceGuideText(window.mount, hint, window.guide.points))
+                ui.showTooltip(owner)
+            end
         end
         local function leaveStep(owner)
             shareHint:Hide()
@@ -327,6 +366,21 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         check:SetScript("OnHide", function(self)
             if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
         end)
+        return row
+    end
+
+    local function makeRow(i)
+        local row = makeNoteHeader(i, function()
+            if window.guide.collection then return end
+            expanded[i] = not expanded[i]
+            window:layout()
+        end)
+        local body = ui.text(content, 0, 0, 1, 0, 14, "", ui.paper, true)
+        body.atlasGameText = true
+        body.atlasWrapLinks = true
+        body:SetJustifyV("TOP")
+        body:SetMaxLines(0)
+        row.body = body
         return row
     end
 
@@ -349,7 +403,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         button:SetScript("OnMouseWheel", scrollGuide)
         button:SetScript("OnEnter", function()
             showQuestTooltip(node)
-            shareHint:SetText(L("Shift + ЛКМ — вставить ссылку в открытый чат"))
+            shareHint:SetText(ui.shareHintText)
             shareHint:Show()
         end)
         local function hideTooltip()
@@ -384,6 +438,32 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         end)
         node.skin = ui.flatButtonSkin(button)
         return node
+    end
+
+    local function makeCollectionHeader(index)
+        return makeNoteHeader(index, function()
+            openCollectionList = openCollectionList ~= index and index or nil
+            window:layout(-index)
+        end)
+    end
+
+    local function readCollectionProgress()
+        local observation = { account = {}, character = {} }
+        for i, group in ipairs(window.guide.collection.groups) do
+            local count, total = atlas.guideCollectionProgress(window.guide, group, observation)
+            local title = atlas.getLocale() == "ruRU" and group.title or group.englishTitle
+            collectionHeaders[i + 1].heading:SetText(("%s (%s/%d)"):format(title, count or "?", total))
+        end
+        for i, section in ipairs(window.guide.sections) do
+            local row = rows[i]
+            local found = atlas.progressGuideSectionCompleted(section, observation) == true
+            if found ~= row.collected then
+                row.collected = found
+                if row.group and not row.linkHovered and GameTooltip:IsOwned(row.button) then
+                    row.button:GetScript("OnEnter")(row.button)
+                end
+            end
+        end
     end
 
     local function refreshQuestRows()
@@ -660,6 +740,178 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         return height + top * 2
     end
 
+    local function placeNoteHeader(row, textWidth, y, mark)
+        row.button:ClearAllPoints()
+        row.button:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
+        row.button:SetWidth(textWidth)
+        row.heading:SetSize(math.max(1, textWidth - 84), 0)
+        local headingHeight = math.max(28, math.ceil(row.heading:GetStringHeight()) + 8)
+        row.heading:SetHeight(headingHeight)
+        row.button:SetHeight(headingHeight)
+        row.number:SetHeight(headingHeight)
+        row.mark:SetText(mark)
+        return y + headingHeight + 4
+    end
+
+    local function layoutNoteRow(i, textWidth, y)
+        local row = rows[i]
+        y = placeNoteHeader(row, textWidth, y, expanded[i] and "-" or "+")
+        row.body:SetShown(expanded[i] == true)
+        if expanded[i] then
+            if not row.caption then row.caption = noteCaption(row, i) end
+            row.body:ClearAllPoints()
+            row.body:SetPoint("TOPLEFT", content, "TOPLEFT", 8, -y - 3)
+            row.body:SetSize(textWidth - 16, 0)
+            row.body:SetText(row.caption)
+            local bodyHeight = math.ceil(row.body:GetStringHeight()) + 4
+            row.body:SetHeight(bodyHeight)
+            y = y + bodyHeight + 12
+        end
+        return y
+    end
+
+    local shardMeasure
+    local function struckShardCaption(row, width)
+        local leaf = row.leaf
+        local font, size, flags = leaf:GetFont()
+        if not shardMeasure then
+            shardMeasure = content:CreateFontString(nil, "ARTWORK")
+            shardMeasure:Hide()
+        end
+        shardMeasure:SetFont(font, size, flags)
+        local function measure(text)
+            shardMeasure:SetText(text)
+            return shardMeasure:GetUnboundedStringWidth()
+        end
+        local name = row.shardName
+        if measure(name) > width then name = ui.wrapInlineResources(name, width, measure) end
+        local lines = row.strikes or {}
+        row.strikes = lines
+        local top, used = 0, 0
+        for line in name:gmatch("[^\n]+") do
+            used = used + 1
+            local stripe = lines[used]
+            if not stripe then
+                stripe = row.button:CreateTexture(nil, "OVERLAY", nil, 7)
+                stripe:SetColorTexture(.67, .67, .67, .9)
+                lines[used] = stripe
+            end
+            local length = measure(line)
+            local height = shardMeasure:GetStringHeight()
+            stripe:ClearAllPoints()
+            stripe:SetPoint("TOPLEFT", leaf, "TOPLEFT", 0, -top - math.floor(height / 2))
+            stripe:SetSize(math.min(width, length), 1)
+            stripe:Show()
+            top = top + height
+        end
+        for index = used + 1, #lines do lines[index]:Hide() end
+        return name .. "  " .. row.shardLink:gsub("|c%x%x%x%x%x%x%x%x", "|cffaaaaaa")
+    end
+
+    local function layoutCollectionLine(i, number, width, y)
+        local row = rows[i]
+        local button = row.button
+        if not row.leaf then
+            local leaf = ui.text(button, 0, 0, 1, 0, 14, "", ui.paper, true)
+            leaf.atlasGameText, leaf.atlasWrapLinks = true, true
+            leaf:SetJustifyV("TOP")
+            leaf:SetMaxLines(0)
+            leaf:SetAlpha(row.group and 1 or row.body:GetAlpha())
+            row.leaf = leaf
+            button.atlasMountGuide, button.guideShareHint = true, shareHint
+            button:SetHyperlinksEnabled(true)
+            button:SetScript("OnHyperlinkEnter", function(self, link, ...)
+                row.linkHovered = true
+                content:GetScript("OnHyperlinkEnter")(self, link, ...)
+            end)
+            button:SetScript("OnHyperlinkLeave", function(self, ...)
+                row.linkHovered = nil
+                content:GetScript("OnHyperlinkLeave")(self, ...)
+                if row.group and self:IsVisible() and self:IsMouseOver() then self:GetScript("OnEnter")(self) end
+            end)
+            button:SetScript("OnHyperlinkClick", content:GetScript("OnHyperlinkClick"))
+            button.guideSectionPoints = function(_, sectionIndex, pointIndex)
+                if i ~= sectionIndex or not openCollectionList or not button:IsVisible() then return end
+                if row.group and pointIndex == row.section.point then
+                    return collectionHeaders[openCollectionList].points
+                elseif row.guidePointIndices and row.guidePointIndices[pointIndex] then
+                    return row.guidePoints
+                end
+            end
+        end
+        if not row.caption then
+            local caption = noteCaption(row, i)
+            if row.group then
+                local point = ("{point:%d}"):format(row.section.point)
+                local link = scaleGuideIcons(atlas.sourceGuideText(window.mount, point, window.guide.points))
+                link = link:gsub("(|Hpawatlaspoint:%d+:%d+)|h", "%1:" .. i .. "|h")
+                row.shardName = ("%d. %s"):format(number, row.heading:GetText())
+                row.shardLink = link
+                caption = row.heading:GetText() .. "  " .. link
+            end
+            row.caption = ("%d. %s"):format(number, caption)
+        end
+        button.guideMount = window.mount
+        local textWidth = math.max(1, width - 49)
+        row.leaf:SetSize(textWidth, 0)
+        if row.struck then
+            row.leaf:SetTextColor(.67, .67, .67)
+            row.leaf:SetText(struckShardCaption(row, textWidth))
+        else
+            row.leaf:SetTextColor(unpack(ui.paper))
+            row.leaf:SetText(row.caption)
+        end
+        local h = math.ceil(row.leaf:GetStringHeight()) + 3
+        row.leaf:SetHeight(h)
+        row.leaf:Show()
+        row.body:Hide()
+        button:ClearAllPoints()
+        button:SetPoint("TOPLEFT", content, "TOPLEFT", 8, -y)
+        button:SetSize(width - 16, h)
+        button:Show()
+        return y + h
+    end
+
+    local function layoutCollection(width, openSection, offset)
+        local collection = window.guide.collection
+        local groups = collection.groups
+        local group = openCollectionList and groups[openCollectionList - 1]
+        for i = 1, #window.guide.sections do
+            local row = rows[i]
+            local visible = openCollectionList ~= nil and row.group == group
+            row.button:SetShown(visible)
+            if not visible then row.linkHovered = nil end
+            row.body:Hide()
+        end
+        introduction:SetShown(openCollectionList == 1)
+        local y = 0
+        for index = 1, #groups + 1 do
+            local header = collectionHeaders[index]
+            local active = openCollectionList == index
+            if openSection == -index then offset = y end
+            header.button:Show()
+            y = placeNoteHeader(header, width, y, active and "-" or "+")
+            if active and index == 1 then
+                local text = atlas.getLocale() == "ruRU" and collection.introText or collection.englishIntroText
+                introduction:SetText(atlas.sourceGuideText(window.mount, text, window.guide.points))
+                introduction:ClearAllPoints()
+                introduction:SetPoint("TOPLEFT", content, "TOPLEFT", 8, -y - 4)
+                introduction:SetSize(width - 16, 0)
+                local textHeight = math.ceil(introduction:GetStringHeight()) + 4
+                introduction:SetHeight(textHeight)
+                introduction:Show()
+                y = y + textHeight + 10
+                for i = groups[#groups].last + 1, #window.guide.sections do
+                    y = layoutCollectionLine(i, i - groups[#groups].last, width, y)
+                end
+            elseif active then
+                local group = groups[index - 1]
+                for i = group.first, group.last do y = layoutCollectionLine(i, i, width, y) end
+            end
+        end
+        return y, offset
+    end
+
     function window:layout(openSection)
         if not self.guide then return end
         local width, height = self:GetSize()
@@ -676,29 +928,12 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         else
             connectorCount = 0
             questLines:Hide()
-            for i, section in ipairs(self.guide.sections) do
-                local row = rows[i]
-                if i == openSection then offset = y end
-                row.button:ClearAllPoints()
-                row.button:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
-                row.button:SetWidth(textWidth)
-                row.heading:SetSize(math.max(1, textWidth - 84), 0)
-                local headingHeight = math.max(28, math.ceil(row.heading:GetStringHeight()) + 8)
-                row.heading:SetHeight(headingHeight)
-                row.button:SetHeight(headingHeight)
-                row.number:SetHeight(headingHeight)
-                row.mark:SetText(expanded[i] and "-" or "+")
-                y = y + headingHeight + 4
-                row.body:SetShown(expanded[i] == true)
-                if expanded[i] then
-                    if not row.caption then row.caption = noteCaption(row, i) end
-                    row.body:ClearAllPoints()
-                    row.body:SetPoint("TOPLEFT", content, "TOPLEFT", 8, -y - 3)
-                    row.body:SetSize(textWidth - 16, 0)
-                    row.body:SetText(row.caption)
-                    local bodyHeight = math.ceil(row.body:GetStringHeight()) + 4
-                    row.body:SetHeight(bodyHeight)
-                    y = y + bodyHeight + 12
+            if self.guide.collection then
+                y, offset = layoutCollection(textWidth, openSection, offset)
+            else
+                for i = 1, #self.guide.sections do
+                    if i == openSection then offset = y end
+                    y = layoutNoteRow(i, textWidth, y)
                 end
             end
         end
@@ -788,6 +1023,18 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     end)
     window:SetScript("OnEvent", function(self, event, id, success)
         if not self.guide then return end
+        if self.guide.collection and (event == "QUEST_LOG_UPDATE" or event == "QUEST_TURNED_IN"
+            or event == "PLAYER_ENTERING_WORLD") and not self.collectionQueued then
+            self.collectionQueued = true
+            C_Timer.After(0, function()
+                self.collectionQueued = nil
+                if self:IsShown() and self.guide.collection then
+                    readCollectionProgress()
+                    refreshQuestRows()
+                    self:layout()
+                end
+            end)
+        end
         if event == "QUEST_LOG_UPDATE" or event == "QUEST_TURNED_IN" or event == "BAG_UPDATE_DELAYED" then
             if self.hasQuestProgress and not self.questProgressQueued then
                 self.questProgressQueued = true
@@ -827,6 +1074,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     function window:open(mount, guide)
         shareHint:Hide()
         ui.hideTooltipIn(self)
+        local keepFolded = self.folded and self.mount and self.mount.id == mount.id and guide.covenant
         if self.folded then setFolded(false) end
         local progressView = guide.entry == "questProgress"
         local newRows = progressView and questNodes or noteRows
@@ -864,11 +1112,45 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         title:SetText(L(progressView and "Этапы задания" or "Примечание") .. " — " .. atlas.displayMountName(mount))
         local english = atlas.getLocale() ~= "ruRU"
         local points = atlas.mountGuidePoints(mount)
+        openCollectionList = nil
+        local groups = guide.collection and guide.collection.groups
+        for _, header in ipairs(collectionHeaders) do header.button:Hide() end
+        if introduction then introduction:Hide() end
+        if groups then
+            introduction = introduction or ui.text(content, 8, 0, 1, 1, 14, "", ui.paper, true)
+            introduction.atlasWrapLinks = true
+            for i = 1, #groups + 1 do
+                local header = collectionHeaders[i] or makeCollectionHeader(i)
+                collectionHeaders[i] = header
+                local group = groups[i - 1]
+                header.section = group or guide.collection
+                updateRowCompletion(header)
+                if group then
+                    header.points = {}
+                    for index = group.first, group.last do
+                        header.points[#header.points + 1] = points[guide.sections[index].point]
+                    end
+                end
+            end
+            collectionHeaders[1].heading:SetText(L("Введение"))
+        end
+        local groupIndex = 1
         local firstIncomplete
         for i, section in ipairs(guide.sections) do
             local row = rows[i] or (progressView and makeQuestNode() or makeRow(i))
             rows[i], row.caption, expanded[i] = row, nil, false
-            row.section = section
+            row.section, row.group, row.collected, row.linkHovered = section, nil, nil, nil
+            if not progressView then
+                for _, region in ipairs({ row.number, row.heading, row.line, row.hover, row.mark }) do
+                    region:SetShown(not groups)
+                end
+                if row.leaf then row.leaf:Hide() end
+            end
+            local group = groups and groups[groupIndex]
+            if group and i >= group.first then
+                row.group = group
+                if i == group.last then groupIndex = groupIndex + 1 end
+            end
             if not progressView then indexReferences(i, section, points) end
             row.guidePoints, row.guidePointIndices = nil, nil
             row.progressQuest = progressView and section.progressQuest or nil
@@ -885,10 +1167,17 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             row.button:Show()
             if progressView then readQuestHeading(i)
             else row.heading:SetText(english and section.englishTitle or section.title) end
-            local complete = updateRowCompletion(row)
-            if not progressView and not complete and not firstIncomplete then firstIncomplete = i end
+            if not groups then
+                local complete = updateRowCompletion(row)
+                if not progressView and not complete and not firstIncomplete then firstIncomplete = i end
+            end
         end
-        if not progressView then expanded[firstIncomplete or 1] = true end
+        if groups then
+            readCollectionProgress()
+            refreshQuestRows()
+        elseif not progressView then
+            expanded[firstIncomplete or 1] = true
+        end
         self:Show()
         if missingHeadings and next(missingHeadings) then
             local selection = missingHeadings
@@ -903,6 +1192,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             end)
         end
         self:layout(firstIncomplete or 1)
+        if keepFolded then setFolded(true) end
         onVisibilityChanged()
     end
     return window

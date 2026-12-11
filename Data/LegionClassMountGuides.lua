@@ -43,15 +43,16 @@ local function addLegionMountGuide(mountID, quests, walkthrough, englishWalkthro
                 .. (row.englishPickup and " · " .. row.englishPickup or "")
         end
     end
+    local rewardQuests = atlas.questMountRewards[mountID].quests
     local sections = {
-        { title = "С чего начать", englishTitle = "Getting started",
+        { title = "С чего начать", englishTitle = "Getting started", completionStep = quests[1][1],
             text = "Заверши кампанию оплота своим классом. На {zone:646:Расколотом берегу} тебя ждёт " .. maievLink ..
                 ". Возьми {quest:47137:Защитники Армии погибели Легиона}, завербуй последнего соратника своего оплота и сдай задание. Для доступа нужно |cffffff00|Hachievement:11546|h[Проникновение в Гробницу]|h|r. Достаточно получить это достижение один раз на отряд. Когда условия выполнены, начни классовую цепочку на {zone:646:Расколотом берегу}.",
             englishText = "Finish your class hall campaign on this character. Meet " .. maievLink ..
                 " on the {zone:646}, take {quest:47137:Champions of Legionfall}, recruit your final order hall champion and turn in the quest. Earn |cffffff00|Hachievement:11546|h[Breaching the Tomb]|h|r once on your account. Once eligible, start the mount questline on the {zone:646}." },
-        { title = "Где взять задания", englishTitle = "Where to pick up the quests",
+        { title = "Где взять задания", englishTitle = "Where to pick up the quests", completionStep = rewardQuests,
             text = table.concat(route, "\n"), englishText = table.concat(englishRoute, "\n") },
-        { title = "Как пройти испытание", englishTitle = "Completing the challenge",
+        { title = "Как пройти испытание", englishTitle = "Completing the challenge", completionStep = rewardQuests,
             text = walkthrough, englishText = englishWalkthrough },
         { title = "Расцветки", englishTitle = "Mount colors",
             text = colors or "Одна расцветка для всех специализаций.",

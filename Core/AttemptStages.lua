@@ -21,6 +21,7 @@ local pendingStageMessages = {}
 local lootChat, lootChatOpen = {}, false
 local queueLootChat
 local pendingAcquisitions = {}
+local pendingMountDrops = {}
 local lastLootPrune, lastCollectionPrune = 0, 0
 local sessionGeneration = 0
 
@@ -266,7 +267,9 @@ local function prepareAcquisition(key, attempts, item, acquiredAt, confirmedLoot
     end
     local records = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.acquisitionAttempts
     local previous = type(records) == "table" and records[key]
-    if not previous or (confirmedLoot and factionImportAcquisition(id, previous))
+    local drop = id and pendingMountDrops[id]
+    if not previous or (confirmedLoot and drop and drop.item == item and drop.previous == previous)
+        or (confirmedLoot and factionImportAcquisition(id, previous))
         or (routeKey and (type(previous) ~= "table" or not previous.routeKey or confirmedLoot and previous.source == "rarity")) then
         return key, previous, { attempts = math.floor(attempts), item = item,
         time = number(acquiredAt) and acquiredAt or serverTime(),
@@ -279,7 +282,7 @@ local function prepareAcquisition(key, attempts, item, acquiredAt, confirmedLoot
     return key, previous
 end
 
--- Freeze success counts; later farming and imports must not rewrite an award.
+-- Only a new confirmed drop before learning can replace a previous local award.
 function atlas.rememberAcquisition(...)
     local key, previous, replacement = prepareAcquisition(...)
     if not replacement then return previous end
@@ -666,10 +669,18 @@ function atlas.captureMountAcquisition(mount)
     return atlas.acquisitionAttempts(key)
 end
 
-local function rememberLootAcquisition(key, attempts, item, time, confirmed, ...)
+local function rememberLootAcquisition(key, attempts, item, time, confirmed, island, source, totalAttempts, route)
     local id = tonumber(key:match("^mount:(%d+)$"))
+    local drop = id and pendingMountDrops[id]
+    if confirmed and drop and drop.waitForJournal and drop.item == item then
+        -- Hold the exact roll, not a later live count, until ownership is readable.
+        drop.settle = function()
+            rememberLootAcquisition(key, attempts, item, time, confirmed, island, source, totalAttempts, route)
+        end
+        return
+    end
     local previous = id and atlas.acquisitionAttempts(key)
-    local record = atlas.rememberAcquisition(key, attempts, item, time, confirmed, ...)
+    local record = atlas.rememberAcquisition(key, attempts, item, time, confirmed, island, source, totalAttempts, route)
     if id and confirmed and record and record ~= previous and record.confirmedLoot and record.item == item
         and atlas.announceMountLootAward then
         atlas.announceMountLootAward(id, item)
@@ -833,16 +844,63 @@ local function ownLootReceipt(message)
     end
 end
 
-local function firstLootReceipt(lineID)
-    if not number(lineID) or lineID <= 0 then return false end
-    local time, key = now(), "collection:" .. lineID
+local function firstLootReceipt(key, duration)
+    local time = now()
     if (recentEvents[key] or 0) > time then return end
     if time - lastCollectionPrune >= 60 then
         for id, expires in pairs(recentEvents) do if expires <= time then recentEvents[id] = nil end end
         lastCollectionPrune = time
     end
-    recentEvents[key] = time + 60
+    recentEvents[key] = time + duration
     return true
+end
+
+local function teachingItem(id, item)
+    if prerequisiteOwners[item] and prerequisiteOwners[item][id] ~= nil then return false end
+    for _, reward in ipairs((atlas.mountRewardItems or {})[id] or {}) do
+        if reward.item == item then return true end
+    end
+end
+
+-- A cold item cache must not delay the reservation past the loot counter.
+function atlas.mountDropID(item)
+    local native = C_MountJournal and safe(C_MountJournal.GetMountFromItem, item)
+    if number(native) and native > 0 then return native end
+    local match
+    for key in pairs(acquisitionItems[item] or {}) do
+        local _, id = acquisitionReward(key)
+        if id and teachingItem(id, item) then
+            if match and match ~= id then return end
+            match = id
+        end
+    end
+    return match
+end
+
+-- Keep the previous award intact until the new attempt has actually settled.
+function atlas.beginMountDrop(id, item, lineID, waitForJournal)
+    local hasLine = number(lineID) and lineID > 0
+    local key = "mountDrop:" .. id .. ":" .. (hasLine and lineID or "")
+    if not firstLootReceipt(key, hasLine and 60 or 2) then return false end
+    local account = MountAtlasAccountDB
+    local shown = type(account) == "table" and account.mountLootNotifications
+    local previous = atlas.acquisitionAttempts("mount:" .. id)
+    if not (type(shown) == "table" and shown[id]) and not (previous and previous.source == "rarity") then return false end
+    if pendingMountDrops[id] then return false end
+    pendingMountDrops[id] = { item = item, previous = previous, waitForJournal = waitForJournal }
+    return true
+end
+
+function atlas.finishMountDrop(id, alreadyOwned)
+    local drop = pendingMountDrops[id]
+    if not drop then return end
+    local discard = drop.waitForJournal and alreadyOwned
+    if not discard and drop.settle then
+        drop.waitForJournal = nil
+        drop.settle()
+    end
+    pendingMountDrops[id] = nil
+    return drop.previous, discard
 end
 
 local function recordCollectionReceipt(item, quantity)
@@ -877,7 +935,8 @@ local function onItemReceived(message, lineID)
     local quantity, selfLoot, pushed = ownLootReceipt(message)
     if not selfLoot then return end
     local recipients
-    local firstReceipt = (collection or prerequisites or owners) and firstLootReceipt(lineID)
+    local firstReceipt = (collection or prerequisites or owners) and number(lineID) and lineID > 0
+        and firstLootReceipt("collection:" .. lineID, 60)
     if firstReceipt then
         if quantity and collection then recordCollectionReceipt(item, quantity) end
         for id, announceLoot in pairs(prerequisites or {}) do
@@ -888,10 +947,10 @@ local function onItemReceived(message, lineID)
         end
     end
     local generation = sessionGeneration
-    if not owners then
-        if atlas.notifyMountItemLoot then atlas.notifyMountItemLoot(item) end
-        if not recipients then return end
+    if atlas.notifyMountItemLoot then
+        atlas.notifyMountItemLoot(item, owners ~= nil, quantity ~= nil, lineID)
     end
+    if not owners and not recipients then return end
     local npcReceipts
     for key, owner in pairs(owners or {}) do
         local _, id = acquisitionReward(key)
@@ -922,7 +981,7 @@ local function onItemReceived(message, lineID)
                 islandMap = quantity ~= nil and island and itemLootUntil <= now()
                     and atlas.pendingIslandExpeditionMap and atlas.pendingIslandExpeditionMap() or nil,
                 confirmedLoot = quantity ~= nil, expires = now() + 20 }
-        elseif (owner.required or waiting) and not atlas.acquisitionAttempts(key) then
+        elseif (owner.required or waiting) and (pendingMountDrops[id] or not atlas.acquisitionAttempts(key)) then
             local count = owner.mount and atlas.kills(owner.mount) or total(key)
             if number(count) and (count > 0 or waiting) then
                 pendingAcquisitions[key] = { item = item, required = owner.required, attempts = count,
@@ -956,7 +1015,6 @@ local function onItemReceived(message, lineID)
             if npcReceipts and lootChatOpen then queueLootChat(announce) else announce() end
         end
     end)
-    if owners and atlas.notifyMountItemLoot then atlas.notifyMountItemLoot(item, true) end
 end
 
 function atlas.defaultChatMessageFormat()
@@ -967,17 +1025,20 @@ function atlas.defaultMountCollectionMessageFormat()
     return atlas.L("PawAtlas: {название} получен! Попытка №{попытки}.")
 end
 
-local function attemptItemIcon(item)
-    if not number(item) or item < 1 or item ~= math.floor(item) or not C_Item then return "" end
+local function attemptItemTexture(item)
+    if not number(item) or item < 1 or item ~= math.floor(item) or not C_Item then return end
     local icon = safe(C_Item.GetItemIconByID, item)
     if not icon and type(C_Item.GetItemInfoInstant) == "function" then
         icon = safe(function() return select(5, C_Item.GetItemInfoInstant(item)) end)
     end
     if (number(icon) and icon > 0 and icon == math.floor(icon))
         or (readable(icon) and type(icon) == "string" and icon ~= "" and not icon:find("[|:\r\n]")) then
-        return "|T" .. tostring(icon) .. ":16:16:0:0|t "
+        return icon
     end
-    return ""
+end
+
+local function attemptItemIcon(icon)
+    return icon and ("|T" .. tostring(icon) .. ":16:16:0:0|t ") or ""
 end
 
 local function chatProbability(cumulative, perAttempt)
@@ -1006,7 +1067,7 @@ function atlas.formatAttemptMessage(name, attempts, cumulative, perAttempt, item
     local default = atlas.defaultChatMessageFormat()
     if type(template) ~= "string" or template == "" then template = default end
     if not number(cumulative) and template == default then template = atlas.L("PawAtlas: {название} — попытка {попытки}") end
-    local itemName, count = attemptItemIcon(item) .. tostring(name or "—"), tostring(attempts or 0)
+    local itemName, count = attemptItemIcon(attemptItemTexture(item)) .. tostring(name or "—"), tostring(attempts or 0)
     return fillChatTokens(template, itemName, count, chatProbability(cumulative, perAttempt))
 end
 
@@ -1038,12 +1099,7 @@ function atlas.notifyMountCollected(id, name, lootItem)
     if lootItem and lootItem ~= item then return end
     if prerequisiteOwners[item] and prerequisiteOwners[item][id] ~= nil then return end
     local native = number(item) and C_MountJournal and safe(C_MountJournal.GetMountFromItem, item)
-    local confirmed = native == id
-    if not confirmed and (not number(native) or native == 0) and number(item) then
-        for _, reward in ipairs((atlas.mountRewardItems or {})[id] or {}) do
-            if reward.item == item then confirmed = true; break end
-        end
-    end
+    local confirmed = native == id or ((not number(native) or native == 0) and number(item) and teachingItem(id, item))
     if not confirmed then return end
     local definition = acquisitionReward(recorded.routeKey or key)
     local attempts, perAttempt, cumulative = recorded.attempts
@@ -1070,10 +1126,11 @@ local function output(name, attempts, cumulative, perAttempt, item)
 end
 
 function atlas.notifyPrerequisiteLoot(item, message, fromDrop, recipients, npcReceipts)
-    if not collectionChatEnabled() or not DEFAULT_CHAT_FRAME or not DEFAULT_CHAT_FRAME.AddMessage then return end
+    local chat = collectionChatEnabled() and DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage
+    if not chat and not atlas.notifyPrerequisiteAward then return end
     local teachingMount = C_MountJournal and safe(C_MountJournal.GetMountFromItem, item)
     if number(teachingMount) and teachingMount > 0 then return end
-    local count, rate, cumulative, found
+    local count, rate, cumulative, found, confirmedAttempts
     for _, id in ipairs(recipients) do
         local mount = mountsByID[id] or { id = id, journalOnly = true }
         local progress = fromDrop and atlas.itemAttemptProgress(mount)
@@ -1085,6 +1142,7 @@ function atlas.notifyPrerequisiteLoot(item, message, fromDrop, recipients, npcRe
             if owner and owner.npcUnique then
                 local loot = npcReceipts and npcReceipts[definition.key]
                 attempts = loot and not loot.ambiguous and loot.attempts or nil
+                confirmedAttempts = attempts
                 perAttempt, cumulativeChance = probability(attempts and definition.rate, attempts or 0)
             end
         end
@@ -1098,8 +1156,15 @@ function atlas.notifyPrerequisiteLoot(item, message, fromDrop, recipients, npcRe
     if not found then return end
     local link = message:match("(|c%x%x%x%x%x%x%x%x|Hitem:[^|]+|h.-|h|r)")
         or message:match("(|cn[%w_]+:|Hitem:[^|]+|h.-|h|r)") or message:match("(|Hitem:[^|]+|h.-|h)")
-    if link then
-        DEFAULT_CHAT_FRAME:AddMessage(atlas.formatMountCollectionMessage(attemptItemIcon(item) .. link, count, cumulative, rate))
+    if not link then return end
+    local icon = attemptItemTexture(item)
+    if chat then
+        DEFAULT_CHAT_FRAME:AddMessage(atlas.formatMountCollectionMessage(attemptItemIcon(icon) .. link, count, cumulative, rate))
+    end
+    if atlas.notifyPrerequisiteAward then
+        -- Start the shared item's list on a stable uncollected card.
+        -- A live total alone cannot prove which roll awarded an item with alternative sources.
+        atlas.notifyPrerequisiteAward(item, link, icon, count and confirmedAttempts, math.min(unpack(recipients)))
     end
 end
 
@@ -1499,6 +1564,17 @@ local function registerPrerequisite(id, item, silent)
     owners[id] = owners[id] ~= false and not silent
 end
 
+function atlas.sharedPrerequisiteMounts(item)
+    local owners = prerequisiteOwners[item]
+    local first
+    for id, announced in pairs(owners or {}) do
+        if announced then
+            if first then return owners end
+            first = id
+        end
+    end
+end
+
 local function indexEntries(index, ids, key, entry)
     for position, value in pairs(ids or {}) do
         local id = tonumber(value == true and position or value)
@@ -1653,7 +1729,8 @@ local function settleRiftReceipt(context, id)
     if not receipt or not attempt then return end
     context.receipts[id] = nil
     local key = "mount:" .. id
-    if not atlas.acquisitionAttempts(key) and (receipt.expires >= now() or (attempt.source == "riftBox" and itemLootOpen)) then
+    if (pendingMountDrops[id] or not atlas.acquisitionAttempts(key))
+        and (receipt.expires >= now() or (attempt.source == "riftBox" and itemLootOpen)) then
         attempt.awarded = rememberLootAcquisition(key, attempt.count, receipt.item, receipt.time, true, nil,
             attempt.source, attempt.total) ~= nil
     end
@@ -1743,7 +1820,7 @@ end
 
 function timeRifts.receive(item, confirmed)
     local id = timeRifts.byItem[item]
-    if not id or blocked() or atlas.acquisitionAttempts("mount:" .. id) then return end
+    if not id or blocked() or (not pendingMountDrops[id] and atlas.acquisitionAttempts("mount:" .. id)) then return end
     local source = timeRiftSource(id)
     if not riftEligible(source) then return end
     local box = currentRiftBox()
@@ -2423,7 +2500,7 @@ function atlas.resetAttemptStageSession()
     sessionGeneration = sessionGeneration + 1
     lootChat, lootChatOpen = {}, false
     pendingUses, visits, gossipOpen = {}, {}, {}
-    pendingStageMessages, pendingAcquisitions = {}, {}
+    pendingStageMessages, pendingAcquisitions, pendingMountDrops = {}, {}, {}
     cast, lastNode, openingHover, lootCounted = nil, nil, nil, false
     creatureLoot, npcItemLoot = nil, { items = {} }
     itemLootUntil, itemLootOpen, itemLootSettled = 0, false, false
