@@ -18,6 +18,8 @@ atlas.addTranslations("enUS", {
     ["Размер шрифта"] = "Font size",
     ["Размер шрифта в гайдах"] = "Guide font size",
     ["Автоотметки в свитках"] = "Automatic guide checkmarks",
+    ["Показывать прогресс заданий отряда"] = "Show Warband quest progress",
+    ["При наведении на задание показывает, кто из персонажей его выполнил."] = "Hover over a quest to see which characters have completed it.",
     ["PawAtlas пробует определить выполнение шагов по данным игры. Твои ручные отметки имеют приоритет."] =
         "PawAtlas uses game data to check guide steps when possible. Your manual marks take priority.",
     ["Масштаб окна"] = "Window scale",
@@ -130,6 +132,7 @@ atlas.addTranslations("enUS", {
     ["WoW · Монеты"] = "WoW · Coins",
     ["Новый маунт в коллекции"] = "New mount collected",
     ["ЛКМ — открыть / закрыть"] = "Left-click to open / close",
+    ["ПКМ — вернуть окно в центр"] = "Right-click to center the window",
     ["ПКМ — Настройки"] = "Right-click for settings",
     ["Shift + ЛКМ — скрыть значок"] = "Shift + left-click to hide the icon",
     ["Вернуть: /paw minimap"] = "Restore: /paw minimap",

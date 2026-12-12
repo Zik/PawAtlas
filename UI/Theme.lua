@@ -195,7 +195,10 @@ function ui.showTooltip(owner)
     local gap, inset = 12, 4
     local left = math.max(inset, math.min(x + gap, screenWidth * ratio - width - inset))
     local top = y - gap
-    if top - height < inset then top = math.min(screenHeight * ratio - inset, y + gap + height) end
+    local above, maxTop = y + gap + height, screenHeight * ratio - inset
+    if above <= maxTop or top - height < inset then
+        top = math.min(above, maxTop)
+    end
     GameTooltip:ClearAllPoints()
     GameTooltip:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
 end
@@ -1294,16 +1297,23 @@ end
 
 local classIconSheet = "Interface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES"
 
+function ui.inlineClassIcon(class)
+    if not class or class == "" then return "|TInterface\\Icons\\INV_Misc_QuestionMark:14:14|t" end
+    local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
+    return coords and ("|T%s:14:14:0:0:256:256:%.0f:%.0f:%.0f:%.0f|t"):format(
+        classIconSheet, coords[1] * 256, coords[2] * 256, coords[3] * 256, coords[4] * 256)
+        or ("|A:classicon-%s:14:14|a"):format(class:lower())
+end
+
+function ui.classColoredName(name, class)
+    local color = class and RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
+    return color and color.colorStr and ("|c" .. color.colorStr .. name .. "|r") or name
+end
+
 function ui.mountClassLabel(mount)
     local name, class = atlas.mountClassName(mount)
     if not class then return name end
-    local color = RAID_CLASS_COLORS and RAID_CLASS_COLORS[class]
-    if color and color.colorStr then name = "|c" .. color.colorStr .. name .. "|r" end
-    local coords = CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[class]
-    local icon = coords and ("|T%s:14:14:0:0:256:256:%.0f:%.0f:%.0f:%.0f|t"):format(
-        classIconSheet, coords[1] * 256, coords[2] * 256, coords[3] * 256, coords[4] * 256)
-        or ("|A:classicon-%s:14:14|a"):format(class:lower())
-    return ui.inlineName(icon .. " " .. name)
+    return ui.inlineName(ui.inlineClassIcon(class) .. " " .. ui.classColoredName(name, class))
 end
 
 function ui.setCharacterClassIcon(texture, record)

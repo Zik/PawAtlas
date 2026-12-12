@@ -340,23 +340,39 @@ local function observedQuest(getter, id, cache)
     if value ~= unknownQuest then return value end
 end
 
+local function personalQuestCompleted(id, observation)
+    local log = C_QuestLog
+    local done = observedQuest(log and log.IsQuestFlaggedCompleted, id, observation and observation.character)
+    if done == true and log.IsAccountQuest then
+        -- A shared completion flag alone cannot identify the character who earned it.
+        if atlas.questScopeReady and not atlas.questScopeReady(id) then return end
+        local shared = observedQuest(log.IsAccountQuest, id, observation and observation.questScope)
+        if shared == nil then return end
+        return not shared
+    end
+    return done
+end
+
 local function questCompleted(id, account, observation)
+    if account == false then return personalQuestCompleted(id, observation) end
     local log = C_QuestLog
     return (account and observedQuest(log and log.IsQuestFlaggedCompletedOnAccount, id, observation and observation.account))
         or observedQuest(log and log.IsQuestFlaggedCompleted, id, observation and observation.character)
 end
 
 function atlas.cardQuestCompleted(quest, account, observation)
-    return questCompleted(quest.weeklyFlag or quest.finalQuest or quest.id, quest.account or account, observation)
+    if account == nil then account = quest.account end
+    return questCompleted(quest.weeklyFlag or quest.finalQuest or quest.id, account, observation)
 end
 
-function atlas.questChainProgress(chain, showSteps)
+function atlas.questChainProgress(chain, showSteps, readCompletion)
     local quests = chain.quests or { chain.finalQuest }
+    readCompletion = readCompletion or personalQuestCompleted
     local log, complete, total = C_QuestLog, 0, #quests
     local active, nextQuest, finalCompleted, unknown
     local states = showSteps and {}
     for _, id in ipairs(quests) do
-        local done = atlas.characterQuestCompleted(id)
+        local done = readCompletion(id)
         local accepted = booleanByID(log and log.IsOnQuest, id)
         if id == chain.finalQuest then finalCompleted = done == true end
         if done == true then
@@ -607,10 +623,10 @@ function atlas.questProgressStepCompleted(step, account, observation)
     if known then return false end
 end
 
-local function completedQuestSteps(steps, account)
+local function completedQuestSteps(steps)
     local completed = 0
     for _, step in ipairs(steps) do
-        local done = atlas.questProgressStepCompleted(step, account)
+        local done = atlas.questProgressStepCompleted(step, false)
         if done == nil then return end
         if done then completed = completed + 1 end
     end
@@ -760,7 +776,7 @@ function atlas.guideRouteProgress(view)
         local count = counts[branch] or { done = 0, total = 0 }
         counts[branch] = count
         count.total = count.total + 1
-        local done = atlas.cardQuestCompleted(section.progressQuest)
+        local done = atlas.cardQuestCompleted(section.progressQuest, false)
         if done then count.done = count.done + 1 end
         if done == nil then count.unknown = true end
     end
@@ -782,7 +798,7 @@ function atlas.questRewardChainProgress(reward, steps)
     for _, quest in ipairs(reward.quests) do
         if questMatchesPlayer(quest, true, reward.displayFaction) then
             eligible = true
-            local done = atlas.cardQuestCompleted(quest)
+            local done = atlas.cardQuestCompleted(quest, false)
             if done == true then finalDone = true end
             if done == nil then knownFinal = false end
         end
@@ -835,7 +851,7 @@ function atlas.periodicQuestProgress(mount, choice)
         return
     end
     local total = #steps.quests
-    local complete = completedQuestSteps(steps.quests, data.account)
+    local complete = completedQuestSteps(steps.quests)
     if complete ~= nil then return complete, total, frequency end
 end
 
@@ -859,11 +875,13 @@ local function guideAchievementCompleted(id)
         and not (issecretvalue and issecretvalue(done)) and type(done) == "boolean" then return done end
 end
 
-function atlas.progressGuideSectionCompleted(section, observation)
+function atlas.progressGuideSectionCompleted(section, observation, personalOnly)
+    local account = section.account
+    if personalOnly then account = false end
     if section.completionAll then
         local known = true
         for _, step in ipairs(section.completionAll) do
-            local done = atlas.questProgressStepCompleted(step, section.account, observation)
+            local done = atlas.questProgressStepCompleted(step, account, observation)
             if done == false then return false end
             if done == nil then known = false end
         end
@@ -931,7 +949,7 @@ function atlas.progressGuideSectionCompleted(section, observation)
     end
     if section.countComplete then return section.countComplete() end
     local step = section.completionStep or section.progressQuest or section.completionFlag
-    return step and atlas.questProgressStepCompleted(step, section.account, observation)
+    return step and atlas.questProgressStepCompleted(step, account, observation)
 end
 
 -- Collection counters report what the game has credited, independently of guide checkboxes.
@@ -975,7 +993,7 @@ local function chainProgressSections(chain)
     return sections
 end
 
-local function periodicQuestSection(id, alternatives, account)
+local function periodicQuestSection(id, alternatives)
     if not alternatives then return progressQuestSection({ id = id }) end
     -- These alternatives occupy one checkpoint even after a faction change.
     -- A checked checkpoint should open its completed quest, even on another faction.
@@ -984,7 +1002,7 @@ local function periodicQuestSection(id, alternatives, account)
     local preferred = alternatives[faction == "Horde" and 2 or 1]
     local other = alternatives[faction == "Horde" and 1 or 2]
     local onQuest = log and log.IsOnQuest
-    if questCompleted(preferred, account) ~= true and (questCompleted(other, account) == true
+    if questCompleted(preferred, false) ~= true and (questCompleted(other, false) == true
         or booleanByID(onQuest, preferred) ~= true and booleanByID(onQuest, other) == true) then
         preferred = other
     end
@@ -1003,7 +1021,7 @@ function atlas.periodicProgressGuide(mount, choice)
     else
         for _, step in ipairs(steps.quests) do
             local section = step == steps.finalQuest and reward and progressQuestSection(reward)
-                or periodicQuestSection(step, type(step) == "table" and step, data.account)
+                or periodicQuestSection(step, type(step) == "table" and step)
             section.account = data.account
             sections[#sections + 1] = section
         end
@@ -1039,7 +1057,7 @@ function atlas.questNavigationReward(mount, choice)
         local title = id == chain.finalQuest and chain or chain.stageTitle
         return { id = id, name = title.name, englishName = title.englishName, givers = { chain.npc } }
     end
-    local completed, _, active, nextQuest, _, finalCompleted = atlas.questChainProgress(chain)
+    local completed, _, active, nextQuest, _, finalCompleted = atlas.questChainProgress(chain, false, atlas.characterQuestCompleted)
     if finalCompleted then return { quests = { stage(chain.finalQuest) } } end
     if active or completed > 0 and nextQuest then return { quests = { stage(active or nextQuest) } } end
     return { quests = { stage(chain.firstQuest), stage(chain.finalQuest) } }
@@ -1722,7 +1740,68 @@ local sourceCategoryByKind = {
     ["Квест"] = "quest", ["Достижение"] = "achievement", ["Великий подвиг"] = "achievement",
     ["Торговец"] = "vendor", ["Торговая лавка"] = "vendor", ["Покупка"] = "vendor",
 }
+local function keystoneChestChoice(mount, place, englishPlace, map, reins)
+    local english = atlas.getLocale() == "enUS"
+    local location = english and englishPlace or place
+    return {
+        keystoneChest = true, quantumCourser = reins, tabOverride = reins and "quantumChest" or "keystoneChest",
+        routeCaption = (english and "Cache · " or "Тайник · ") .. location,
+        category = "loot", separateSource = true, compact = true,
+        view = { id = mount.id, spell = mount.spell, kind = "Добыча", sourceKind = "Сокровище",
+            boss = english and "Challenger's Cache" or "Тайник претендента",
+            place = location, englishPlace = englishPlace, sourcePlaceKind = "Подземелье", sourceMap = map,
+            hasSourcePanels = true, difficultyLocalOnly = true, difficulties = { [8] = true },
+            trackingCompatible = not reins, separateReward = reins ~= nil,
+            decoratedSource = english and "Chest at the end of a Mythic+ run." or "Сундук в конце эпохального ключа." },
+    }
+end
+
+local function addKeystoneChest(mount, choices)
+    local info = atlas.dropSourceInfo and atlas.dropSourceInfo[mount.id]
+    if not info or info.spell ~= mount.spell or mount.availability or mount.unavailable then return end
+    local chest = atlas.challengeLootContainers and atlas.challengeLootContainers[mount.id]
+        or info.lootContainer and info.lootContainer.challengeObjectIDs and info.lootContainer
+    if not chest then return end
+
+    -- The mount journal lists some keystone chests even outside their season.
+    -- Build the same route from its verified loot object when the journal omits it.
+    for index = #choices, 1, -1 do
+        local choice = choices[index]
+        local view = choice.view or mount
+        local name = choice.separated and atlas.searchKey(view.boss or "")
+        if name == "тайник претендента" or name == "challengers cache" then
+            table.remove(choices, index)
+        elseif view.sourceKind == "Босс" and not choice.vendor and not choice.contextOnly then
+            choice.keystoneBoss = true
+        end
+    end
+    if not atlas.isActiveKeystoneInstance(chest.instanceMap, chest.challengeMapID) then return end
+    choices[#choices + 1] = keystoneChestChoice(mount, chest.place or info.place, chest.englishPlace or info.englishPlace, info.map)
+end
+
 local function classifySourceChoices(mount, choices)
+    addKeystoneChest(mount, choices)
+    local reins = atlas.quantumCourser
+    if reins and mount.spell and reins.mounts[mount.id] == mount.spell then
+        local english = atlas.getLocale() == "enUS"
+        local view = {
+            id = mount.id, spell = mount.spell, kind = "Добыча", sourceKind = "Босс", sourcePlaceKind = "Подземелье",
+            npc = reins.npc, boss = reins.npcName, englishBoss = reins.englishNpcName, displayID = reins.displayID,
+            map = reins.map, sourceMap = reins.map, x = reins.x, y = reins.y,
+            place = english and reins.englishPlace or reins.place, englishPlace = reins.englishPlace,
+            journalInstance = reins.journalInstance, journalEncounter = reins.journalEncounter,
+            difficulties = reins.difficulties, difficultyLocalOnly = true, hasSourcePanels = true,
+            trackingCompatible = false, separateReward = true,
+            decoratedSource = english and "Each use gives you one random mount from this group. Mounts you already own cannot repeat. Once you own them all, you can no longer use the reins."
+                or "За одно использование ты получишь одного случайного маунта из этой группы. Уже собранные не повторяются. Когда собраны все, использовать поводья нельзя.",
+        }
+        choices[#choices + 1] = { view = view, category = "loot", tabOverride = "quantumCourser",
+            quantumCourser = reins, waypoints = { view }, separateSource = true, compact = true }
+        local chest = reins.keystoneChest
+        if atlas.isActiveKeystoneInstance(reins.instanceID, chest.challengeMapID) then
+            choices[#choices + 1] = keystoneChestChoice(mount, chest.place, chest.englishPlace, reins.map, reins)
+        end
+    end
     for _, choice in ipairs(choices) do
         choice.classification = atlas.classifyMountSource(mount, choice)
     end
@@ -2353,6 +2432,10 @@ function atlas.resolveSourceEncounter(mount)
 end
 
 local encounterPortraits = {}
+-- Fleshwing's Retail portrait renders blank. Use the face from creature display 101525.
+local sourceNpcPortraitFiles = {
+    [180042] = "Interface\\AddOns\\PawAtlas\\Media\\Illustrations\\Fleshwing.tga",
+}
 local portraitUnits = { "npc", "target", "focus", "mouseover" }
 local function visiblePortraitUnit(npc)
     if not SetPortraitTexture or not UnitGUID then return end
@@ -2529,6 +2612,7 @@ function atlas.sourcePortrait(mount, view, point)
     local display
     if npc or kodo then
         npc = npc or 148790
+        if sourceNpcPortraitFiles[npc] then return sourceNpcPortraitFiles[npc] end
         local unit, guid = visiblePortraitUnit(npc)
         if unit then return nil, nil, nil, unit, guid end
         local known = atlas.sourceNpcDisplayIDs and atlas.sourceNpcDisplayIDs[npc]

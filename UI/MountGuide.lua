@@ -1,6 +1,21 @@
 local _, atlas = ...
 local ui, L = atlas.ui, atlas.L
 
+function ui.questMarkTooltipLines(section, personalMark)
+    local finishers, count = atlas.warbandQuestFinishers(section, personalMark)
+    if not finishers then return end
+    GameTooltip:AddLine(ACCOUNT_COMPLETED_QUEST_NOTICE or L("Ваш отряд уже выполнял это задание."), 1, 1, 1, true)
+    if count == 0 then return end
+    GameTooltip:AddLine(" ")
+    ui.tooltipLine(L("Выполнено:"), 1, 1, 1)
+    for _, character in ipairs(finishers) do
+        local label = ui.classColoredName(character.name, character.class)
+        if character.realm and character.realm ~= "" and character.realm ~= "—" then label = label .. " — " .. character.realm end
+        GameTooltip:AddLine(ui.inlineClassIcon(character.class) .. " " .. label, 1, 1, 1, true)
+    end
+    if count > #finishers then ui.tooltipLine(L("И ещё %d", count - #finishers), unpack(ui.muted)) end
+end
+
 local function anchorTopLeft(frame)
     local x, y = frame:GetLeft(), frame:GetTop()
     if x and y then
@@ -34,7 +49,22 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     end)
     local title = ui.text(header, 14, 0, 1, 38, 16, "", ui.gold)
     title.atlasGameText = true
+    title:SetWordWrap(false)
     title:SetMaxLines(1)
+    local function widthForTitle()
+        return math.ceil(title:GetUnboundedStringWidth()) + 85
+    end
+    header.atlasMountGuide = true
+    header:SetScript("OnEnter", function()
+        if title:GetUnboundedStringWidth() > title:GetWidth() then
+            ui.setTooltipOwner(header)
+            ui.tooltipTitle(title:GetText())
+            ui.showTooltip(header)
+        end
+    end)
+    header:SetScript("OnLeave", function()
+        if GameTooltip:IsOwned(header) then GameTooltip:Hide() end
+    end)
     local close = ui.crossButton(window, 0, 0, 24, 24, function() window:Hide() end, "Закрыть")
     close.atlasMountGuide = true
     close:ClearAllPoints()
@@ -211,18 +241,23 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         ui.setTooltipOwner(row.button)
         tooltip:ClearLines()
         if payload then tooltip:SetHyperlink(payload) end
-        if payload and tooltip:NumLines() > 0 then
-            ui.showTooltip(row.button)
-            return
-        end
-        if not tooltip:IsOwned(row.button) then ui.setTooltipOwner(row.button) end
-        tooltip:ClearLines()
-        if row.progressAlternatives then
-            tooltip:AddLine(heading, ui.paper[1], ui.paper[2], ui.paper[3], true)
-        else
-            ui.tooltipTitle(heading)
+        if not payload or tooltip:NumLines() == 0 then
+            if not tooltip:IsOwned(row.button) then ui.setTooltipOwner(row.button) end
+            tooltip:ClearLines()
+            if row.progressAlternatives then
+                tooltip:AddLine(heading, ui.paper[1], ui.paper[2], ui.paper[3], true)
+            else
+                ui.tooltipTitle(heading)
+            end
         end
         ui.showTooltip(row.button)
+    end
+
+    local function showQuestMarkTooltip(row)
+        ui.setTooltipOwner(row.markTarget)
+        GameTooltip:ClearLines()
+        ui.questMarkTooltipLines(row.section, row.check:IsShown())
+        ui.showTooltip(row.markTarget)
     end
 
     local function showCheckTooltip(check)
@@ -231,8 +266,8 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         ui.showTooltip(check)
     end
 
-    local function updateRowCompletion(row)
-        local complete, manual
+    local function updateRowCompletion(row, observation)
+        local complete, manual, warband
         if rows == noteRows then
             if row.group then complete = atlas.guideAutoMarksEnabled() and row.collected
             else complete, manual = atlas.guideStepMarked(window.mount.id, row.section) end
@@ -243,7 +278,9 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
                 if GameTooltip:IsShown() and GameTooltip:IsOwned(check) then showCheckTooltip(check) end
             end
         else
-            complete = atlas.progressGuideSectionCompleted(row.section) == true
+            complete = atlas.progressGuideSectionCompleted(row.section, observation, true) == true
+            complete, warband = atlas.warbandQuestNodeState(row.section, complete, observation)
+            row.warbandCheck:SetShown(warband)
         end
         local finished = complete or row.collected and not manual
         local struck = row.group ~= nil and row.collected == true
@@ -256,6 +293,12 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         end
         local alpha = finished and .60 or 1
         row.check:SetShown(complete)
+        if row.markTarget then
+            row.markTarget:SetSize((warband and row.warbandCheck or row.check):GetSize())
+            row.markTarget:SetShown(complete or warband)
+            if GameTooltip:IsOwned(row.markTarget) then showQuestMarkTooltip(row)
+            elseif GameTooltip:IsOwned(row.button) then showQuestTooltip(row) end
+        end
         row.heading:SetAlpha(alpha)
         if row.skin then
             row.skin:setColor(complete and ui.muted or nil)
@@ -302,35 +345,29 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     end
 
     local function makeNoteHeader(i, toggle)
-        local button = ui.place(CreateFrame("Button", nil, content), content, 0, 0, 1, 28)
-        local number = ui.text(button, 6, 0, 29, 28, 13, tostring(i), ui.muted, true)
-        local heading = ui.text(button, 36, 0, 1, 28, 15, "", ui.gold, true)
+        local button = ui.place(CreateFrame("Button", nil, content), content, 0, 0, 1, 22)
+        local number = ui.text(button, 9, 0, 26, 22, 13, tostring(i), ui.muted, true)
+        local heading = ui.text(button, 36, 0, 1, 22, 15, "", ui.gold, true)
         heading.atlasGameText = true
         heading:SetMaxLines(0)
-        local disclosure = CreateFrame("Frame", nil, button)
-        disclosure:EnableMouse(false)
-        disclosure:SetPoint("TOPRIGHT")
-        disclosure:SetPoint("BOTTOMRIGHT")
-        disclosure:SetWidth(24)
-        local mark = ui.text(disclosure, 0, 0, 16, 28, 15, "", ui.muted)
-        mark:ClearAllPoints()
-        mark:SetPoint("RIGHT", -4, 0)
+        local mark = button:CreateTexture(nil, "ARTWORK")
+        mark:SetAtlas("common-button-list-plus", true)
+        mark:SetPoint("CENTER", button, "RIGHT", -16, 0)
         local check = CreateFrame("Button", nil, button)
         check.atlasMountGuide = true
         check.icon = ui.check(check, 0, 0)
         check.icon:SetDesaturated(true)
         check.icon:Show()
         check:SetSize(check.icon:GetSize())
-        check:SetPoint("RIGHT", mark, "LEFT", -2, 0)
-        local line = button:CreateTexture(nil, "BACKGROUND")
-        line:SetPoint("BOTTOMLEFT")
-        line:SetPoint("BOTTOMRIGHT")
-        line:SetHeight(1)
-        line:SetColorTexture(unpack(ui.rule))
+        local background = button:CreateTexture(nil, "BACKGROUND")
+        background:SetAllPoints()
+        background:SetAtlas("common-button-list-collapseExpand")
         local hover = button:CreateTexture(nil, "HIGHLIGHT")
         hover:SetAllPoints()
-        hover:SetColorTexture(.75, .65, .42, .09)
-        local row = { button = button, number = number, heading = heading, mark = mark, check = check, line = line, hover = hover }
+        hover:SetAtlas("common-button-list-collapseExpand")
+        hover:SetBlendMode("ADD")
+        hover:SetAlpha(.4)
+        local row = { button = button, number = number, heading = heading, mark = mark, check = check, background = background, hover = hover }
         local function clickStep(_, mouseButton)
             if row.linkHovered then return end
             if mouseButton == "RightButton" then showStepMenu(row)
@@ -384,6 +421,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         return row
     end
 
+    local hoveredQuestOwner
     local function makeQuestNode()
         local button = CreateFrame("Button", nil, content)
         button.atlasMountGuide = true
@@ -397,25 +435,34 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         local check = ui.check(button, 0, 0)
         check:ClearAllPoints()
         check:SetPoint("RIGHT", -9, 0)
-        local node = { button = button, heading = heading, icon = icon, check = check }
-        button:RegisterForClicks("LeftButtonUp")
-        button:EnableMouseWheel(true)
-        button:SetScript("OnMouseWheel", scrollGuide)
-        button:SetScript("OnEnter", function()
-            showQuestTooltip(node)
+        local warbandCheck = ui.check(button, 0, 0)
+        warbandCheck:ClearAllPoints()
+        warbandCheck:SetPoint("CENTER", check, "CENTER")
+        if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("warband-completed-icon") then
+            warbandCheck:SetAtlas("warband-completed-icon", false)
+            warbandCheck:SetSize(24, 28)
+        end
+        warbandCheck:SetAlpha(.75)
+        local markTarget = CreateFrame("Button", nil, button)
+        markTarget.atlasMountGuide = true
+        markTarget:SetPoint("CENTER", check, "CENTER")
+        markTarget:Hide()
+        local node = { button = button, heading = heading, icon = icon, check = check,
+            warbandCheck = warbandCheck, markTarget = markTarget }
+        local function enterNode(owner)
+            hoveredQuestOwner = owner
+            if owner == markTarget then showQuestMarkTooltip(node) else showQuestTooltip(node) end
             shareHint:SetText(ui.shareHintText)
             shareHint:Show()
-        end)
-        local function hideTooltip()
-            shareHint:Hide()
-            if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
         end
-        button:SetScript("OnLeave", hideTooltip)
-        button:SetScript("OnHide", function()
-            hideTooltip()
-            atlas.cancelPendingLink(button)
-        end)
-        button:SetScript("OnClick", function()
+        local function leaveNode(owner)
+            if GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
+            if hoveredQuestOwner == owner then
+                hoveredQuestOwner = nil
+                shareHint:Hide()
+            end
+        end
+        local function clickNode()
             if IsShiftKeyDown() then
                 local function share(quest)
                     atlas.linkSource("quest:" .. quest.id, button, atlas.dataName(quest))
@@ -435,6 +482,19 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             if not node.point then return end
             local message = ui.waypointAction({ id = window.mount.id, inlineWaypoint = true }, node.point, nil, "LeftButton")
             if setFooter then setFooter(message) end
+        end
+        for _, owner in ipairs({ button, markTarget }) do
+            owner:RegisterForClicks("LeftButtonUp")
+            owner:EnableMouseWheel(true)
+            owner:SetScript("OnMouseWheel", scrollGuide)
+            owner:SetScript("OnClick", clickNode)
+            owner:SetScript("OnEnter", enterNode)
+            owner:SetScript("OnLeave", leaveNode)
+        end
+        markTarget:SetScript("OnHide", leaveNode)
+        button:SetScript("OnHide", function(self)
+            leaveNode(self)
+            atlas.cancelPendingLink(self)
         end)
         node.skin = ui.flatButtonSkin(button)
         return node
@@ -467,8 +527,9 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     end
 
     local function refreshQuestRows()
+        local observation = { character = {}, questScope = {} }
         for i = 1, #window.guide.sections do
-            updateRowCompletion(rows[i])
+            updateRowCompletion(rows[i], observation)
         end
     end
 
@@ -494,6 +555,10 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     local function refreshCompletion()
         refreshQuestRows()
         refreshConnectorColors()
+    end
+
+    function atlas.refreshOpenWarbandQuestNodes()
+        if window:IsShown() and window.guide and rows == questNodes then refreshCompletion() end
     end
 
     local function questLine(x1, y1, x2, y2, source)
@@ -740,22 +805,45 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         return height + top * 2
     end
 
-    local function placeNoteHeader(row, textWidth, y, mark)
+    local noteMeasure = content:CreateFontString(nil, "ARTWORK")
+    noteMeasure:Hide()
+    local function measureNoteText(text)
+        noteMeasure:SetText(text)
+        return noteMeasure:GetUnboundedStringWidth()
+    end
+    local function placeNoteCheck(check, label)
+        local width, length = label:GetWidth(), label:GetUnboundedStringWidth()
+        local text = label:GetText() or ""
+        check:ClearAllPoints()
+        if length <= width and not text:find("[\r\n]") and not text:find("|n", 1, true) then
+            check:SetPoint("LEFT", label, "LEFT", math.ceil(length) + 3, 0)
+            return
+        end
+        noteMeasure:SetFont(label:GetFont())
+        local wrapped = ui.wrapInlineResources(text, width, measureNoteText):gsub("|n", "\n")
+        local last = wrapped:match("([^\r\n]*)$") or ""
+        local x = math.ceil(math.min(width, measureNoteText(last))) + 3
+        local padding = label:GetHeight() - label:GetStringHeight()
+        local bottom = label:GetJustifyV() == "TOP" and padding or padding / 2
+        check:SetPoint("LEFT", label, "BOTTOMLEFT", x, bottom + noteMeasure:GetStringHeight() / 2)
+    end
+    local function placeNoteHeader(row, textWidth, y, isOpen)
         row.button:ClearAllPoints()
         row.button:SetPoint("TOPLEFT", content, "TOPLEFT", 0, -y)
         row.button:SetWidth(textWidth)
         row.heading:SetSize(math.max(1, textWidth - 84), 0)
-        local headingHeight = math.max(28, math.ceil(row.heading:GetStringHeight()) + 8)
+        local headingHeight = math.max(22, math.ceil(row.heading:GetStringHeight()) + 6)
         row.heading:SetHeight(headingHeight)
+        placeNoteCheck(row.check, row.heading)
         row.button:SetHeight(headingHeight)
         row.number:SetHeight(headingHeight)
-        row.mark:SetText(mark)
+        row.mark:SetAtlas(isOpen and "common-button-list-minus" or "common-button-list-plus", true)
         return y + headingHeight + 4
     end
 
     local function layoutNoteRow(i, textWidth, y)
         local row = rows[i]
-        y = placeNoteHeader(row, textWidth, y, expanded[i] and "-" or "+")
+        y = placeNoteHeader(row, textWidth, y, expanded[i])
         row.body:SetShown(expanded[i] == true)
         if expanded[i] then
             if not row.caption then row.caption = noteCaption(row, i) end
@@ -770,21 +858,11 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         return y
     end
 
-    local shardMeasure
     local function struckShardCaption(row, width)
         local leaf = row.leaf
-        local font, size, flags = leaf:GetFont()
-        if not shardMeasure then
-            shardMeasure = content:CreateFontString(nil, "ARTWORK")
-            shardMeasure:Hide()
-        end
-        shardMeasure:SetFont(font, size, flags)
-        local function measure(text)
-            shardMeasure:SetText(text)
-            return shardMeasure:GetUnboundedStringWidth()
-        end
+        noteMeasure:SetFont(leaf:GetFont())
         local name = row.shardName
-        if measure(name) > width then name = ui.wrapInlineResources(name, width, measure) end
+        if measureNoteText(name) > width then name = ui.wrapInlineResources(name, width, measureNoteText) end
         local lines = row.strikes or {}
         row.strikes = lines
         local top, used = 0, 0
@@ -796,8 +874,8 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
                 stripe:SetColorTexture(.67, .67, .67, .9)
                 lines[used] = stripe
             end
-            local length = measure(line)
-            local height = shardMeasure:GetStringHeight()
+            local length = measureNoteText(line)
+            local height = noteMeasure:GetStringHeight()
             stripe:ClearAllPoints()
             stripe:SetPoint("TOPLEFT", leaf, "TOPLEFT", 0, -top - math.floor(height / 2))
             stripe:SetSize(math.min(width, length), 1)
@@ -863,6 +941,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         end
         local h = math.ceil(row.leaf:GetStringHeight()) + 3
         row.leaf:SetHeight(h)
+        placeNoteCheck(row.check, row.leaf)
         row.leaf:Show()
         row.body:Hide()
         button:ClearAllPoints()
@@ -890,7 +969,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             local active = openCollectionList == index
             if openSection == -index then offset = y end
             header.button:Show()
-            y = placeNoteHeader(header, width, y, active and "-" or "+")
+            y = placeNoteHeader(header, width, y, active)
             if active and index == 1 then
                 local text = atlas.getLocale() == "ruRU" and collection.introText or collection.englishIntroText
                 introduction:SetText(atlas.sourceGuideText(window.mount, text, window.guide.points))
@@ -918,7 +997,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         title:SetWidth(math.max(1, width - 81))
         if self.folded then return end
         local textWidth = math.max(70, width - 42)
-        local scrollHeight = math.max(1, height - (rows == noteRows and 74 or 62))
+        local scrollHeight = math.max(1, height - 74)
         local offset = openSection and 0 or scroll:GetVerticalScroll()
         rule:SetWidth(width - 28)
         scroll:SetSize(textWidth, scrollHeight)
@@ -964,7 +1043,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         if folded then
             slider:Hide()
             window:SetResizeBounds(1, 1)
-            window:SetSize(math.min(UIParent:GetWidth(), math.max(220, math.min(420, title:GetUnboundedStringWidth() + 85))), 38)
+            window:SetSize(math.min(UIParent:GetWidth(), math.max(220, widthForTitle())), 38)
         else
             window:SetSize(window.fullWidth, window.fullHeight)
             window:layout()
@@ -983,14 +1062,16 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         missingHeadings[index] = next(missing) and missing or nil
         if row.heading:GetText() == heading then return end
         row.heading:SetText(heading)
-        if GameTooltip:IsOwned(row.button) then showQuestTooltip(row) end
         return true
     end
     local function refreshMissingHeadings(retry)
         if not missingHeadings then return end
         local changed, requested = false, {}
         for index in pairs(missingHeadings) do
-            if readQuestHeading(index) then changed = true end
+            if readQuestHeading(index) then
+                changed = true
+                if GameTooltip:IsOwned(rows[index].button) then showQuestTooltip(rows[index]) end
+            end
             if retry then
                 for id in pairs(missingHeadings[index] or {}) do
                     if not requested[id] then
@@ -1057,6 +1138,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         if event == "QUEST_DATA_LOAD_RESULT" then
             invalidate("quest", id)
             if not self.hasQuestProgress then return end
+            local observation, changed = {}, false
             for i, section in ipairs(self.guide.sections) do
                 local row = rows[i]
                 local matches = row.progressQuest and row.progressQuest.id == id
@@ -1064,9 +1146,14 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
                     if alternative.progressQuest.id == id then matches = true; break end
                 end
                 if matches then
-                    if not readQuestHeading(i) and GameTooltip:IsOwned(row.button) then showQuestTooltip(row) end
-                    queueLayout()
+                    readQuestHeading(i)
+                    updateRowCompletion(row, observation)
+                    changed = true
                 end
+            end
+            if changed then
+                refreshConnectorColors()
+                queueLayout()
             end
             return
         end
@@ -1079,6 +1166,8 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         local progressView = guide.entry == "questProgress"
         local newRows = progressView and questNodes or noteRows
         local sizeKey = guide.branches and "branches" or newRows
+        title:SetText(L(progressView and "Этапы задания" or "Примечание") .. " — " .. atlas.displayMountName(mount))
+        local titleWidth = math.min(widthForTitle(), UIParent:GetWidth() - 12)
         if self.sizeKey ~= sizeKey then
             if self.guide then
                 self.viewSizes = self.viewSizes or {}
@@ -1086,11 +1175,13 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             end
             local saved = self.viewSizes and self.viewSizes[sizeKey]
             local sw, sh = UIParent:GetSize()
-            local w = math.min(saved and saved[1] or (guide.branches and 590 or progressView and 385 or 570), sw - 12)
+            local w = math.max(titleWidth, math.min(saved and saved[1] or (guide.branches and 590 or progressView and 385 or 570), sw - 12))
             local h = math.min(saved and saved[2] or (guide.branches and 390 or progressView and 215 or 450), sh - 12)
             if self.guide then anchorTopLeft(self) end
             self:SetResizeBounds(1, 1)
             self:SetSize(w, h)
+        elseif self.mount ~= mount and self:GetWidth() < titleWidth then
+            self:SetWidth(titleWidth)
         end
         if not self.guide then
             local sw, sh = UIParent:GetSize()
@@ -1109,7 +1200,6 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         self.guide, self.mount, content.guideMount = guide, mount, mount
         self.hasQuestProgress = progressView
         missingHeadings = progressView and {} or nil
-        title:SetText(L(progressView and "Этапы задания" or "Примечание") .. " — " .. atlas.displayMountName(mount))
         local english = atlas.getLocale() ~= "ruRU"
         local points = atlas.mountGuidePoints(mount)
         openCollectionList = nil
@@ -1136,12 +1226,13 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         end
         local groupIndex = 1
         local firstIncomplete
+        local observation = {}
         for i, section in ipairs(guide.sections) do
             local row = rows[i] or (progressView and makeQuestNode() or makeRow(i))
             rows[i], row.caption, expanded[i] = row, nil, false
             row.section, row.group, row.collected, row.linkHovered = section, nil, nil, nil
             if not progressView then
-                for _, region in ipairs({ row.number, row.heading, row.line, row.hover, row.mark }) do
+                for _, region in ipairs({ row.number, row.heading, row.background, row.hover, row.mark }) do
                     region:SetShown(not groups)
                 end
                 if row.leaf then row.leaf:Hide() end
@@ -1168,7 +1259,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             if progressView then readQuestHeading(i)
             else row.heading:SetText(english and section.englishTitle or section.title) end
             if not groups then
-                local complete = updateRowCompletion(row)
+                local complete = updateRowCompletion(row, observation)
                 if not progressView and not complete and not firstIncomplete then firstIncomplete = i end
             end
         end

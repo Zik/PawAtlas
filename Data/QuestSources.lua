@@ -533,10 +533,9 @@ atlas.reviewedVendorOffers = {
 -- sellers' expansion-specific rewards.
 do
     local weeks = {
-        [234555] = "Classic", [98685] = "The Burning Crusade", [98690] = "Wrath of the Lich King",
-        [101759] = "Cataclysm", [118828] = "Mists of Pandaria", [151955] = "Warlords of Draenor",
-        [151987] = "Warlords of Draenor", [180899] = "Legion", [239840] = "Battle for Azeroth",
-        [252687] = "Shadowlands", [255019] = "Dragonflight",
+        [234555] = 1508, [98685] = 559, [98690] = 562, [101759] = 587, [118828] = 643,
+        [151955] = 1056, [151987] = 1056, [180899] = 1263, [239840] = 1669,
+        [252687] = 1703, [255019] = 1722,
     }
     local vendors, seen = {}, {}
     for index, row in ipairs(atlas.journalVendorWaypoints) do
@@ -1900,10 +1899,28 @@ local function necrorayEggSource(spell)
             .. "{item:181733:Tribute of the Duty-Bound} — from Challenges in Maldraxxus or Storm the Maw." }
 end
 
+-- These journal labels name the mount. Its source is the creature that grants it.
+local function namedDropSource(id, spell, journalName)
+    local npc = atlas.dropSourceInfo[id]
+    return { spell = spell, kind = "Добыча", replacesKind = "Добыча",
+        replacesSource = {
+            "Источник: " .. journalName .. "\nЗона: " .. npc.place,
+            "Drop: " .. atlas.englishNames[id] .. "\nZone: " .. npc.englishPlace,
+        },
+        source = "Источник: " .. npc.boss .. "\nЗона: " .. npc.place,
+        englishSource = "Drop: " .. npc.englishBoss .. "\nZone: " .. npc.englishPlace }
+end
+
 atlas.journalSourceDetails = {
+    -- https://www.wowhead.com/npc=132609/the-hivemind
+    [1025] = { spell = 261395, kind = "Добыча", replacesKind = "Добыча", portraitNpc = 132609,
+        replacesSource = { "Добыча: коллективный разум", "Drop: The Hivemind" } },
     [1438] = necrorayEggSource(344574),
     [1439] = necrorayEggSource(344576),
     [1440] = necrorayEggSource(344575),
+    [1445] = namedDropSource(1445, 346141, "слизистая змея"),
+    [2498] = namedDropSource(2498, 1218306, "зараженная Бездной мать стаи"),
+    [2499] = namedDropSource(2499, 1218307, "зараженный Бездной ветрокрыл"),
     -- The journal lists the egg rather than the rare that drops it.
     -- https://warcraft.wiki.gg/wiki/Zenet_Avis
     [1672] = { spell = 385266, kind = "Рарка", replacesKind = "Добыча",

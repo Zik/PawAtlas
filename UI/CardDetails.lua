@@ -210,11 +210,11 @@ function ui.criteriaProgressBar(parent, x, y)
             local tracked = self.guide.entry == "questProgress"
             if tracked then
                 if not toy then ui.tooltipTitle(L("Квесты")) end
-                local index = 0
+                local index, observation = 0, { character = {}, questScope = {} }
                 for _, section in ipairs(self.guide.sections) do
                     if not section.branch or self.guide.branches[section.branch] == self.branch then
                         index = index + 1
-                        local done = atlas.progressGuideSectionCompleted(section)
+                        local done = atlas.progressGuideSectionCompleted(section, observation, true)
                         local active = not done and atlas.progressGuideSectionActive(section)
                         local status = done and L("Выполнено") or active and L("В процессе")
                             or done == false and active == false and L("Не выполнено") or "—"
@@ -223,6 +223,7 @@ function ui.criteriaProgressBar(parent, x, y)
                             ui.safeText(status), ui.gold[1], ui.gold[2], ui.gold[3], unpack(color))
                     end
                 end
+                ui.tooltipSourceText(atlas.warbandQuestChainText(self.guide, self.branch))
             end
             ui.tooltipLine(L(tracked and "ЛКМ — открыть этапы задания" or "ЛКМ — открыть гайд"), unpack(ui.muted))
             GameTooltip:Show()
@@ -232,6 +233,7 @@ function ui.criteriaProgressBar(parent, x, y)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         ui.tooltipTitle(atlas.dataName(self.chain))
         ui.tooltipSourceText(ui.questChainTooltip(self.chain, self.grant, self.chain.finalQuest))
+        ui.tooltipSourceText(atlas.warbandQuestChainText(self.chain))
         GameTooltip:Show()
     end
     bar:SetScript("OnEnter", function(self)
@@ -303,10 +305,13 @@ local function heldItemSlot(item)
     for _, container in ContainerFrameUtil_EnumerateContainerFrames() do
         if not container:IsForbidden() and container:IsVisible() then
             for _, slot in container:EnumerateValidItems() do
-                local bagID = slot:GetBagID()
-                if bagID and bagID >= 0 and bagID <= NUM_TOTAL_BAG_FRAMES and slot:IsVisible() then
-                    local id = C_Container.GetContainerItemID(bagID, slot:GetID())
-                    if not (issecretvalue and issecretvalue(id)) and id == item then return slot end
+                if not slot:IsForbidden() and slot:IsVisible() then
+                    local bagID = slot:GetBagID()
+                    if bagID and bagID >= 0 and bagID <= NUM_TOTAL_BAG_FRAMES then
+                        if not item then return slot end
+                        local id = C_Container.GetContainerItemID(bagID, slot:GetID())
+                        if not (issecretvalue and issecretvalue(id)) and id == item then return slot end
+                    end
                 end
             end
         end
@@ -368,7 +373,7 @@ local function createHeldItemFlash()
     return flash
 end
 
-local function createHeldItemBadge(card, bags)
+function ui.heldItemBadge(card, bags)
     local bag = CreateFrame("Button", nil, card)
     bag:SetSize(34, 34)
     bag:SetFrameLevel(card:GetFrameLevel() + 6)
@@ -414,7 +419,7 @@ local function createHeldItemBadge(card, bags)
     end
     local function syncBags()
         if not bag:IsVisible() then return end
-        local finish = IsAnyBagOpen() and 1 or 0
+        local finish = heldItemSlot() and 1 or 0
         if finish == 0 then clearHighlight() end
         if target == finish then return end
         local start = progress
@@ -436,13 +441,14 @@ local function createHeldItemBadge(card, bags)
     bag:SetScript("OnShow", function(self)
         EventRegistry:RegisterCallback("ContainerFrame.OpenBag", syncBags, self)
         EventRegistry:RegisterCallback("ContainerFrame.CloseBag", syncBags, self)
-        target = IsAnyBagOpen() and 1 or 0
+        target = heldItemSlot() and 1 or 0
         draw(target)
         if not ui.reduceMotion then pulse:Play() else glow:SetAlpha(0) end
     end)
     bag:SetScript("OnHide", function(self)
         EventRegistry:UnregisterCallback("ContainerFrame.OpenBag", self)
         EventRegistry:UnregisterCallback("ContainerFrame.CloseBag", self)
+        if bags.pending and bags.pending.badge == self then bags.pending = nil end
         pulse:Stop()
         clearHighlight()
         ui.stopTransition(self)
@@ -461,75 +467,123 @@ local function createHeldItemBadge(card, bags)
             ui.tooltipSourceText(atlas.sourceGuideText(self.mount, self.note))
         end
         ui.tooltipLine(" ")
-        local action = target == 1 and bags.active and bags.active ~= self
+        local action = bags.active and bags.active ~= self and heldItemSlot(self.stage.item)
             and (english and "Left-click to highlight the item" or "ЛКМ — подсветить предмет")
-            or target == 1 and (english and "Left-click to close bags" or "ЛКМ — закрыть сумки")
-            or (english and "Left-click to open bags" or "ЛКМ — открыть сумки")
+            or L("ЛКМ — открыть / закрыть")
         ui.tooltipLine(action, unpack(ui.muted))
         showLinkTooltip(self)
     end)
     bag:SetScript("OnLeave", hideTooltip)
+    local function highlight(self, item)
+        bags.flash = bags.flash or createHeldItemFlash()
+        bags.active = self
+        bags.flash:start(item)
+    end
     bag:SetScript("OnClick", function(self, button)
         if button ~= "LeftButton" then return end
         if IsShiftKeyDown() then atlas.linkItem(self.stage.item, self); return end
         hideTooltip(self)
-        if IsAnyBagOpen() and (not bags.active or bags.active == self) then
-            CloseAllBags()
-        else
-            if not IsAnyBagOpen() then OpenAllBags() end
-            if IsAnyBagOpen() then
-                bags.flash = bags.flash or createHeldItemFlash()
-                bags.active = self
-                bags.flash:start(self.stage.item)
+        local item = self.stage.item
+        bags.pending = nil
+        local slot = bags.active and bags.active ~= self and heldItemSlot(item)
+        if not slot then
+            if bags.active then
+                bags.active = nil
+                bags.flash:Hide()
             end
+            -- OPENALLBAGS invokes this global, which replacement inventories can hook or override.
+            ToggleAllBags()
+            slot = heldItemSlot(item)
+        end
+        if slot then
+            highlight(self, item)
+        else
+            -- A newly opened container can finish laying out its slots on the next frame.
+            local request = { badge = self }
+            bags.pending = request
+            C_Timer.After(0, function()
+                if bags.pending ~= request then return end
+                bags.pending = nil
+                if self:IsVisible() and self.stage.item == item and heldItemSlot(item) then
+                    highlight(self, item)
+                    syncBags()
+                end
+            end)
         end
         syncBags()
     end)
-    function bag:update(panel, requiredItem)
-        if panel.collected then self:Hide(); return end
-        local stage, note, rowItem, paused = atlas.heldAttemptItem(panel.mount, panel.progressChoice, requiredItem)
-        if not stage then self:Hide(); return end
-        if self.stage and self.stage.item ~= stage.item then clearHighlight() end
-        self.mount, self.stage, self.note, self.paused = panel.mount, stage, note, paused
+    function bag:setItem(mount, stage, note, paused)
+        if self.stage and self.stage.item ~= stage.item then
+            clearHighlight()
+            if bags.pending and bags.pending.badge == self then bags.pending = nil end
+            atlas.cancelPendingLink(self)
+        end
+        self.mount, self.stage, self.note, self.paused = mount, stage, note, paused
         self:ClearAllPoints()
         self:Show()
         if GameTooltip:IsOwned(self) then self:GetScript("OnEnter")(self) end
-        return rowItem
+    end
+    function bag:update(panel, sourceItem, egg)
+        local stage, note, rowItem, paused
+        if not panel.collected or egg or (panel.progressChoice and panel.progressChoice.quantumCourser) then
+            stage, note, rowItem, paused = atlas.heldAttemptItem(panel.mount, panel.progressChoice)
+        end
+        if not stage and not egg and sourceItem then
+            stage, note, rowItem = atlas.heldSourceContainer(panel.mount, panel.progressChoice, sourceItem)
+        end
+        if not stage then self:Hide(); return end
+        self:setItem(panel.mount, stage, note, paused)
+        return rowItem, stage
     end
     return bag
 end
 
--- Some cards already use the source row for the NPC that drops the egg.
-local function createReadyEggRow(card)
-    local button = CreateFrame("Button", nil, card)
-    local icon = ui.squareIcon(button, 0, 2, 42)
-    local label = ui.text(button, 52, 0, card:GetWidth() - 130, 46, 16, "", ui.gold)
-    label:SetMaxLines(1)
-    button:SetScript("OnEnter", function(self)
-        showItemTooltip(self, self.item, label:GetText(), "item:" .. self.item)
-    end)
-    button:SetScript("OnLeave", hideTooltip)
-    button:SetScript("OnHide", hideTooltip)
-    button:SetScript("OnClick", function(self)
-        if IsShiftKeyDown() then atlas.linkItem(self.item, self) end
-    end)
-    function button:place(egg, top)
-        if self.item ~= egg.item then hideTooltip(self) end
-        self.item = egg.item
-        label:SetText(atlas.itemDisplayName(egg, atlas.sourceItemInfo(egg.item)))
-        icon:SetTexture(C_Item.GetItemIconByID(egg.item) or "Interface\\Icons\\INV_Misc_QuestionMark")
-        self:ClearAllPoints()
-        ui.place(self, card, 16, top + 4, 58 + math.min(label:GetStringWidth(), label:GetWidth()), 46)
-        self:Show()
+function ui.eggItemForRow(source, stages, held)
+    local ready = stages.ready or source
+    local fresh = stages.incubating and atlas.heldItemNotes[stages.incubating] or source
+    local hatched = held and held.item == ready.item
+    local item = hatched and ready or fresh
+    local basis = hatched and (ready.basis == "drop" and "teaching" or "open")
+        or stages.incubating and "purchase" or "egg"
+    return { item = item.item, name = item.name, englishName = item.englishName, quality = item.quality,
+        icon = item.icon, basis = basis, rate = item.rate }
+end
+
+function ui.showItemAttemptProgress(progress, collected, egg)
+    return progress ~= nil and not collected and (egg ~= nil or not progress.acquired)
+end
+
+-- A button follows its own line in the scrollable source, including vendor prices.
+function ui.heldContainerLines(text, rows)
+    if not rows then return text end
+    local lines, occupied = {}, {}
+    if text ~= "" then
+        for line in (text .. "\n"):gmatch("(.-)\n") do lines[#lines + 1] = line end
     end
-    return button
+    for _, row in ipairs(rows) do
+        local target
+        for i, line in ipairs(lines) do
+            if not occupied[i] and (line:find("|Hitem:" .. row.item .. "%D")
+                or ui.sourceItemMatches(line:match(":%s*(.+)") or line, row)) then
+                target = i
+                break
+            end
+        end
+        if not target then
+            target = #lines + 1
+            lines[target] = atlas.cardItemIcons(atlas.sourceItemReference(row.item, row.name))
+        end
+        occupied[target] = row
+    end
+    return table.concat(lines, "\n"), occupied
 end
 
 -- Additional card areas use Blizzard's full source text in the tooltip when it
 -- exceeds the available rows. Item quality comes from the mount-teaching item.
 function atlas.cardDetails(card, pagerArrow, setFooter)
     local bags = {}
-    local heldBag = createHeldItemBadge(card, bags)
+    local heldBag = ui.heldItemBadge(card, bags)
+    local containerBadges = {}
     local panel = {}
     function panel:openGuide(mount, guide, toggle)
         if not self.noteWindow then
@@ -579,6 +633,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
     journalText:SetMaxLines(0)
     journalText:SetJustifyV("TOP")
     local separatorMeasure = ui.text(journalContent, 0, 0, 582, 0, 15, "")
+    separatorMeasure.atlasGameText, separatorMeasure.atlasWrapLinks = true, true
     separatorMeasure:SetMaxLines(0)
     separatorMeasure:Hide()
     local vendorSeparators = {}
@@ -934,6 +989,9 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         local progress = panel.itemProgress
         if not progress then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        if progress.item and panel.item and progress.item ~= panel.item.item then
+            ui.tooltipTitle(atlas.sourceItemReference(progress.item, progress.name))
+        end
         if self.hasAttempts then
             ui.attemptTooltip(progress.attempts)
             showShareHint(self)
@@ -987,7 +1045,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         local gathered = progress and atlas.itemCollectionCount and atlas.itemCollectionCount(panel.mount)
         local hasStats = progress and (gathered ~= nil or not collectionOnly
             and (progress.attempts ~= nil or progress.perAttempt ~= nil or not progress.collection))
-            or not progress and item.basis ~= "drop" and item.basis ~= "teaching"
+            or not progress and item.basis ~= "drop" and item.basis ~= "teaching" and item.basis ~= "purchase"
         local chainStarter = panel.questChain and panel.chainGrant and item.item == panel.questChain.starter
         local starterID = panel.directQuestReward and panel.directQuestReward.starter
         local itemStarter = starterID and item.item == starterID
@@ -1000,6 +1058,9 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             ui.tooltipLine(L("Ковенант: %s", table.concat(names, ", ")), 1, 1, 1, true)
         end
         if progress then
+            if progress.item and progress.item ~= item.item then
+                ui.tooltipLine(atlas.sourceItemReference(progress.item, progress.name))
+            end
             if gathered ~= nil then ui.tooltipLine(L("Собрано: %s", gathered), 1, 1, 1) end
             if not collectionOnly and progress.collected ~= nil and progress.required then
                 ui.tooltipLine(L("В наличии: %s / %s", progress.collected, progress.required), 1, 1, 1)
@@ -1021,7 +1082,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
                 ui.tooltipChanceNotes(progress.perAttempt, cumulative,
                     panel.starterFixedRate or not panel.starterChance and not progress.rateEstimated)
             elseif not progress.collection and not collectionOnly then ui.tooltipLine(L("Шанс добычи самого предмета неизвестен.")) end
-        elseif item.basis ~= "drop" and item.basis ~= "teaching" then
+        elseif hasStats then
             if item.rate then
                 ui.tooltipLine(L("Шанс: %s", ui.probabilityText(1 / item.rate, item.rate == 1)), 1, 1, 1)
             else ui.tooltipLine(L("Шанс добычи самого предмета неизвестен.")) end
@@ -1179,6 +1240,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             itemBox:Hide()
             hideFactionBackgrounds()
         end
+        local previousItem = self.item and self.item.item
         self.mount, self.item, self.location, self.vendor, self.vendorKey = mount, nil, loc, vendor, vendorKey
         self.sourceView = sourceView
         self.locationKey = locationKey
@@ -1205,7 +1267,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             questView.decoratedSource or questView.journalSourceOverride or questView.journalSourceRaw or questView.journalSource)
         local loot = not vendor and not self.interaction and ownReward and atlas.lootItems[mount.id]
         if self.directQuestReward and loot and (not loot.basis or loot.basis == "drop" or loot.basis == "teaching") then loot = nil end
-        local rewardItem = choice and choice.factionGift or requirements and requirements.reward
+        local rewardItem = choice and (choice.factionGift or choice.quantumCourser) or requirements and requirements.reward
             or barter and barter.reward or loot or questItem
         if choice and choice.islandExpedition and rewardItem and rewardItem.basis == "open" then
             rewardItem = atlas.rewardItem(mount, loc, true)
@@ -1252,14 +1314,20 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             self.starterChance, self.starterRateEstimated, self.starterFixedRate = ui.starterLootChance(
                 starter or (stage and stage.reward), self.finalQuest.starter)
         end
+        local sourceItem = self.item
+        local egg = sourceItem and atlas.heldItemNotes[sourceItem.item]
+        if egg and not (egg.ready or egg.incubating) then egg = nil end
+        local rowItem, held = heldBag:update(self, sourceItem, egg)
+        if egg then self.item = ui.eggItemForRow(sourceItem, egg, held) end
+        if previousItem ~= (self.item and self.item.item) then atlas.cancelPendingLink(itemBox) end
         if self.item and self.item.item then
             local item = self.item
             local cachedName, _, quality = atlas.sourceItemInfo(item.item)
             item.name = atlas.itemDisplayName(item, cachedName) or atlas.itemReferenceName(item.item)
             item.quality = quality or item.quality
         end
-        self.containerItem = not vendor and not mount.availability and ownReward and self.item and self.item.name
-            and (self.item.basis == "open" or self.item.basis == "cage") and self.item or nil
+        self.containerItem = not vendor and not mount.availability and ownReward and sourceItem and sourceItem.name
+            and (sourceItem.basis == "open" or sourceItem.basis == "cage") and sourceItem or nil
         local compact = not self.interaction and (not self.structured or vendor ~= nil)
         local factionAtlas = resolveFactionAtlas(mount, self.factionPoint or loc, vendor, sourceView)
         local factionInfo = factionAtlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(factionAtlas)
@@ -1304,7 +1372,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         if hasItem then
             local label = L((requirements or questItem and item.item == questItem.item) and "Награда"
                 or ({ ingredient="Собрать", egg="Выбить и дождаться созревания", open="Открыть", cage="Открыть",
-                teaching="Предмет маунта" })[item.basis] or route and route.key ~= "loot" and "Награда" or "Добыча")
+                teaching="Предмет маунта", purchase="Покупка" })[item.basis] or route and route.key ~= "loot" and "Награда" or "Добыча")
             if raidLoot then
                 label = raidLoot.quantity == 1 and L("Добыча · 1 маунт на рейд") or L("Добыча · %d маунта на рейд", raidLoot.quantity)
             end
@@ -1333,7 +1401,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
                     label = label .. " " .. L(atlas.displayName(covenant.name))
                 end
             end
-            local headingWidth = progress and not self.collected and not progress.acquired and 286 or width - 74
+            local headingWidth = ui.showItemAttemptProgress(progress, self.collected, egg) and 286 or width - 74
             itemHeading:SetWidth(headingWidth)
             itemHeading:EnableMouse(label:find("|H", 1, true) ~= nil)
             heading:SetText(atlas.cardItemIcons(label))
@@ -1353,7 +1421,10 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         if self.sourceText == "" and not self.collected and mount.unknownSourceNote then
             self.sourceText = L(mount.unknownSourceNote)
         end
-        if hasItem then self.sourceText = ui.withoutDisplayedItem(self.sourceText, item) end
+        if hasItem then
+            self.sourceText = ui.withoutDisplayedItem(self.sourceText, sourceItem)
+            if sourceItem.item ~= item.item then self.sourceText = ui.withoutDisplayedItem(self.sourceText, item) end
+        end
         if self.containerItem then
             local reward = atlas.rewardItem and atlas.rewardItem(mount, loc, true)
             if reward and reward.item ~= self.containerItem.item and not self.sourceText:find("|Hitem:" .. reward.item .. "%D") then
@@ -1439,20 +1510,12 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         local progressChain = not progressBar.collectionGuide and not self.achievementID and self.questChain or nil
         local showProgress = progressBar:update(completed, total, progressChain, self.chainGrant, campaignTotal ~= nil)
         local sourceY = row.bottom
-        local info = hasItem and atlas.heldItemNotes[item.item]
-        local ready = info and info.ready
-        local eggTarget = ready and atlas.mountRewardContainerRewards[mount.id] and row.target
-        -- Eggs that turn directly into a teaching item only need its row once it exists.
-        if ready and not eggTarget and (ready.basis ~= "drop" or atlas.heldAttemptItem(mount, self.progressChoice, ready.item)) then
-            bags.eggRow = bags.eggRow or createReadyEggRow(card)
-            bags.eggRow:place(ready, sourceY)
-            eggTarget = bags.eggRow
-            sourceY = sourceY + 54
-        elseif bags.eggRow then bags.eggRow:Hide() end
         journal:ClearAllPoints()
         journal:SetPoint("TOPLEFT", card, "TOPLEFT", 0, -sourceY)
         local content = self.sourceText:match("^%s*(.-)%s*$")
         content = atlas.cardItemIcons(atlas.sourceItemLinks(ui.unavailableText(content)))
+        local badgeLines
+        content, badgeLines = ui.heldContainerLines(content, atlas.heldSourceContainers(mount, choice, rowItem))
         atlas.trackCardItemLinks(content)
         if journalText.atlasRawText ~= content then
             local owner = GameTooltip:GetOwner()
@@ -1469,7 +1532,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         local textLeft = 16
         local emblemWidth, emblemRight
         ui.setFont(journalText, condition and 13 or vendor and 14 or 15)
-        ui.setFont(separatorMeasure, vendor and 14 or 15)
+        ui.setFont(separatorMeasure, condition and 13 or vendor and 14 or 15)
         journalText:SetHeight(0)
         if inlineFaction then
             journalText:SetWidth(width - textLeft - 21)
@@ -1496,12 +1559,39 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         if inlinePager then textWidth = math.min(textWidth, width - rightInset - 120 - textLeft) end
         journal:SetWidth(width)
         journalHeading:SetWidth(math.max(1, textWidth - (hasPager and 116 or 0)))
-        journalText:SetWidth(textWidth)
+        local badgeGutter = badgeLines and 26 or 0
+        journalText:ClearAllPoints()
+        journalText:SetPoint("TOPLEFT", journalContent, "TOPLEFT", badgeGutter, 0)
+        journalText:SetWidth(textWidth - badgeGutter)
         journalText:SetText(content)
         journalScroll:ClearAllPoints()
         journalScroll:SetWidth(textWidth)
         journalContent:SetWidth(textWidth)
-        separatorMeasure:SetWidth(textWidth)
+        separatorMeasure:SetWidth(textWidth - badgeGutter)
+        local shownBadges = 0
+        if badgeLines then
+            local _, fontSize = journalText:GetFont()
+            local scale = math.min(.7, fontSize / 34)
+            local lineNumber = 0
+            for start in (content .. "\n"):gmatch("()[^\n]*\n") do
+                lineNumber = lineNumber + 1
+                local container = badgeLines[lineNumber]
+                if container then
+                    local above = 0
+                    if start > 1 then
+                        separatorMeasure:SetText(content:sub(1, start - 2))
+                        above = separatorMeasure:GetStringHeight()
+                    end
+                    shownBadges = shownBadges + 1
+                    local badge = containerBadges[shownBadges] or ui.heldItemBadge(journalContent, bags)
+                    containerBadges[shownBadges] = badge
+                    badge:setItem(mount, container)
+                    badge:SetScale(scale)
+                    badge:SetPoint("TOPLEFT", journalContent, "TOPLEFT", 0, -above / scale)
+                end
+            end
+        end
+        for i = shownBadges + 1, #containerBadges do containerBadges[i]:Hide() end
         -- Allow for glyph descenders and the shadow below inline links and icons.
         local measured = math.max(18, math.ceil(journalText:GetStringHeight())) + 4
         journalText:SetHeight(measured)
@@ -1549,10 +1639,10 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         local showJournal = content ~= "" or hasPager or showProgress
         local itemY = sourceY + (showJournal and height or 0)
         itemBox:SetPoint("TOPLEFT", card, "TOPLEFT", 0, -itemY)
-        local acquired = hasItem and progress and progress.acquired == true
+        local acquired = hasItem and progress and progress.acquired == true and not egg
         itemCheck:SetShown(acquired == true)
         local itemTextWidth = width - 74
-        local showProgress = hasItem and progress ~= nil and not collected and not acquired
+        local showProgress = hasItem and ui.showItemAttemptProgress(progress, collected, egg)
         local collectionOnly = collectionWithoutChance(progress)
         local probability
         if showProgress and not collectionOnly then
@@ -1568,7 +1658,8 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         local itemHeight = showBar and 52 or 46
         itemBox:SetHeight(itemHeight)
         itemName:ClearAllPoints()
-        ui.place(itemName, itemBox, 49, 20, itemTextWidth - (acquired and 30 or 0), 22)
+        local besideItem = rowItem and hasItem and rowItem == sourceItem.item
+        ui.place(itemName, itemBox, 49, 20, itemTextWidth - (acquired and 30 or 0) - (besideItem and 42 or 0), 22)
         itemCheck:ClearAllPoints()
         ui.place(itemCheck, itemBox, width - 40, (itemHeight - 20) / 2, 20, 20)
         itemAttempts:SetShown(showProgress and (not collectionOnly and progress.attempts ~= nil or probability ~= nil or collection))
@@ -1627,40 +1718,15 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         self.endsAt = itemY + (hasItem and itemHeight or 0)
         atlas.refreshMountPreviewCursor(itemBox)
         itemBox:SetShown(hasItem)
-        local incubating = info and info.incubating
-        local rowItem = heldBag:update(self, (ready or incubating) and item.item or nil)
-        if rowItem and hasItem and rowItem == item.item then
+        if besideItem then
             local labelWidth = math.max(itemName:GetStringWidth(), math.min(heading:GetUnboundedStringWidth(), heading:GetWidth()))
-            heldBag:SetPoint("LEFT", itemName, "LEFT", math.min(labelWidth + 8, itemName:GetWidth() - 34), 4)
+            heldBag:SetPoint("LEFT", itemName, "LEFT", math.min(labelWidth, itemName:GetWidth()) + 8, 4)
         elseif rowItem and row.target then
             heldBag:SetPoint("LEFT", row.target, "RIGHT", 2, 0)
             self.sourceInset = self.sourceInset + 38
         else
             heldBag:Hide()
         end
-        if eggTarget then
-            bags.container = bags.container or createHeldItemBadge(card, bags)
-            if bags.container:update(self, ready.item) then
-                bags.container:SetPoint("LEFT", eggTarget, "RIGHT", 2, 0)
-                if eggTarget == row.target then self.sourceInset = self.sourceInset + 38 end
-            end
-        elseif bags.container then bags.container:Hide() end
-        -- A vendor's egg is an inline item link in the scrollable purchase details.
-        local at = incubating and content:find("|Hitem:" .. incubating .. "%D")
-        if at then
-            bags.purchase = bags.purchase or createHeldItemBadge(journalContent, bags)
-            if bags.purchase:update(self, incubating) then
-                local before = content:sub(1, at - 1):match("^(.*)\n") or ""
-                local line = content:match("[^\n]+", #before + 1)
-                separatorMeasure:SetText(before)
-                local top = before ~= "" and separatorMeasure:GetStringHeight() or 0
-                separatorMeasure:SetText(line)
-                local scale = .72
-                bags.purchase:SetScale(scale)
-                bags.purchase:SetPoint("LEFT", journalContent, "TOPLEFT", (separatorMeasure:GetStringWidth() + 6) / scale,
-                    -(top + separatorMeasure:GetStringHeight() / 2) / scale)
-            end
-        elseif bags.purchase then bags.purchase:Hide() end
         if GameTooltip:IsShown() and GameTooltip:IsOwned(itemBox) then
             if itemBox:IsMouseOver() then showItemBox(itemBox) else hideTooltip(itemBox) end
         end

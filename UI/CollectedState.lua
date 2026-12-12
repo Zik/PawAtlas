@@ -22,6 +22,23 @@ function ui.mountFavorite(id)
     if readable(collected) and collected == true and readable(favorite) then return favorite end
 end
 
+function ui.catalogFavorites(ownership, previous)
+    local favorites = {}
+    for id, owned in pairs(ownership) do
+        if owned == true and ui.mountFavorite(id) == true then favorites[id] = true end
+    end
+    if previous then
+        for id in pairs(favorites) do
+            if not previous[id] then return favorites end
+        end
+        for id in pairs(previous) do
+            if not favorites[id] then return favorites end
+        end
+        return previous
+    end
+    return favorites
+end
+
 -- The favorite setter takes an index in Blizzard's filtered, sorted list.
 local function favoriteIndex(id, previous)
     local journal = C_MountJournal
@@ -62,6 +79,7 @@ function ui.openMountMenu(row)
             local marked, allowed = C_MountJournal.GetIsFavorite(current)
             if readable(allowed) and allowed == true and readable(marked) and marked ~= desired then
                 C_MountJournal.SetIsFavorite(current, desired)
+                atlas.onMountFavoritesChanged()
             end
         end)
         button:SetEnabled(readable(canFavorite) and canFavorite == true)

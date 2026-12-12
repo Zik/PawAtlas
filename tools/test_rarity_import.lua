@@ -1257,4 +1257,73 @@ do
     GetStatistic = getStatistic
 end
 
-print("PawAtlas Rarity import passed: account history, faction history, time rifts, idempotence, profile changes, skips, reset, cages, eggs, collections, events and chest attempts")
+do
+    local reins = assert(catalog.quantumCourser)
+    atlas.quantumCourser = reins
+    local owners = {}
+    for id, spell in pairs(reins.mounts) do
+        owners[#owners + 1] = id
+        atlas.mounts[#atlas.mounts + 1] = { id = id, journalName = "Mount " .. id, spell = spell }
+    end
+    table.sort(owners)
+    local source = { type = "ITEM", method = "ENCOUNTER", itemId = 208216, encounters = { 2673 }, npcs = { 199000 },
+        instanceDifficulties = { [23] = true }, attempts = 12, found = true, realAttempts = 7 }
+    local items = { ["Reins of the Quantum Courser"] = source, copy = copy(source) }
+    local profile = { groups = { items = items, mounts = { copy(source) } } }
+    MountAtlasAccountDB = { characters = { [player] = { stageAttempts = {} } } }
+    -- Rarity uses AceDB defaults. A saved-only profile can lack the item and encounter IDs.
+    Rarity = nil
+    RarityDB = { profileKeys = { ["Tester - Realm"] = "Active" }, profiles = {
+        Active = { groups = { items = { ["Reins of the Quantum Courser"] = { attempts = 99 } } } },
+        Other = profile,
+    } }
+    equal(run().updated, 0, "a name-only active profile and inactive histories cannot seed the reins")
+
+    Rarity = { db = { profile = profile } }
+    for name, patch in pairs({ wrongMode = { instanceDifficulties = { [2] = true } },
+        extraMode = { instanceDifficulties = { [23] = true, [8] = true } },
+        missingMode = { instanceDifficulties = {} }, wrongBoss = { encounters = { 1822 } },
+        wrongNPC = { npcs = { 184125 } }, wrongUnit = { method = "NPC" },
+        mount = { type = "MOUNT", spellId = reins.mounts[69] } }) do
+        local invalid = copy(source)
+        invalid.attempts = 800
+        for key, value in pairs(patch) do invalid[key] = value end
+        items[name] = invalid
+    end
+    local result = run()
+    equal(result.updated, #owners, "one compatible reins counter covers every pool member")
+    equal(result.skipped, 8, "incompatible groups, encounter, creature, method and modes are skipped")
+    local value = change(result, 69, "stage", 0, 12, reins.key)
+    equal(value.item, reins.item, "the preview labels the reins")
+    equal(value.role, "item", "the preview marks the shared item stage")
+    local entries = MountAtlasAccountDB.rarityImport.entries
+    assert(same(entries, { [reins.key] = { total = 12, source = 12, deltaByGUID = {}, mountIDs = owners } }),
+        "all cards share one imported counter and no mount-specific acquisition")
+    assert(not next(MountAtlasAccountDB.acquisitionAttempts or {}), "finding reins cannot identify the mount")
+    equal(run().updated, 0, "a repeated reins import is idempotent")
+
+    local function attempts()
+        return atlas.withImportedAttempts({ id = reins.key }, atlas.rawStageAttempts(reins.key))
+    end
+    MountAtlasAccountDB.characters[player].stageAttempts[reins.key] = 1
+    atlas.recordImportedStatistic(reins.key, player, 1)
+    equal(attempts(), 13, "eligible kills after an imported find still count")
+    source.attempts = 13
+    equal(run().updated, #owners, "Rarity can cover the same local kill")
+    equal(attempts(), 13, "the same Deios kill is counted once")
+    Rarity.db.profile = { groups = { items = { older = items.copy } } }
+    equal(run().updated, 0, "a smaller profile cannot reset the lifetime total")
+    equal(attempts(), 13, "switching profiles retains already covered attempts")
+
+    -- This profile tracks Deios on Mythic only. A raised import can never cover a keystone chest.
+    MountAtlasAccountDB.characters[player].stageAttempts[reins.key .. ":keystone"] = 2
+    local mount = { id = owners[1], spell = reins.mounts[owners[1]] }
+    equal(atlas.quantumCourserAttemptProgress(mount).attempts, 15, "the shared counter adds the two chest openings")
+    items.copy.attempts = 14
+    local raised = run()
+    change(raised, owners[1], "stage", 15, 16, reins.key)
+    equal(atlas.quantumCourserAttemptProgress(mount).attempts, 16, "both openings survive a higher boss import")
+    equal(run().updated, 0, "reimporting the boss neither duplicates nor replaces the chest history")
+end
+
+print("PawAtlas Rarity import passed: account history, faction history, time rifts, idempotence, profile changes, skips, reset, cages, eggs, collections, events, chest attempts and Quantum Courser reins")

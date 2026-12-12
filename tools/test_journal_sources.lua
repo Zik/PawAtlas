@@ -207,6 +207,181 @@ do
     assert(not hint.shown, "closing the journal clears its hint")
 end
 do
+    local function noop() end
+    local methods = {
+        SetScript = function(self, script, fn) self[script] = fn end,
+        GetFrameLevel = function() return 1 end,
+        IsVisible = function(self) return self.shown end,
+        IsForbidden = function() return false end,
+        Show = function(self) self.shown = true end,
+        Hide = function(self)
+            if not self.shown then return end
+            self.shown = false
+            if rawget(self, "OnHide") then self:OnHide() end
+        end,
+    }
+    local function frame()
+        return setmetatable({ shown = true }, { __index = function(_, key)
+            return methods[key] or key:match("^[A-Z]") and noop
+        end })
+    end
+    methods.CreateTexture, methods.CreateAnimationGroup, methods.CreateAnimation = frame, frame, frame
+    local container, card, bags = frame(), frame(), {}
+    local items = { 187181, 187182 }
+    local slots = { frame(), frame() }
+    for i, slot in ipairs(slots) do
+        function slot:GetBagID() return 0 end
+        function slot:GetID() return i end
+    end
+    function container:EnumerateValidItems() return ipairs(slots) end
+    container:Hide()
+    local changes, linked, shift, nextFrame = 0, nil, false, nil
+    local env = setmetatable({
+        CreateFrame = frame, CreateColor = noop, GameTooltip = { IsOwned = noop },
+        NUM_TOTAL_BAG_FRAMES = 5, IsShiftKeyDown = function() return shift end,
+        ContainerFrameUtil_EnumerateContainerFrames = function() return ipairs({ container }) end,
+        C_Container = { GetContainerItemID = function(_, slot) return items[slot] end },
+        C_Timer = { After = function(_, callback) nextFrame = callback end },
+        ToggleAllBags = function() changes = changes + 1; container.shown = not container.shown end,
+    }, { __index = _G })
+    local probe = {
+        ui = { icon = frame, reduceMotion = true, stopTransition = noop, journalShareHint = { hideFor = noop } },
+        cancelPendingLink = noop, linkItem = function(item) linked = item end,
+    }
+    setfenv(assert(loadfile("UI/CardDetails.lua")), env)("PawAtlas", probe)
+    local egg, hatching = probe.ui.heldItemBadge(card, bags), probe.ui.heldItemBadge(card, bags)
+    egg.stage, hatching.stage = { item = items[1] }, { item = items[2] }
+    egg:Show()
+    hatching:Show()
+    egg:OnClick("LeftButton")
+    assert(changes == 1 and container.shown and bags.active == egg)
+    bags.flash:OnUpdate(.01)
+    equal(bags.flash.slot, slots[1], "the open inventory highlights the corpsefly egg")
+    hatching:OnClick("LeftButton")
+    bags.flash:OnUpdate(.01)
+    assert(changes == 1 and bags.active == hatching and bags.flash.slot == slots[2], "switch eggs in place")
+    hatching:OnClick("LeftButton")
+    assert(changes == 2 and not container.shown and not bags.active)
+    nextFrame()
+
+    slots[1]:Hide()
+    egg:OnClick("LeftButton")
+    assert(changes == 3 and not bags.active)
+    slots[1]:Show()
+    nextFrame()
+    assert(bags.active == egg, "find the egg after the opening inventory lays out its slots")
+    egg:OnClick("LeftButton")
+    nextFrame()
+
+    -- Reusing the same badge before the next frame must preserve the newer request.
+    slots[1]:Hide()
+    egg:OnClick("LeftButton")
+    local oldRequest = nextFrame
+    container:Hide()
+    egg.stage = hatching.stage
+    slots[2]:Hide()
+    egg:OnClick("LeftButton")
+    oldRequest()
+    slots[2]:Show()
+    nextFrame()
+    assert(bags.active == egg and bags.flash.item == items[2], "late layout honors the latest badge item")
+    egg:OnClick("LeftButton")
+    nextFrame()
+    egg.stage = { item = items[1] }
+
+    -- Replacement inventories handle the binding while keeping Blizzard's frames hidden.
+    local replacementOpen = false
+    env.ToggleAllBags = function() changes = changes + 1; replacementOpen = not replacementOpen end
+    for _, reportedOpen in ipairs({ true, false }) do
+        env.IsAnyBagOpen = function() return reportedOpen end
+        egg:OnClick("LeftButton")
+        nextFrame()
+        assert(replacementOpen and not bags.active and not bags.flash.shown)
+        egg:OnClick("LeftButton")
+        nextFrame()
+        assert(not replacementOpen)
+    end
+    shift = true
+    egg:OnClick("LeftButton")
+    hatching:OnClick("RightButton")
+    assert(changes == 11 and linked == items[1], "modified clicks preserve bag state")
+    print("passed: held-item clicks toggle the active inventory and switch visible egg slots")
+
+    local oldItems, inventory = C_Item, {}
+    C_Item = { GetItemCount = function(id) return inventory[id] or 0 end }
+    env.EventRegistry = { UnregisterCallback = noop }
+    probe.heldAttemptItem, probe.heldItemNotes = atlas.heldAttemptItem, atlas.heldItemNotes
+    local panel = { progressChoice = { classification = { key = "loot", state = "current" } } }
+    local progress = { attempts = 12, acquired = true }
+    for _, id in ipairs({ 16, 278, 538, 539, 540, 906, 974, 975, 976, 1407, 1438, 1439, 1440, 1449, 1672 }) do
+        panel.mount, panel.collected = { id = id }, false
+        local source = atlas.heldItemForMount(id)
+        local stages = atlas.heldItemNotes[source.item]
+        local fresh = stages.incubating and atlas.heldItemNotes[stages.incubating] or source
+        local ready = stages.ready or source
+        local freshBasis = stages.incubating and "purchase" or "egg"
+        local readyBasis = ready.basis == "drop" and "teaching" or "open"
+        local function check(expected, basis, hasBadge)
+            local key, held = egg:update(panel, source, stages)
+            local row = probe.ui.eggItemForRow(source, stages, held)
+            equal(row.item, expected.item, "the one egg row displays the current stage")
+            equal(row.englishName, expected.englishName, "the displayed name belongs to that stage")
+            equal(row.basis, basis, "the row describes the current action")
+            equal(egg:IsVisible(), hasBadge, "only an egg in bags gets a badge")
+            if hasBadge then
+                equal(key, source.item, "the badge anchors to the same lower row through hatching")
+                egg:OnClick("LeftButton")
+                equal(linked, expected.item, "Shift-click shares the displayed stage")
+            end
+        end
+        check(fresh, freshBasis, false)
+        inventory[fresh.item] = 1
+        check(fresh, freshBasis, true)
+        inventory[ready.item] = 1
+        check(ready, readyBasis, true)
+        inventory[fresh.item] = nil
+        check(ready, readyBasis, true)
+        assert(probe.ui.showItemAttemptProgress(progress, panel.collected, stages),
+            "receiving a reward before learning it keeps the egg attempt bar")
+        panel.collected = true
+        assert(not probe.ui.showItemAttemptProgress(progress, panel.collected, stages),
+            "learning this mount hides its egg attempt bar and count")
+        check(ready, readyBasis, true)
+        inventory[ready.item] = nil
+        check(fresh, freshBasis, false)
+    end
+    assert(progress.attempts == 12 and not probe.ui.showItemAttemptProgress(progress, false, nil),
+        "egg presentation preserves history and other completed intermediate stages")
+    probe.heldSourceContainer = atlas.heldSourceContainer
+    panel.mount = { id = 1477 }
+    local chest = atlas.lootItems[1477]
+    inventory[chest.item] = 2
+    equal(egg:update(panel, chest), 185992, "a carried war chest also appears on the collected card")
+    shift = false
+    egg:OnClick("LeftButton"); nextFrame()
+    assert(replacementOpen, "the chest opens the player's replacement inventory")
+    shift = true
+    egg:OnClick("LeftButton")
+    equal(linked, 185992, "the chest badge shares its own item")
+    inventory[chest.item] = 1
+    assert(egg:update(panel, chest))
+    inventory[chest.item] = nil
+    assert(not egg:update(panel, chest) and not egg:IsVisible(), "consuming the last chest hides its badge")
+    local gold = { item = 116980, name = "Invader's Forgotten Treasure" }
+    local platinum = { item = 122163, name = "Routed Invader's Crate of Spoils" }
+    local text = "Gold — |Hitem:116980|h[Treasure]|h\nPlatinum — |Hitem:122163|h[Crate]|h"
+    probe.ui.sourceItemMatches = atlas.ui.sourceItemMatches
+    local displayed, lines = probe.ui.heldContainerLines(text, { platinum, gold })
+    assert(displayed == text and lines[1] == gold and lines[2] == platinum,
+        "both carried invasion rewards have their own buttons regardless of bag order")
+    displayed, lines = probe.ui.heldContainerLines(text, { platinum })
+    assert(displayed == text and not lines[1] and lines[2] == platinum)
+    displayed, lines = probe.ui.heldContainerLines(text, nil)
+    assert(displayed == text and not lines, "no space reserved after consuming both containers")
+    C_Item = oldItems
+    print("passed: one egg row follows the inventory, while mount learning controls its attempt bar")
+end
+do
     local labels = {}
     local function noop() end
     local function label()
@@ -960,8 +1135,41 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
                 equal(vendor.faction, nil, "Auzin is accessible to both factions in Dalaran")
             end
         end
+        local choices = {}
+        for i, vendor in ipairs(vendors) do choices[i] = { vendor = vendor } end
+        atlas.activeVendorHolidays = function() return { [1703] = true }, true end
+        equal(choices[atlas.preferredVendorPage(choices, "Alliance")].vendor.npc, 151955,
+            "a restricted reward keeps its normal faction page when the active vendor has no stock")
         assert(atlas.ui.sourceHistory(mount):find(atlas.dataName(mount.reviewedVendorOffer.formerAchievement), 1, true))
         equal(atlas.rewardItem(mount, nil, true).item, 258884, "the purchasable item teaches the correct mount")
+    end
+    do
+        atlas.activeVendorHolidays = function() return { [1808] = true }, true end
+        local anniversary = { { vendor = { faction = "Alliance" } }, { vendor = { holiday = 1808 } } }
+        equal(atlas.preferredVendorPage(anniversary, "Alliance"), 2, "an active holiday vendor takes priority")
+        for id, stock in pairs(atlas.sharedTimewalkingMounts) do
+            local raw = atlas.reviewedVendorOffers[id].native[locale == "ruRU" and 1 or 2]
+            local mount = { id = id, spell = stock.spell, journalSourceRaw = raw }
+            mount.journalSourceOverride, mount.reviewedVendorOffer = atlas.reviewedVendorSource(mount)
+            local choices = {}
+            for i, vendor in ipairs(atlas.vendorSources(mount)) do choices[i] = { vendor = vendor } end
+            equal(#choices, 12, "initial selection preserves all vendor pages")
+            for week in pairs(atlas.timewalkingEvents) do
+                atlas.activeVendorHolidays = function() return { [week] = true }, true end
+                for _, faction in ipairs({ "Alliance", "Horde" }) do
+                    local vendor = choices[atlas.preferredVendorPage(choices, faction)].vendor
+                    equal(vendor.timewalking, week, "each mount selects the active expansion")
+                    if week == 1508 or week == 1056 then equal(vendor.faction, faction, "active faction vendor") end
+                    if week == 1703 then equal(vendor.npc, 252687, "Ta'steld takes priority over a Draenor vendor") end
+                end
+            end
+            atlas.activeVendorHolidays = function() return {}, false end
+            local index, pending = atlas.preferredVendorPage(choices, "Horde")
+            assert(pending and choices[index].vendor.faction == "Horde", "use the faction fallback while the calendar loads")
+            atlas.activeVendorHolidays = function() return {}, true end
+            index, pending = atlas.preferredVendorPage(choices, "Horde")
+            assert(not pending and choices[index].vendor.faction == "Horde", "an inactive week keeps the faction fallback")
+        end
     end
     do
         local english = locale == "enUS"
@@ -1735,23 +1943,36 @@ do
     completed = {}
     local accountDone = { [44990] = true, [44991] = true, [36916] = true }
     C_QuestLog.IsQuestFlaggedCompletedOnAccount = function(id) return accountDone[id] == true end
-    progress(793, 2, 15)
+    progress(793, 0, 15)
     C_QuestLog.IsOnQuest = function(id) return id == 44993 end
     local shared = assert(periodicGuide(793))
-    equal(shared.sections[2].progressQuest.id, 44991, "the completed capital visit on another character is selected")
-    equal(atlas.progressGuideSectionCompleted(shared.sections[2]), true, "account capital visit is checked")
+    equal(shared.sections[2].progressQuest.id, 44993, "the active personal visit stays selected")
+    equal(atlas.progressGuideSectionCompleted(shared.sections[2], nil, true), false, "an alt visit is not a personal checkmark")
+    equal(atlas.progressGuideSectionCompleted(shared.sections[2]), true, "the shared capital visit still meets the unlock")
     C_QuestLog.IsOnQuest = function() return false end
     for _, id in ipairs({ 793, 794, 795, 796 }) do
         accountDone[atlas.periodicQuestChains[id].finalQuest] = true
-        progress(id, (id == 793 and 3 or 1), 15)
+        progress(id, 0, 15)
         local view = assert(periodicGuide(id))
         equal(#view.sections, 15, "faction visits occupy one step per hatchling")
         equal(atlas.progressGuideSectionCompleted(view.sections[3]), false, "the warband reward leaves unrelated flags alone")
-        equal(atlas.progressGuideSectionCompleted(view.sections[15]), true, "the warband reward checks its own row")
+        equal(atlas.progressGuideSectionCompleted(view.sections[15], nil, true), false, "the shared reward is not personally complete")
+        equal(atlas.progressGuideSectionCompleted(view.sections[15]), true, "shared reward eligibility is preserved")
     end
     faction = "Alliance"
     progress(609, 0, 13)
     C_QuestLog.IsQuestFlaggedCompletedOnAccount = nil
+
+    completed = { [44990] = true, [44991] = true }
+    C_QuestLog.IsAccountQuest = function(id) return id == 44991 end
+    progress(793, 1, 15) -- A shared quest can report a true character flag on another character.
+    local required = { completionAll = { { id = 44990, account = true }, { 44991, 44993 } }, account = true }
+    equal(atlas.progressGuideSectionCompleted(required, nil, true), false, "all mandatory checkpoints need personal evidence")
+    completed[44993] = true
+    equal(atlas.progressGuideSectionCompleted(required, nil, true), true, "one personal alternative completes its checkpoint")
+    C_QuestLog.IsAccountQuest = function(id) if id ~= 44990 then return id == 44991 end end
+    equal(atlas.progressGuideSectionCompleted(required, nil, true), nil, "unresolved scope leaves personal completion unknown")
+    C_QuestLog.IsAccountQuest = nil
 
     completed = { [71196] = true, [71197] = true, [66676] = true }
     progress(1639, 2, 6)
@@ -2402,6 +2623,163 @@ do
     end
     language, entries[781].source, mount.indexed = priorLocale, priorSource, false
     atlas.syncJournal()
+end
+do
+    local pool = {
+        [69] = 17481, [185] = 41252, [213] = 46628, [264] = 59996, [395] = 88742, [397] = 88746,
+        [410] = 96491, [411] = 96499, [781] = 201098, [875] = 229499, [995] = 254813,
+        [1040] = 266058, [1053] = 273541, [1252] = 299158, [1406] = 336036, [1481] = 353263,
+    }
+    for id, spell in pairs(pool) do
+        if not entries[id] then
+            local source = id == 995 and "Drop: Harlan Sweete\nZone: Freehold (Mythic)\n\nTreasure: Challenger's Cache\nZone: Freehold"
+                or "Drop: Dungeon boss"
+            add(id, 1, source, spell)
+        end
+    end
+    add(278, 1, "Drop: Mysterious Egg", 61294)
+    atlas.syncJournal()
+    local russian = atlas.searchQuery("Поводья квантового скакуна")
+    local english = atlas.searchQuery("Reins of the Quantum Courser")
+    for _, mount in ipairs(atlas.mounts) do
+        local expected = pool[mount.id] ~= nil
+        equal(atlas.matchesMountSearch(mount, russian), expected, "Russian courser search for " .. mount.id)
+        equal(atlas.matchesMountSearch(mount, english), expected, "English courser search for " .. mount.id)
+    end
+    for id in pairs(pool) do
+        local mount = assert(atlas.resolveJournalMount(id))
+        local choices, found = atlas.mountSourceChoices(mount)
+        assert(not choices[1].quantumCourser, "selecting a mount opens its original source")
+        for _, choice in ipairs(choices) do
+            if choice.quantumCourser then
+                assert(not found, "a mount has only one Quantum Courser source")
+                found = choice
+            end
+        end
+        assert(found, "missing Quantum Courser source for " .. id)
+        equal(found.quantumCourser.item, 208216, "the alternative drops the shared reins")
+        equal(found.classification.key, "loot", "the shared item is a loot source")
+        equal(atlas.sourceCreatureID(mount, found.view), 199000, "the card targets Chrono-Lord Deios")
+        equal(found.view.trackingCompatible, false, "the alternative does not reuse the original boss count or odds")
+        assert(not atlas.sourceGuaranteedReward(mount, found), "the reins never guarantee a specific mount on its card")
+        if id == 995 then
+            equal(choices[1].view.boss, "Harlan Sweete", "Freehold's boss remains the default")
+            for _, choice in ipairs(choices) do
+                assert(not choice.keystoneChest and not (choice.view and choice.view.boss == "Challenger's Cache"),
+                    "Freehold hides its keystone chest before the pool is known")
+            end
+            equal(found.view.sourceMap, 2194, "the Quantum Courser route uses Deios's floor")
+            local oldPortrait, oldItem, held = SetPortraitTextureFromCreatureDisplayID, C_Item, 0
+            SetPortraitTextureFromCreatureDisplayID = function() end
+            equal(select(2, atlas.sourcePortrait(mount, found.view)), 106056, "the additional source shows Deios's portrait")
+            C_Item = { GetItemCount = function(item, bank)
+                assert(item == 208216 and bank == false, "look for the reins in carried bags")
+                return held
+            end }
+            assert(not atlas.heldAttemptItem(mount, found), "the bag badge is hidden without the reins")
+            held = 1
+            equal(select(3, atlas.heldAttemptItem(mount, found)), 208216, "the bag badge targets the shared reins")
+            assert(not atlas.heldAttemptItem(mount, choices[1]), "the Freehold boss does not gain a badge for Deios's reins")
+            SetPortraitTextureFromCreatureDisplayID, C_Item = oldPortrait, oldItem
+        elseif id == 781 then
+            equal(choices[1].classification.key, "event", "the primary route is still Timewalking")
+        end
+    end
+    for _, choice in ipairs(atlas.mountSourceChoices(assert(atlas.mountByID(278)))) do
+        assert(not choice.quantumCourser, "the unconfirmed Green Proto-Drake has no courser source")
+    end
+end
+do
+    -- The fixture mixes native chest rows and drops whose journal only lists the boss.
+    local dungeons = {
+        { 395, 438, 657 }, { 995, 245, 1754 }, { 1040, 249, 1762 }, { 1053, 251, 1841 },
+        { 1252, 369, 2097 }, { 1406, 376, 2286 }, { 1481, 392, 2441 }, { 2204, 504, 2651 },
+        { 2805, 557, 2805 }, { 2817, 558, 2811 }, { 3058, 588, 2993 },
+    }
+    local maps = { [370] = 2097, [391] = 2441, [463] = 2579, [464] = 2579 }
+    local all, active = {}, {}
+    for _, row in ipairs(dungeons) do
+        local id, challenge, instance = unpack(row)
+        maps[challenge], all[#all + 1] = instance, challenge
+        if not entries[id] then add(id, 1, "Drop: Dungeon boss", atlas.dropSourceInfo[id].spell) end
+    end
+    atlas.syncJournal()
+    local oldAPI, oldTimer = C_ChallengeMode, C_Timer
+    C_ChallengeMode = {
+        GetMapTable = function() return active end,
+        GetMapUIInfo = function(id) return "Dungeon", id, 1800, nil, nil, maps[id] end,
+    }
+    C_Timer = { After = function(_, callback) callback() end }
+    local function rotate(ids)
+        active = ids
+        journalEvent("CHALLENGE_MODE_MAPS_UPDATE")
+    end
+    local function check(id, enabled)
+        local mount = assert(atlas.resolveJournalMount(id))
+        local found = 0
+        for _, choice in ipairs(atlas.mountSourceChoices(mount)) do
+            if choice.keystoneChest and not choice.quantumCourser then
+                found = found + 1
+                assert(choice.view.difficulties[8] and choice.view.trackingCompatible, "keystone loot uses mount attempts: " .. id)
+                assert(choice.view.npc == nil and choice.view.lootContainer == nil, "the keystone chest never inherits the boss or normal chest: " .. id)
+                equal(choice.routeCaption, (language == "enUS" and "Cache · " or "Тайник · ") .. choice.view.place, "named cache tab")
+                if id == 1252 then equal(choice.view.place, language == "enUS" and "Mechagon Junkyard" or "Мехагонская свалка", "Junkyard wing") end
+                if id == 1481 then equal(choice.view.place, language == "enUS" and "So'leah's Gambit" or "Гамбит Со'леи", "Gambit wing") end
+            elseif choice.view and not choice.keystoneChest then
+                local name = choice.view.boss
+                assert(name ~= "Тайник претендента" and name ~= "Challenger's Cache", "unfiltered native chest: " .. id)
+            end
+        end
+        equal(found, enabled and 1 or 0, "keystone chest count for mount " .. id)
+        if id == 2805 or id == 2817 then
+            equal(mount.unavailable, not enabled, "temporary season availability follows the native pool")
+        end
+    end
+    local function checkReins(activeWing)
+        local reins = atlas.quantumCourser
+        for id in pairs(reins.mounts) do
+            local choices = atlas.mountSourceChoices(assert(atlas.resolveJournalMount(id)))
+            local bossCount, chestCount = 0, 0
+            for _, choice in ipairs(choices) do
+                if choice.quantumCourser then
+                    equal(choice.quantumCourser.key, reins.key, "both routes use the same item counter")
+                    assert(choice.view.separateReward and not choice.view.trackingCompatible, "the counter and reward belong to the reins")
+                    if choice.keystoneChest then
+                        chestCount = chestCount + 1
+                        equal(choice.tabOverride, "quantumChest", "separate from the direct cache and Deios")
+                        equal(choice.routeCaption, language == "enUS" and "Cache · Murozond's Rise" or "Тайник · Подъём Дорнозму", "named Rise tab")
+                        equal(choice.view.boss, language == "enUS" and "Challenger's Cache" or "Тайник претендента", "full chest name inside the card")
+                        assert(choice.view.difficulties[8] and not choice.view.npc, "chest shows a keystone and no boss")
+                    else
+                        bossCount = bossCount + 1
+                        assert(choice.view.difficulties[23] and choice.view.npc == reins.npc, "Deios remains a Mythic boss")
+                    end
+                end
+            end
+            equal(bossCount, 1, "Deios tab on " .. id)
+            equal(chestCount, activeWing and 1 or 0, "Rise chest on " .. id)
+        end
+    end
+    rotate({ 249, 588, 370, 391, 463 })
+    for _, row in ipairs(dungeons) do check(row[1], row[2] == 249 or row[2] == 588) end
+    checkReins(false)
+    rotate({ 464 })
+    for _, row in ipairs(dungeons) do check(row[1], false) end
+    checkReins(true)
+    all[#all + 1] = 464
+    rotate(all)
+    for _, row in ipairs(dungeons) do check(row[1], true) end
+    checkReins(true)
+    local priorLocale = language
+    language = "enUS"
+    check(1252, true)
+    check(1481, true)
+    checkReins(true)
+    language = priorLocale
+    rotate({})
+    for _, row in ipairs(dungeons) do check(row[1], false) end
+    checkReins(false)
+    C_ChallengeMode, C_Timer = oldAPI, oldTimer
 end
 assert(atlas.mountByID(1958).journalSourceOverride:find("212229", 1, true), "Trading Post reward item")
 equal(atlas.mountByID(222), nil, "replaced Swift Zhevra prototype")
@@ -3463,6 +3841,32 @@ do
 end
 do
     language = "enUS"
+    local priorPortrait = SetPortraitTextureFromCreatureDisplayID
+    SetPortraitTextureFromCreatureDisplayID = function() end
+    local samples = {
+        { 1445, 346141, "Drop: Slime Serpent\nZone: Plaguefall", "Curious Slime Serpent", 97160 },
+        { 2498, 1218306, "Drop: Void-Scarred Pack Mother\nZone: Vision of Orgrimmar (Revisited)", "Void-Scarred Wolf", 126214 },
+        { 2499, 1218307, "Drop: Void-Scarred Windrider\nZone: Vision of Orgrimmar (Revisited)", "Void-Scarred Wyvern Matriarch", 126208 },
+        { 1025, 261395, "Drop: The Hivemind", "The Hivemind", 82504 },
+    }
+    for _, row in ipairs(samples) do add(row[1], 0, row[3], row[2]) end
+    atlas.syncJournal()
+    for _, row in ipairs(samples) do
+        local mount = assert(atlas.mountByID(row[1]))
+        local view = mount.sourceGroups and mount.sourceGroups[1] or mount
+        equal(view.boss, row[4], "the source row names the creature granting the mount")
+        equal(select(2, atlas.sourcePortrait(mount, view)), row[5], "the verified route has that creature's portrait")
+    end
+    entries[1445].source, entries[1445].name = "Drop: Slime Serpent\nZone: Different Zone", "Different zone"
+    entries[1025].source, entries[1025].name = "Drop: Different Chest", "Different source"
+    atlas.syncJournal()
+    local changed = atlas.mountByID(1445)
+    equal(changed.sourceGroups[1].boss, "Slime Serpent", "a different source zone does not inherit the NPC")
+    equal(atlas.mountByID(1025).portraitNpc, nil, "re-indexing clears a portrait after a source change")
+    SetPortraitTextureFromCreatureDisplayID = priorPortrait
+end
+do
+    language = "enUS"
     add(246, 1, "Drop: Alexstrasza's Gift\nZone: Eye of Eternity\nDrop: Other Cache\nZone: Other Zone", 59567)
     atlas.syncJournal()
     local mount = assert(atlas.mountByID(246))
@@ -3602,6 +4006,13 @@ do
     order(atlas.sortedCatalogMounts("name", true), "9902,9906,9903,9905,9904,9901", "reverse localized names")
     order(atlas.sortedCatalogMounts("missing", true), "9902,9906,9905,9904,9903,9901", "reverse names preserve ownership groups")
     equal(atlas.sortedCatalogMounts("missing"), missing, "switching modes preserves cached orders")
+    local favorites = { [9904] = true, [9905] = true }
+    local favoriteOrder = atlas.sortedCatalogMounts("missing", false, favorites)
+    order(favoriteOrder, "9904,9905,9902,9906,9901,9903", "favorites lead even when missing mounts are sorted first")
+    order(atlas.sortedCatalogMounts("name", true, favorites), "9905,9904,9902,9906,9903,9901",
+        "reverse names within favorites and other mounts independently")
+    equal(atlas.sortedCatalogMounts("missing", false, favorites), favoriteOrder, "search and filters reuse the favorite order")
+    equal(atlas.sortedCatalogMounts("missing"), missing, "a shared catalog keeps its own order without local favorites")
 
     local originalChances = atlas.catalogDropChances
     local odds = { [9906] = { .02, .25 }, [9904] = { .01, .80 }, [9901] = { .10, 0 },
@@ -3626,6 +4037,12 @@ do
     order(atlas.sortedCatalogMounts("attemptChance"), "9901,9904,9902,9906,9905,9903", "new attempts change the order")
     order(atlas.sortedCatalogMounts("attemptChance", true), "9902,9906,9904,9901,9905,9903", "new attempts refresh both directions")
     equal(atlas.sortedCatalogMounts("dropChance"), perRoll, "new attempts preserve per-roll odds")
+    local chanceReads = reads
+    order(atlas.sortedCatalogMounts("dropChance", false, favorites), "9904,9905,9901,9903,9906,9902",
+        "favorites retain the chosen chance ordering, including unknown chances")
+    order(atlas.sortedCatalogMounts("dropChance", true, { [9905] = true }), "9905,9904,9903,9906,9901,9902",
+        "removing a favorite returns it to its ordinary position")
+    equal(reads, chanceReads, "favorite changes reuse the existing chance orders")
     atlas.catalogDropChances = originalChances
 
     language = "enUS"
@@ -3646,6 +4063,8 @@ do
     local ownership = { [mount.id] = true, [other.id] = false }
     local visible, usable, canFavorite, combat = true, true, true, false
     local favoriteWrites, summoned = 0, {}
+    local favoriteUpdates = 0
+    probe.onMountFavoritesChanged = function() favoriteUpdates = favoriteUpdates + 1 end
     local row = { item = mount, IsVisible = function() return visible end }
     local buttons
     local function filterWrite() error("mount actions must preserve native journal filters") end
@@ -3685,6 +4104,8 @@ do
     }, { __index = _G })
     setfenv(assert(loadfile("UI/CollectedState.lua")), env)("PawAtlas", probe)
     local ui = probe.ui
+    local noFavorites = ui.catalogFavorites(ownership)
+    equal(next(noFavorites), nil, "collection with no native favorites")
     local function open(item)
         row.item, buttons = item, nil
         ui.openMountMenu(row)
@@ -3731,6 +4152,10 @@ do
     equal(ui.mountFavorite(mount.id), true, "favorite targets the original mount after journal reordering")
     equal(favorites[other.id], false, "the mount at the old display index stays unfavorited")
     equal(favoriteWrites, 1, "one favorite update is sent to the journal")
+    equal(favoriteUpdates, 1, "only a successful menu action tells the catalog to check favorites")
+    local marked = ui.catalogFavorites(ownership, noFavorites)
+    equal(marked[mount.id], true, "native menu updates the catalog favorite by mount ID")
+    equal(ui.catalogFavorites(ownership, marked), marked, "unchanged native search events preserve the catalog order")
     summon.click()
     equal(summoned[1], mount.id, "summoning uses mount ID")
 
@@ -3745,5 +4170,11 @@ do
     open(mount)
     buttons[env.BATTLE_PET_UNFAVORITE].click()
     equal(ui.mountFavorite(mount.id), false, "favorite can be removed through the native journal")
+    favorites[other.id] = true
+    local swapped = ui.catalogFavorites(ownership, marked)
+    equal(swapped[mount.id], nil, "removing a favorite clears its position")
+    equal(swapped[other.id], true, "a different favorite is detected even if the total is unchanged")
+    ownership[other.id] = false
+    equal(next(ui.catalogFavorites(ownership, swapped)), nil, "an uncollected mount cannot stay pinned")
     print("passed: mount menu ownership, stale actions, summon restrictions, native favorites and journal filters")
 end

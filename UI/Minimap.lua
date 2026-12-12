@@ -5,7 +5,7 @@ local button = CreateFrame("Button", "MountAtlasMinimapButton", Minimap)
 button:SetSize(34, 34)
 button:SetFrameStrata("MEDIUM")
 button:SetFrameLevel(8)
-button:RegisterForClicks("LeftButtonUp")
+button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
 button:Hide()
 local shadow = ui.place(button:CreateTexture(nil, "BACKGROUND"), button, -15, -14, 64, 64)
 shadow:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Brand\\MountAtlasMinimapShadow.tga")
@@ -82,8 +82,9 @@ function atlas.setMinimapButtonShown(shown)
     if shown then atlas.showMinimapButton() else atlas.hideMinimapButton() end
 end
 button:SetScript("OnClick", function(_, mouseButton)
-    if mouseButton ~= "LeftButton" then return end
     if dragged then return end
+    if mouseButton == "RightButton" then atlas.centerWindow(); return end
+    if mouseButton ~= "LeftButton" then return end
     if IsShiftKeyDown() then
         atlas.hideMinimapButton()
         print(L("PawAtlas: значок скрыт. Вернуть: /paw minimap"))
@@ -95,6 +96,7 @@ button:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
     ui.tooltipTitle(L("PawAtlas"))
     ui.tooltipLine(L("ЛКМ — открыть / закрыть"), 1, 1, 1)
+    ui.tooltipLine(L("ПКМ — вернуть окно в центр"), 1, 1, 1)
     ui.tooltipLine(L("Shift + ЛКМ — скрыть значок"), 1, 1, 1)
     ui.tooltipLine(L("Вернуть: /paw minimap"), unpack(ui.gold))
     GameTooltip:Show()

@@ -5,6 +5,7 @@ local stagesByMethod, npcStages, specialSpells = {}, {}, {}
 local encounterStages, useStages, mapVisits, gossipStages, archaeologyRaces = {}, {}, {}, {}, {}
 local objectNodes = {}
 local lootQuests = {}
+local courser = {}
 local timeRifts = { container = 207583, byInstance = {}, byItem = {}, receiptWindow = 3 }
 local unresolvedItemSpells = {}
 local acquisitionItems, collectionReceipts, prerequisiteOwners = {}, {}, {}
@@ -188,7 +189,12 @@ local function total(key, savedStatistics)
     else
         raw = atlas.rawStageAttempts(key)
     end
-    return atlas.withImportedAttempts and atlas.withImportedAttempts({ id = key }, raw) or raw
+    local count = atlas.withImportedAttempts and atlas.withImportedAttempts({ id = key }, raw) or raw
+    -- Rarity tracks Deios on Mythic 0. Chest openings are independent of any imported boss history.
+    if atlas.quantumCourser and key == atlas.quantumCourser.key then
+        count = count + atlas.rawStageAttempts(atlas.quantumCourser.keystoneChest.key)
+    end
+    return count
 end
 
 local function collectionItems(definition)
@@ -455,6 +461,11 @@ local function progress(definition, fallback, savedStatistics, forCatalog)
         attempts = count, perAttempt = perAttempt, cumulative = cumulative, method = definition.method, event = definition.event,
         rateEstimated = definition.rateEstimated == true,
         contentsPerOpening = probability(definition.contentsRate, 0) }
+end
+
+function atlas.quantumCourserAttemptProgress(mount)
+    local reins = atlas.quantumCourser
+    if reins and mount.spell and reins.mounts[mount.id] == mount.spell then return progress(reins) end
 end
 
 local function usesExistingCounter(mount, definition)
@@ -749,8 +760,8 @@ local function finalizePendingAcquisitions(inventoryUpdated)
     end
 end
 
-local function itemCount(id)
-    local count = C_Item and safe(C_Item.GetItemCount, id, false, false, false, false)
+local function itemCount(id, includeBank)
+    local count = C_Item and safe(C_Item.GetItemCount, id, includeBank == true, false, false, false)
     return number(count) and math.floor(count) or nil
 end
 
@@ -1400,11 +1411,12 @@ local function increment(entry, variant, amount, credited, character, fromLoot, 
     local method = variant.method or definition.method
     local split = method == "USE" and not rift and amount > 1 and not silent and attemptChatEnabled()
     local step = split and 1 or amount
-    local guid = atlas.recordImportedStatistic and not rift and not covered and safe(UnitGUID, "player")
-    local previous = character.stageAttempts[definition.key]
+    local guid = atlas.recordImportedStatistic and not rift and not covered and not variant.localCounterKey and safe(UnitGUID, "player")
+    local saveKey = variant.localCounterKey or definition.key
+    local previous = character.stageAttempts[saveKey]
     previous = number(previous) and math.floor(previous) or 0
     for offset = step, amount, step do
-        character.stageAttempts[definition.key] = previous + offset
+        character.stageAttempts[saveKey] = previous + offset
         if guid then atlas.recordImportedStatistic(definition.key, guid, step) end
         -- Freeze each total before the next opening changes account or import progress.
         if split then
@@ -1417,7 +1429,8 @@ local function increment(entry, variant, amount, credited, character, fromLoot, 
         for mountID in pairs(entry.mountIDs) do
             local stagesForMount = atlas.attemptStages[mountID]
             local alternate = stagesForMount and stagesForMount.alternateReward
-            local key = alternate and (definition == alternate or definition == stagesForMount.reward) and definition.key
+            local key = (definition == atlas.quantumCourser
+                or alternate and (definition == alternate or definition == stagesForMount.reward)) and definition.key
             -- A batch can include more than one stage for the same mount.
             if key and (targets[mountID] == nil or targets[mountID] == key) then targets[mountID] = key
             else targets[mountID] = true end
@@ -1681,6 +1694,13 @@ local function buildStages()
                 end
             end
         end
+    end
+    -- Both sources use one item stage, independent of the primary mount routes.
+    local reins = atlas.quantumCourser
+    if reins then
+        stages[reins.key] = { definition = reins, variants = { reins }, mountIDs = reins.mounts }
+        loadItems[reins.item] = true
+        if reins.keystoneChest then objectNodes[reins.keystoneChest.objectID] = true end
     end
     for item in pairs(useStages) do
         loadItems[item], unresolvedItemSpells[item] = true, true
@@ -2027,6 +2047,9 @@ local function lootSources(slots)
     local creatures, objects, knownObject, hasSource = {}, {}, false, false
     local routedItems
     local riftLoot = timeRifts.visit and slots > 0 and { items = {}, expires = now() + timeRifts.receiptWindow }
+    if not courser.lootSlots and slots > 0 and courser.savedCompletion(atlas.quantumCourser, serverTime()) then
+        courser.lootSlots = {}
+    end
     for slot = 1, slots do
         local sources = GetLootSourceInfo and { GetLootSourceInfo(slot) } or {}
         local link = riftLoot and safe(GetLootSlotLink, slot)
@@ -2055,9 +2078,21 @@ local function lootSources(slots)
                         end
                     end
                 elseif kind == "GameObject" then
-                    objects["node:" .. guid] = id
+                    local key = "node:" .. guid
+                    objects[key] = id
                     if objectNodes[id] then knownObject = true end
                 end
+            end
+        end
+        if courser.lootSlots then
+            local key, item = courser.observeSlot(slot, sources)
+            if key then
+                local reins = atlas.quantumCourser
+                objects[key] = reins.keystoneChest.objectID
+                routedItems = routedItems or {}
+                routedItems[key] = routedItems[key] or {}
+                if item == reins.item then routedItems[key][item] = true
+                elseif not item then routedItems[key].awaitingLink = true end
             end
         end
     end
@@ -2328,12 +2363,19 @@ local function onLoot(worldLootOpened, autoloot)
     end
 
     if routedItems then
-        for guid, items in pairs(routedItems) do trackNPCItemLoot(guid, creatures[guid], nil, items) end
+        for guid, items in pairs(routedItems) do
+            if creatures[guid] then trackNPCItemLoot(guid, creatures[guid], nil, items) end
+        end
     end
     local character = record()
     if not character then return end
     local time = serverTime()
     pruneStageLoot(character, time)
+    if next(objects) and atlas.quantumCourser and atlas.quantumCourser.keystoneChest then
+        for guid, object in pairs(objects) do
+            if object == atlas.quantumCourser.keystoneChest.objectID then courser.openChest(character, guid, time, routedItems and routedItems[guid]) end
+        end
+    end
     if atlas.recordBossRewardLoot then atlas.recordBossRewardLoot(character, objects, creatures, time) end
     if onNodeLoot(character, objects, knownObject, next(creatures) ~= nil, time, worldLootOpened, slots > 0, hasSource) then return end
     recordStageCreatureLoot(creatures, character, time)
@@ -2350,6 +2392,210 @@ local function onEncounter(encounter, difficulty)
         if difficulty == 8 and atlas.challengeLootContainers and atlas.challengeLootContainers[id] then return false end
         return contains(v.encounters, encounter) and (not v.difficulties or contains(v.difficulties, difficulty))
     end, nil, encounter)
+end
+
+local function courserCollectionState(reins)
+    if not C_MountJournal or not C_MountJournal.GetMountInfoByID then return "unknown" end
+    local unknown
+    for id in pairs(reins.mounts) do
+        local missing = uncollected(id)
+        if missing then return "eligible" end
+        if missing == nil then unknown = true end
+    end
+    return unknown and "unknown" or "ineligible"
+end
+
+local function courserEligibility(reins, encounter, difficulty)
+    if encounter and C_RaidLocks and safe(C_RaidLocks.IsEncounterComplete, reins.instanceID, encounter, difficulty) == true then
+        return "locked"
+    end
+    if reins.unique and (itemCount(reins.item, true) or 0) > 0 then return "ineligible" end
+    return courserCollectionState(reins)
+end
+
+function courser.clearCompletion()
+    if type(MountAtlasDB) == "table" then MountAtlasDB.courserCompletion = nil end
+    courser.lootSlots = nil
+end
+
+function courser.savedCompletion(reins, time)
+    local snapshot = type(MountAtlasDB) == "table" and MountAtlasDB.courserCompletion
+    if type(snapshot) == "table" and reins and reins.keystoneChest and snapshot.map == reins.instanceID
+        and snapshot.wing == reins.keystoneChest.challengeMapID and number(snapshot.expires) and snapshot.expires > time then
+        return snapshot
+    end
+end
+
+function courser.activeWing(reins, completedRun)
+    local chest = reins and reins.keystoneChest
+    if not chest or not GetInstanceInfo then return false end
+    local _, _, mode, _, _, _, _, map = GetInstanceInfo()
+    if not number(mode) or mode ~= 8 or not number(map) or map ~= reins.instanceID then return false end
+    local wing = C_ChallengeMode and safe(C_ChallengeMode.GetActiveChallengeMapID)
+    if not number(wing) or wing <= 0 then
+        local info = C_ChallengeMode and safe(C_ChallengeMode.GetChallengeCompletionInfo)
+        wing = readableTable(info) and info.mapChallengeModeID
+        if not number(wing) or wing <= 0 then
+            local snapshot = courser.savedCompletion(reins, serverTime())
+            wing = snapshot and snapshot.wing
+        end
+    end
+    return number(wing) and wing == chest.challengeMapID
+        and (completedRun or atlas.isActiveKeystoneInstance and atlas.isActiveKeystoneInstance(map, chest.challengeMapID))
+end
+
+-- Source and link may arrive in different events for the same loot slot.
+-- An ambiguous or different source invalidates previously observed evidence.
+function courser.observeSlot(slot, sources)
+    local previous = courser.lootSlots[slot]
+    local guid
+    if #sources > 0 then
+        local source = sources[1]
+        local object = #sources == 2 and readable(source) and type(source) == "string"
+            and tonumber(source:match("^GameObject%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+        if object ~= atlas.quantumCourser.keystoneChest.objectID then
+            courser.lootSlots[slot] = nil
+            return
+        end
+        guid = "node:" .. source
+        if previous and previous.guid and previous.guid ~= guid then previous = nil end
+    end
+    local observation = previous or {}
+    local link = safe(GetLootSlotLink, slot)
+    if type(link) == "string" and link ~= "" then observation.item = tonumber(link:match("item:(%d+)")) or 0 end
+    observation.guid = guid or observation.guid
+    courser.lootSlots[slot] = observation
+    return observation.guid, observation.item
+end
+
+function courser.openChest(character, guid, time, items)
+    local reins = atlas.quantumCourser
+    local key = reins.key .. ":" .. guid
+    local seen = character.stageLootGUIDs[key]
+    local snapshot = courser.savedCompletion(reins, time)
+    -- An exact completed keystone is authoritative even while the seasonal list loads.
+    if not courser.activeWing(reins, snapshot ~= nil) then return end
+    local preEligible = snapshot and snapshot.state == "eligible"
+    local exactItem = items and items[reins.item]
+    if number(seen) and seen > time and not (preEligible and snapshot.awaitingItem == key and exactItem) then return end
+    -- If auto-loot already changed the bags, use pre-loot ownership only when
+    -- the same object identifies the reins as its loot. A trade is unrelated.
+    local state = snapshot and snapshot.state == "ineligible" and "ineligible" or courserEligibility(reins)
+    if exactItem and preEligible and (not snapshot.awaitingItem or snapshot.awaitingItem == key) then
+        state = "eligible"
+    elseif preEligible and not snapshot.awaitingItem and state == "ineligible" and items and items.awaitingLink then
+        -- LOOT_READY can see the object before its links load. Reserve this GUID
+        -- so only a matching receipt from this loot window can credit it later.
+        snapshot.awaitingItem = key
+        character.stageLootGUIDs[key] = time + 604800
+        return
+    end
+    if state == "unknown" then return end
+    local credited
+    if state == "eligible" then
+        credited = {}
+        local opening = { method = "SPECIAL", localCounterKey = reins.keystoneChest.key }
+        if not increment(stages[reins.key], opening, 1, credited, character, true) then return end
+    end
+    -- An already-spent chest stays spent even if previously held reins are used.
+    character.stageLootGUIDs[key] = time + 604800
+    courser.clearCompletion()
+    if credited then
+        if atlas.onCardAttempt then atlas.onCardAttempt(credited) end
+        refreshAttempts(true)
+    end
+end
+
+function courser.closeLoot()
+    courser.lootSlots = nil
+    local snapshot = type(MountAtlasDB) == "table" and MountAtlasDB.courserCompletion
+    if type(snapshot) == "table" and snapshot.awaitingItem then courser.clearCompletion() end
+end
+
+function courser.slotChanged(slot, cleared)
+    local slots = courser.lootSlots
+    if not slots or not number(slot) or not slots[slot] or itemLootOpen or blocked() then return end
+    local ok, source, quantity, secondSource = pcall(GetLootSourceInfo, slot)
+    local guid, item = courser.observeSlot(slot, ok and { source, quantity, secondSource } or {})
+    if cleared then slots[slot] = nil end
+    local character = guid and record()
+    if character then
+        local items = item and { [item] = true } or { awaitingLink = true }
+        courser.openChest(character, guid, serverTime(), items)
+    end
+end
+
+function courser.onWorldEntry(reloading)
+    courser.lootSlots = nil
+    local reins = atlas.quantumCourser
+    if reloading ~= true or not courser.savedCompletion(reins, serverTime()) or not courser.activeWing(reins, true) then
+        courser.clearCompletion()
+    end
+    local pull = type(MountAtlasDB) == "table" and MountAtlasDB.courserPull
+    if pull and (reloading ~= true or type(pull) ~= "table" or not number(pull.expires) or pull.expires <= serverTime()
+        or not atlas.quantumCourser or not eligible(atlas.quantumCourser, nil, true)) then MountAtlasDB.courserPull = nil end
+end
+
+function courser.snapshotCompletion()
+    local reins = atlas.quantumCourser
+    if type(MountAtlasDB) ~= "table" or not reins or not reins.keystoneChest then return end
+    local info = C_ChallengeMode and safe(C_ChallengeMode.GetChallengeCompletionInfo)
+    local wing = readableTable(info) and info.mapChallengeModeID
+    if not number(wing) or wing <= 0 then
+        wing = C_ChallengeMode and safe(C_ChallengeMode.GetActiveChallengeMapID)
+    end
+    if not number(wing) or wing <= 0 then return end
+    if wing ~= reins.keystoneChest.challengeMapID or not courser.activeWing(reins, true) then
+        courser.clearCompletion()
+        return
+    end
+    local time = serverTime()
+    if not courser.savedCompletion(reins, time) then
+        MountAtlasDB.courserCompletion = {
+            state = courserEligibility(reins), map = reins.instanceID, wing = wing, expires = time + 1800,
+        }
+    end
+end
+
+function courser.onEncounter(encounter, difficulty, starting, success)
+    local reins = atlas.quantumCourser
+    if type(MountAtlasDB) ~= "table" or not reins or not number(encounter) or not number(difficulty) or not contains(reins.encounters, encounter)
+        or not reins.difficulties[difficulty] or not eligible(reins, nil, true) then return end
+    local time = serverTime()
+    if starting then
+        -- The personal lock and inventory can already reflect the kill when ENCOUNTER_END arrives after /reload.
+        MountAtlasDB.courserPull = { encounter = encounter, difficulty = difficulty, expires = time + 1800,
+            state = courserEligibility(reins, encounter, difficulty) }
+        return
+    end
+    local pull = MountAtlasDB.courserPull
+    MountAtlasDB.courserPull = nil
+    if not readable(success) or success ~= 1 then return end
+    local locks = MountAtlasDB.lastAttempts
+    local expires = type(locks) == "table" and locks[reins.key]
+    if number(expires) and expires > time then return end
+    local state = type(pull) == "table" and pull.encounter == encounter and pull.difficulty == difficulty
+        and number(pull.expires) and pull.expires > time and pull.state or courserEligibility(reins, encounter, difficulty)
+    if state == "unknown" then state = courserCollectionState(reins) end
+    if state == "locked" then return end
+    -- Even an ineligible kill spends this character's lockout. Using previously
+    -- held reins afterwards must not turn a repeat kill into a new attempt.
+    expires = atlas.savedDungeonExpiry and atlas.savedDungeonExpiry(reins.instanceID, difficulty, time)
+    if not expires then
+        local seconds = C_DateAndTime and safe(C_DateAndTime.GetSecondsUntilWeeklyReset)
+        expires = time + (number(seconds) and seconds > 0 and seconds or 604800)
+    end
+    local credited
+    if state == "eligible" then
+        credited = {}
+        -- Eligibility was sampled before the encounter could award the item.
+        if not increment(stages[reins.key], { method = "ENCOUNTER" }, 1, credited) then return end
+    end
+    saveOpportunityLocks({ [reins.key] = expires })
+    if credited then
+        if atlas.onCardAttempt then atlas.onCardAttempt(credited) end
+        refreshAttempts(true)
+    end
 end
 
 local function scanArchaeology(countAttempts)
@@ -2497,6 +2743,7 @@ local function onCast(unit, guid, spell, phase, target, castBarID)
 end
 
 function atlas.resetAttemptStageSession()
+    courser.clearCompletion()
     sessionGeneration = sessionGeneration + 1
     lootChat, lootChatOpen = {}, false
     pendingUses, visits, gossipOpen = {}, {}, {}
@@ -2546,6 +2793,14 @@ function atlas.initializeAttemptStages()
         events:RegisterEvent("SCENARIO_COMPLETED")
         events:RegisterEvent("CRITERIA_COMPLETE")
     end
+    if atlas.quantumCourser then events:RegisterEvent("ENCOUNTER_START") end
+    if atlas.quantumCourser and atlas.quantumCourser.keystoneChest then
+        events:RegisterEvent("CHALLENGE_MODE_START")
+        events:RegisterEvent("CHALLENGE_MODE_RESET")
+        events:RegisterEvent("CHALLENGE_MODE_COMPLETED")
+        events:RegisterEvent("LOOT_SLOT_CHANGED")
+        events:RegisterEvent("LOOT_SLOT_CLEARED")
+    end
     for _, name in ipairs({ "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_SUCCEEDED",
         "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_FAILED_QUIET", "UNIT_SPELLCAST_INTERRUPTED" }) do
         events:RegisterUnitEvent(name, "player")
@@ -2554,6 +2809,7 @@ end
 
 events:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_ENTERING_WORLD" then
+        courser.onWorldEntry(select(2, ...))
         observeLootQuests(true)
         settleLootChat()
         refreshBagBaseline()
@@ -2579,6 +2835,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         itemLootOpen = readable(fromItem) and fromItem == true and not blocked()
         if not readable(fromItem) or fromItem ~= false then creatureLoot, npcItemLoot = false, { items = {} } end
         if itemLootOpen then
+            courser.closeLoot()
             if not wasItemLootOpen and not hasPendingUse(timeRifts.container, now())
                 and (not box or box.closed or not next(box.counts)) then
                 box, timeRifts.box = nil, nil
@@ -2604,7 +2861,10 @@ events:SetScript("OnEvent", function(_, event, ...)
             onLoot(readable(fromItem) and fromItem == false)
             observeLootQuests(not enteredWorld)
         end
+    elseif event == "LOOT_SLOT_CHANGED" or event == "LOOT_SLOT_CLEARED" then
+        courser.slotChanged((...), event == "LOOT_SLOT_CLEARED")
     elseif event == "LOOT_CLOSED" then
+        courser.closeLoot()
         -- A bag update may have already confirmed the open. Only an unresolved
         -- item window or an explicit tracked use needs a follow-up read here.
         if itemLootOpen and not itemLootSettled then scanBags(useStages, true)
@@ -2717,8 +2977,16 @@ events:SetScript("OnEvent", function(_, event, ...)
                 apply("SPECIAL", function(v) return contains(v.quests, quest) end)
             end
         end
+    elseif event == "CHALLENGE_MODE_START" or event == "CHALLENGE_MODE_RESET" then
+        courser.clearCompletion()
+    elseif event == "CHALLENGE_MODE_COMPLETED" then
+        courser.snapshotCompletion()
+    elseif event == "ENCOUNTER_START" then
+        local encounter, _, difficulty = ...
+        courser.onEncounter(encounter, difficulty, true)
     elseif event == "ENCOUNTER_END" then
         local encounter, _, difficulty, _, success = ...
+        courser.onEncounter(encounter, difficulty, false, success)
         if readable(success) and success == 1 then onEncounter(encounter, difficulty) end
     elseif event == "BOSS_KILL" then
         onEncounter((...), select(3, GetInstanceInfo()))

@@ -9,7 +9,7 @@
 ## Category: Collections
 ## Category-ruRU: Коллекции отряда
 ## IconTexture: Interface\AddOns\PawAtlas\Media\Brand\MountAtlasHeader.tga
-## Version: 0.3.75
+## Version: 0.3.76
 ## SavedVariablesPerCharacter: MountAtlasDB
 ## SavedVariables: MountAtlasAccountDB
 Libs/LibStub/LibStub.lua
@@ -65,6 +65,7 @@ Core/WarbandPlan.lua
 Core/PlanSharing.lua
 Core/Sources.lua
 Core/GuideProgress.lua
+Core/WarbandQuests.lua
 Core/SourceDetails.lua
 Core/VendorSources.lua
 Core/Links.lua

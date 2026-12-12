@@ -268,15 +268,29 @@ local function filterShown(name)
     return readable(value) and value == true
 end
 
+local function calendarStatus()
+    local now = C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime and calendarTime(C_DateAndTime.GetCurrentCalendarTime())
+    local complete = now ~= nil and calendarValidUntil ~= nil and now < calendarValidUntil and not calendarQueued
+        and filterShown("calendarShowHolidays") and filterShown("calendarShowWeeklyHolidays")
+    return now, complete
+end
+
+function atlas.activeVendorHolidays()
+    local now, complete = calendarStatus()
+    local active = {}
+    for group, event in pairs(calendarEvents or {}) do
+        if now and type(group.id) == "number" and event.start <= now and now < event.finish then active[group.id] = true end
+    end
+    return active, complete
+end
+
 function atlas.activeAtlasEvents()
     local names, seen, mounts = {}, {}, {}
     local function add(group, name)
         if name and not seen[name] then names[#names + 1], seen[name] = name, true end
         for id in pairs(group.mounts) do mounts[id] = sources[id].spell end
     end
-    local now = C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime and calendarTime(C_DateAndTime.GetCurrentCalendarTime())
-    local complete = now ~= nil and calendarValidUntil ~= nil and now < calendarValidUntil and not calendarQueued
-        and filterShown("calendarShowHolidays") and filterShown("calendarShowWeeklyHolidays")
+    local now, complete = calendarStatus()
     for group, event in pairs(calendarEvents or {}) do
         if now and event.start <= now and now < event.finish then add(group, event.name) end
     end

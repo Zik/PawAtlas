@@ -15,7 +15,7 @@ end
 -- Acquisition item names differ from journal names. Index static localized
 -- aliases once, including prerequisites and opened containers; searching must
 -- not depend on visiting an item first or issue item requests per keystroke.
-local function itemSearchWords(id)
+local function itemSearchWords(id, spell)
     local words, seen = {}, {}
     local function add(value)
         if type(value) == "string" and value ~= "" and not seen[value] then
@@ -31,6 +31,8 @@ local function itemSearchWords(id)
     entry(atlas.lootItems[id])
     entry((atlas.vendorTokenOffers or {})[id])
     entry((atlas.factionMountGifts or {})[id])
+    local courser = atlas.quantumCourser
+    if courser and spell and courser.mounts[id] == spell then entry(courser) end
     for _, reward in ipairs((atlas.mountRewardItems or {})[id] or {}) do entry(reward) end
     for _, stage in pairs((atlas.attemptStages or {})[id] or {}) do entry(stage) end
     return table.concat(words, " ")
@@ -619,6 +621,7 @@ local function indexJournalMount(mount, id, name, spell, category, rawSource)
     mount.vendorTokenOffer = vendorOffer
     mount.reviewedVendorOffer = not availability and not vendorOffer and reviewedOffer or nil
     mount.sourceOverride = sourceOverride
+    mount.portraitNpc = not availability and detail and detail.portraitNpc or nil
     mount.journalSourceOverride = (sourceOverride or (detail and detail.source) or availability or vendorOffer or reviewedOffer
         or (saddlePurchase and saddlePurchase.season) or grantSource) and source or nil
     mount.unavailable = unavailable
@@ -674,7 +677,7 @@ local function indexJournalMount(mount, id, name, spell, category, rawSource)
     end
     local uniqueName = availability and availability.unique and availability.name or ""
     mount.key = atlas.searchKey(table.concat({ baseKeys[id] or "", name, mount.english, uniqueName, kind, source, table.concat(alternatives, " "),
-        itemSearchWords(id), forgeMap and forgeMap[1] or "", forgeMap and forgeMap[2] or "" }, " "))
+        itemSearchWords(id, mount.spell), forgeMap and forgeMap[1] or "", forgeMap and forgeMap[2] or "" }, " "))
 
     -- An empty source is valid. Nil means the extra info needs to be retried.
     mount.indexed = rawSource ~= nil
@@ -716,7 +719,22 @@ function atlas.invalidateCatalogAttemptOrder()
     if atlas.onCatalogAttemptsChanged then atlas.onCatalogAttemptsChanged() end
 end
 
-function atlas.sortedCatalogMounts(mode, reversed)
+local function favoriteCatalogOrder(order, favorites)
+    if not favorites or not next(favorites) then return order.mounts end
+    if order.favorites ~= favorites then
+        local mounts = {}
+        for _, mount in ipairs(order.mounts) do
+            if favorites[mount.id] then mounts[#mounts + 1] = mount end
+        end
+        for _, mount in ipairs(order.mounts) do
+            if not favorites[mount.id] then mounts[#mounts + 1] = mount end
+        end
+        order.favorites, order.withFavorites = favorites, mounts
+    end
+    return order.withFavorites
+end
+
+function atlas.sortedCatalogMounts(mode, reversed, favorites)
     local index = chanceIndex[mode]
     if not index and mode ~= "name" and firstOwned[mode] == nil then mode = "missing" end
     local collection, locale = atlas.collection, atlas.getLocale()
@@ -725,7 +743,7 @@ function atlas.sortedCatalogMounts(mode, reversed)
     end
     reversed = reversed == true
     local orders = catalogOrders[mode] or {}
-    if orders[reversed] then return orders[reversed] end
+    if orders[reversed] then return favoriteCatalogOrder(orders[reversed], favorites) end
 
     local byID, first = collection and collection.byID, firstOwned[mode]
     local entries = {}
@@ -754,9 +772,10 @@ function atlas.sortedCatalogMounts(mode, reversed)
 
     local mounts = {}
     for i, entry in ipairs(entries) do mounts[i] = entry.mount end
-    orders[reversed] = mounts
+    local order = { mounts = mounts }
+    orders[reversed] = order
     catalogOrders[mode] = orders
-    return mounts
+    return favoriteCatalogOrder(order, favorites)
 end
 
 local function publishJournal(batch)
@@ -1125,13 +1144,81 @@ function atlas.prepareJournal()
     return false
 end
 
+-- GetMapTable returns season challenge IDs. MapUIInfo's sixth return is the
+-- instance map; two keystone wings can share it.
+local keystoneMaps
+local function readKeystoneMaps()
+    local maps = {}
+    local ids = C_ChallengeMode and C_ChallengeMode.GetMapTable and journalValue(C_ChallengeMode.GetMapTable())
+    if type(ids) ~= "table" or (canaccesstable and not canaccesstable(ids)) then return maps end
+    for _, challenge in ipairs(ids) do
+        challenge = journalValue(challenge)
+        if type(challenge) == "number" then
+            local map = C_ChallengeMode.GetMapUIInfo and journalValue(select(6, C_ChallengeMode.GetMapUIInfo(challenge)))
+            maps[challenge] = type(map) == "number" and map > 0 and map or false
+        end
+    end
+    return maps
+end
+
+function atlas.isActiveKeystoneInstance(instanceMap, challengeMapID)
+    if type(instanceMap) ~= "number" then return false end
+    if not keystoneMaps then
+        keystoneMaps = readKeystoneMaps()
+        if C_MythicPlus and C_MythicPlus.RequestMapInfo then C_MythicPlus.RequestMapInfo() end
+    end
+    if challengeMapID then
+        local map = keystoneMaps[challengeMapID]
+        -- An exact wing ID from the season list is enough while its details load.
+        return map == false or map == instanceMap
+    end
+    for _, map in pairs(keystoneMaps) do
+        if map == instanceMap then return true end
+    end
+    return false
+end
+
+local function updateKeystoneMaps()
+    if not keystoneMaps then return end
+    local previous = keystoneMaps
+    keystoneMaps = readKeystoneMaps()
+    -- Leave only missing, new, or changed IDs in the discarded snapshot.
+    for id, map in pairs(keystoneMaps) do
+        if previous[id] == map then previous[id] = nil else previous[id] = true end
+    end
+    if not next(previous) then return end
+    for id, chest in pairs(atlas.challengeLootContainers or {}) do
+        local mount = known[id]
+        local review = atlas.legacySources and atlas.legacySources[id]
+        if review and review.seasonalKeystone and mount and mount.indexed and mount.spell == review.spell then
+            local unavailable = not atlas.isActiveKeystoneInstance(chest.instanceMap, chest.challengeMapID)
+            if unavailable ~= mount.unavailable then
+                local category = journalValue(select(6, C_MountJournal.GetMountInfoByID(id)))
+                indexJournalMount(mount, id, mount.journalName, mount.spell, category, mount.journalSourceRaw)
+            end
+        end
+    end
+    if atlas.collection then
+        local batch = journalBatch(atlas.collection)
+        batch.changed, batch.sourcesChanged = true, true
+        notifyJournalChanged(publishJournal(batch))
+    elseif atlas.refreshDetails then
+        atlas.refreshDetails(true)
+    end
+end
+
 local journalEvents = CreateFrame("Frame")
 journalEvents:RegisterEvent("NEW_MOUNT_ADDED")
 journalEvents:RegisterEvent("COMPANION_UNLEARNED")
 journalEvents:RegisterEvent("MOUNT_JOURNAL_SEARCH_UPDATED")
 journalEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
 journalEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
+journalEvents:RegisterEvent("CHALLENGE_MODE_MAPS_UPDATE")
 journalEvents:SetScript("OnEvent", function(_, event, value, reloadingUI)
+    if event == "CHALLENGE_MODE_MAPS_UPDATE" then
+        updateKeystoneMaps()
+        return
+    end
     -- Keep the journal dormant until a consumer requests data.
     if not atlas.collection and not draft then return end
     value = journalValue(value)

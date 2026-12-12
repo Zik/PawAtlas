@@ -2097,8 +2097,8 @@ atlas.legacySources = {
     [2793] = { state = "unknown", reviewReason = "futureViciousSaddleAvailability", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://worldofwarcraft.blizzard.com/en-gb/news/24293280" }, spell = 1261629, reviewed = "2026-11-07" },
     [2794] = { state = "unknown", reviewReason = "futureViciousSaddleAvailability", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://worldofwarcraft.blizzard.com/en-gb/news/24293280" }, spell = 1261648, reviewed = "2026-11-07" },
     [2801] = { state = "unavailable", source = "Недоступно для получения", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/mounts/11-midnight/unavailable.yml" }, spell = 1262840, reviewed = "2026-11-07", period = "Midnight: 1-й сезон арены.", englishPeriod = "Midnight: Arena Season 1.", conditions = "50 побед в рейтинговой арене 3 на 3 на ранге «Элита» в указанном сезоне.", englishConditions = "Win 50 rated 3v3 Arena games at Elite rank during that season.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-gb/news/24215413" }, historyKey = "pvp" },
-    [2805] = { state = "unavailable", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://worldofwarcraft.blizzard.com/en-gb/news/24293280/", "https://worldofwarcraft.blizzard.com/en-us/news/24294369/" }, source = "Недоступно для получения", spell = 1263635, reviewed = "2026-11-19", period = "Midnight: 1-й сезон эпохальных ключей.", englishPeriod = "Midnight: Mythic+ Season 1.", conditions = "Добыча с босса «Неупокоенное сердце» на эпохальной сложности или из тайника претендента. Подземелье: шпили Ветрокрылых.", englishConditions = "Drop from The Restless Heart on Mythic difficulty or the Challenger’s Cache in Windrunner Spire.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-gb/news/24293280/", "https://worldofwarcraft.blizzard.com/en-us/news/24294369/" }, historyKey = "loot" },
-    [2817] = { state = "unavailable", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://worldofwarcraft.blizzard.com/en-gb/news/24293280/", "https://worldofwarcraft.blizzard.com/en-us/news/24294369/" }, source = "Недоступно для получения", spell = 1265784, reviewed = "2026-11-19", period = "Midnight: 1-й сезон эпохальных ключей.", englishPeriod = "Midnight: Mythic+ Season 1.", conditions = "Добыча с босса «Дегентрий» на эпохальной сложности или из тайника претендента. Подземелье: терраса Магистров.", englishConditions = "Drop from Degentrius on Mythic difficulty or the Challenger’s Cache in Magisters’ Terrace.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-gb/news/24293280/", "https://worldofwarcraft.blizzard.com/en-us/news/24294369/" }, historyKey = "loot" },
+    [2805] = { state = "unavailable", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://worldofwarcraft.blizzard.com/en-gb/news/24293280/", "https://worldofwarcraft.blizzard.com/en-us/news/24294369/" }, source = "Недоступно для получения", seasonalKeystone = true, spell = 1263635, reviewed = "2026-11-19", period = "Midnight: 1-й сезон эпохальных ключей.", englishPeriod = "Midnight: Mythic+ Season 1.", conditions = "Добыча с босса «Неупокоенное сердце» на эпохальной сложности или из тайника претендента. Подземелье: шпили Ветрокрылых.", englishConditions = "Drop from The Restless Heart on Mythic difficulty or the Challenger’s Cache in Windrunner Spire.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-gb/news/24293280/", "https://worldofwarcraft.blizzard.com/en-us/news/24294369/" }, historyKey = "loot" },
+    [2817] = { state = "unavailable", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://worldofwarcraft.blizzard.com/en-gb/news/24293280/", "https://worldofwarcraft.blizzard.com/en-us/news/24294369/" }, source = "Недоступно для получения", seasonalKeystone = true, spell = 1265784, reviewed = "2026-11-19", period = "Midnight: 1-й сезон эпохальных ключей.", englishPeriod = "Midnight: Mythic+ Season 1.", conditions = "Добыча с босса «Дегентрий» на эпохальной сложности или из тайника претендента. Подземелье: терраса Магистров.", englishConditions = "Drop from Degentrius on Mythic difficulty or the Challenger’s Cache in Magisters’ Terrace.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-gb/news/24293280/", "https://worldofwarcraft.blizzard.com/en-us/news/24294369/" }, historyKey = "loot" },
     [2821] = { state = "available", references = { "https://news.blizzard.com/en-us/article/24294369/midnight-season-2-is-now-live" }, spell = 1266211, reviewed = "2026-11-07" },
     [2832] = { spell = 1266982, reviewed = "2026-12-04", history = "Китай, 23 апреля — 23 мая 2026 года. В акции «Багровый прилив» за каждые десять розыгрышей давали дополнительную попытку выиграть особый приз, в том числе этого маунта.", englishHistory = "Mainland China, April 23–May 23, 2026. Every ten draws in Crimson Tide Treasure earned a bonus draw for a special prize, including this mount.", historyReferences = { "https://www.sina.cn/news/detail/5290808942005982.html", "https://warcraft.wiki.gg/wiki/Crimson_Tide_Treasure" } },
     [2837] = { spell = 1267077, reviewed = "2026-12-04", history = "Китай, 23 апреля — 23 мая 2026 года. В акции «Багровый прилив» за каждые десять розыгрышей давали дополнительную попытку выиграть особый приз, в том числе этого маунта.", englishHistory = "Mainland China, April 23–May 23, 2026. Every ten draws in Crimson Tide Treasure earned a bonus draw for a special prize, including this mount.", historyReferences = { "https://www.sina.cn/news/detail/5290808942005982.html", "https://warcraft.wiki.gg/wiki/Crimson_Tide_Treasure" } },
@@ -2198,6 +2198,34 @@ atlas.taleboundOffers = {
     [3136] = { spell = 1313363, item = 282278, name = "Отзвуки мифов", englishName = "Talebound", place = "Мертвословье", englishPlace = "Quillgrave", currency = 3361, amount = 2000, currencyName = "Мифическое серебро", englishCurrencyName = "Bound Silver", native = { "Отзвуки мифов", "Talebound" } },
 }
 -- END acquisition route metadata
+
+-- https://www.wowhead.com/item=208216/reins-of-the-quantum-courser
+-- https://www.wowhead.com/object=407496/challengers-cache
+-- https://wago.tools/db2/MapChallengeMode?filter[ID]=464
+-- https://warcraft.wiki.gg/wiki/Reins_of_the_Quantum_Courser
+-- https://wago.tools/db2/JournalEncounter?filter[ID]=2538
+-- https://wago.tools/db2/JournalEncounterCreature?filter[ID]=5547
+-- https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/97bbcd1111332364fbb6c47bf57d052c1abc7aa0/DB/Toys/Dragonflight.lua#L307-L330
+atlas.quantumCourser = {
+    item = 208216, name = "Поводья квантового скакуна", englishName = "Reins of the Quantum Courser",
+    icon = 2054278, quality = 4, unique = true,
+    npc = 199000, npcName = "Хронолорд Дейос", englishNpcName = "Chrono-Lord Deios", displayID = 106056,
+    place = "Рассвет Бесконечности", englishPlace = "Dawn of the Infinite",
+    journalInstance = 1209, journalEncounter = 2538, map = 2194, x = .507889, y = .565089,
+    method = "ENCOUNTER", key = "item:208216", encounters = { 2673 }, instanceID = 2579,
+    keystoneChest = { objectID = 407496, challengeMapID = 464, key = "item:208216:keystone",
+        place = "Подъём Дорнозму", englishPlace = "Murozond's Rise" },
+    difficulties = { [23] = true }, rate = 50, rateEstimated = true,
+    mounts = {
+        [69] = 17481, [185] = 41252, [213] = 46628, [264] = 59996,
+        [395] = 88742, [397] = 88746, [410] = 96491, [411] = 96499,
+        [781] = 201098, [875] = 229499, [995] = 254813, [1040] = 266058,
+        [1053] = 273541, [1252] = 299158, [1406] = 336036, [1481] = 353263,
+    },
+}
+atlas.sourceNpcDisplayIDs[atlas.quantumCourser.npc] = atlas.quantumCourser.displayID
+atlas.sourceUiMaps[2194] = { "Перекресток судьбы", "Crossroads of Fate", 2198, 4 }
+atlas.sourceUiMaps[2198] = { atlas.quantumCourser.place, atlas.quantumCourser.englishPlace, 2025, 4 }
 
 -- The cracked egg awards one of three Primal Raptors. Estimate each colour at one in three per opening.
 local crackedPrimalEgg = {

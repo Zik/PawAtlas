@@ -560,6 +560,8 @@ do
     function GetServerTime() return 60 end
     today, start, finish, calendarRows, messages = date(1, 11), date(1, 12), date(1, 13), {}, {}
     assert(loadfile("Core/EventReminders.lua"))("PawAtlas", atlas)
+    local weeks, complete = atlas.activeVendorHolidays()
+    assert(not next(weeks) and not complete, "a cold calendar cannot choose a weekly vendor")
     callback(nil, "PLAYER_ENTERING_WORLD")
     read({ { id = 1720 } })
     finishEntryDelay()
@@ -573,6 +575,8 @@ do
     today = finish
     timer.run(); flush()
     assert(active() == nil, "the clock disappears at the exact calendar end")
+    weeks = atlas.activeVendorHolidays()
+    assert(not next(weeks), "an expired week has no preferred vendor")
 
     today = start
     local dragonhawk = { id = 778, spell = 194464 }
@@ -582,12 +586,19 @@ do
         assert(active() == "Zeitwanderungsdungeons · " .. week.name and settings.kind == "timewalking" and settings.expansionName == week.name)
         for _, alias in ipairs(week.ids) do
             read({ { id = alias, name = "Zeitwanderungsdungeons" } })
+            weeks, complete = atlas.activeVendorHolidays()
+            assert(weeks[primary] and complete, "the regional week chooses the canonical vendor: " .. alias)
             assert(active() == "Zeitwanderungsdungeons · " .. week.name, "each regional calendar ID identifies its own expansion: " .. alias)
             assert((atlas.activeMountHoliday(dragonhawk) ~= nil) == (primary == 559), "Cupri only appears in BC weeks")
         end
     end
     assert(atlas.activeMountHoliday({ id = 781, spell = 1 }) == nil, "the calendar reward requires its exact spell")
+    read({ { id = 1704 }, { id = 1808 } })
+    weeks = atlas.activeVendorHolidays()
+    assert(weeks[1703] and weeks[1808], "overlapping weekly and holiday vendors keep their own calendar IDs")
     read({ { id = 999999, name = "Timewalking Dungeon Event" } })
+    weeks, complete = atlas.activeVendorHolidays()
+    assert(not next(weeks) and complete, "an unrelated event confirms no weekly vendor")
     assert(active() == nil, "unrelated events cannot match by their title")
     read({ { id = 1583, name = "Zeitwanderungsdungeons" } }, "CVAR_UPDATE", "calendarShowWeeklyHolidays")
     assert(active():find(atlas.timewalkingEvents[1508].name, 1, true), "showing weekly holidays updates the card")

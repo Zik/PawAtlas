@@ -463,6 +463,20 @@ local function matchesRewardCounter(source, definition)
     return false
 end
 
+local function matchesQuantumCourser(source, reins)
+    if source.type ~= "ITEM" or source.method ~= reins.method or source.spellId ~= nil
+        or idList(source.encounters) ~= idList(reins.encounters)
+        or (source.npcs ~= nil and idList(source.npcs) ~= idList(reins.npc))
+        or type(source.instanceDifficulties) ~= "table" then return false end
+    for mode in pairs(reins.difficulties) do
+        if source.instanceDifficulties[mode] ~= true then return false end
+    end
+    for mode, enabled in pairs(source.instanceDifficulties) do
+        if enabled and not reins.difficulties[mode] then return false end
+    end
+    return true
+end
+
 local function matchesBossCounter(source, id, reward, spellMount, mount)
     if not reward or reward.historical or reward.rarityIncompatible
         or source.type ~= "MOUNT" or source.itemId ~= reward.item
@@ -522,6 +536,15 @@ local function buildIndex(step)
         nextEntry()
     end
     local stagesByItem, stageOwners, relatedItems = {}, {}, {}
+    local reins = atlas.quantumCourser
+    if reins then
+        for id, spell in pairs(reins.mounts) do
+            if known[id] and bySpell[spell] == known[id] then
+                stageOwners[reins.key] = stageOwners[reins.key] or {}
+                stageOwners[reins.key][id] = true
+            end
+        end
+    end
     for id, definitions in pairs(atlas.attemptStages or {}) do
         if known[id] then
             local reward = definitions.reward
@@ -570,16 +593,31 @@ local function matchesFactionReward(source, variants, itemID, spellMount, mount)
     return false
 end
 
-local function collectCandidates(sources, known, bySpell, byItem, stagesByItem, stageOwners, relatedItems)
+local function collectCandidates(groups, known, bySpell, byItem, stagesByItem, stageOwners, relatedItems)
     local candidates, stageCandidates, foundAttempts, collections = {}, {}, {}, {}
     local islandHistory, riftHistory = {}, {}
     local skipped, skipReasons, skipEntries = 0, {}, {}
-    for _, source in ipairs(sources) do
+    local function skip(reason, name)
+        skipped = skipped + 1
+        skipReasons[reason] = (skipReasons[reason] or 0) + 1
+        if #skipEntries < 50 then
+            skipEntries[#skipEntries + 1] = { name = type(name) == "string" and name or nil, reason = reason }
+        end
+    end
+    local function considerSource(source, group)
         local incoming = type(source) == "table" and number(source.attempts)
         incoming = incoming and incoming > 0 and incoming or nil
         local success = type(source) == "table" and successAttempts(source)
         if incoming or success then
             local itemID = identifier(source.itemId)
+            local reins = atlas.quantumCourser
+            if reins and itemID == reins.item then
+                -- Finding the container establishes no particular mount acquisition.
+                if group == "items" and incoming and stageOwners[reins.key] and matchesQuantumCourser(source, reins) then
+                    stageCandidates[reins.key] = math.max(stageCandidates[reins.key] or 0, incoming)
+                else skip("unit_mismatch", source.name) end
+                return
+            end
             local spellMount = bySpell[identifier(source.spellId)]
             local itemMount = byItem[itemID]
             local strictlyMapped = itemMount and (atlas.rarityFactionRewardVariants(itemMount.id) or isTimeRiftMount(itemMount.id))
@@ -687,25 +725,15 @@ local function collectCandidates(sources, known, bySpell, byItem, stagesByItem, 
             -- Rarity's items group also contains toys, pets and unrelated loot.
             -- Only report incompatible mount counters or known prerequisites.
             if not accepted and (source.type == "MOUNT" or mount or relatedItems[itemID]) then
-                skipped = skipped + 1
-                skipReasons[reason] = (skipReasons[reason] or 0) + 1
-                if #skipEntries < 50 then
-                    skipEntries[#skipEntries + 1] = { name = mount and mount.name
-                        or (type(source.name) == "string" and source.name or nil), reason = reason }
-                end
+                skip(reason, mount and mount.name or source.name)
             end
         end
     end
-    return candidates, stageCandidates, foundAttempts, collections, islandHistory, riftHistory, skipped, skipReasons, skipEntries
-end
-
-local function collectSources(groups)
-    local sources = {}
     for _, group in ipairs({ "mounts", "items" }) do
         local items = rawget(groups, group)
-        for _, value in pairs(type(items) == "table" and items or {}) do sources[#sources + 1] = value end
+        for _, source in pairs(type(items) == "table" and items or {}) do considerSource(source, group) end
     end
-    return sources
+    return candidates, stageCandidates, foundAttempts, collections, islandHistory, riftHistory, skipped, skipReasons, skipEntries
 end
 
 local function collectImport(checkpoint)
@@ -723,7 +751,7 @@ local function collectImport(checkpoint)
     if type(groups) ~= "table"
         or (type(rawget(groups, "mounts")) ~= "table" and type(rawget(groups, "items")) ~= "table") then return end
     local candidates, stages, awards, collections, islandHistory, riftHistory, skipped, reasons, details =
-        collectCandidates(collectSources(groups), known, bySpell, byItem, stagesByItem, stageOwners, relatedItems)
+        collectCandidates(groups, known, bySpell, byItem, stagesByItem, stageOwners, relatedItems)
     return { profile = name, profileData = profile, snapshots = collectStatistics(rawget(profile, "accountWideStatistics")),
         known = known, names = names, candidates = candidates, stages = stages, stageOwners = stageOwners, awards = awards,
         collections = collections, islandHistory = islandHistory, riftHistory = riftHistory,
@@ -736,6 +764,8 @@ local function emptyResult(status)
 end
 
 local function stageDetails(id, key)
+    local reins = atlas.quantumCourser
+    if reins and key == reins.key and reins.mounts[id] then return reins.item, "item" end
     local definitions = atlas.attemptStages and atlas.attemptStages[id]
     if not definitions then return end
     for _, role in ipairs({ "reward", "item" }) do
@@ -931,11 +961,19 @@ local function prepareImport(checkpoint)
         end
         local replacement, previous, total = mergeCounterHistory(entries[key], incoming, raw, observation)
         localInputs.stage[key] = { raw = raw, previous = previous }
+        local before, after = beforeImport(statistics[key], previous), total
+        local reins = atlas.quantumCourser
+        if reins and key == reins.key then
+            -- The preview shows the same total as the card, including local Mythic+ openings.
+            local chests = atlas.rawStageAttempts(reins.keystoneChest.key)
+            localInputs.stage[key].chests = chests
+            before, after = (before or 0) + chests, after + chests
+        end
         local ids = sortedIDs(plan.stageOwners[key])
         if replacement then replacement.mountIDs, replacements[key] = ids, replacement end
         for _, id in ipairs(ids) do
             local kind = previous ~= total and "stage" or "coverage"
-            recordChange(imported, id, replacement ~= nil, kind, beforeImport(statistics[key], previous), total, key)
+            recordChange(imported, id, replacement ~= nil, kind, before, after, key)
         end
     end
     for key, found in pairs(plan.awards) do

@@ -126,7 +126,8 @@ function atlas.reviewedVendorSource(mount)
         lines[#lines + 1] = atlas.L("Торговец") .. ": " .. (english and merchant.englishName or merchant.name)
         lines[#lines + 1] = atlas.L("Место") .. ": " .. (english and merchant.englishPlace or merchant.place)
         if merchant.timewalking then
-            lines[#lines + 1] = atlas.L("Событие") .. ": " .. atlas.L("Путешествия во времени") .. " · " .. merchant.timewalking
+            lines[#lines + 1] = atlas.L("Событие") .. ": " .. atlas.L("Путешествия во времени")
+                .. " · " .. atlas.dataName(atlas.timewalkingEvents[merchant.timewalking])
         end
         if offer.individualPrices then lines[#lines + 1] = reviewedVendorConditions(merchant) end
     end
@@ -763,6 +764,7 @@ function atlas.vendorSources(mount)
                 if group.name == name then
                     group.npc, group.map, group.x, group.y = merchant.npc, merchant.map, merchant.x, merchant.y
                     group.faction = merchant.faction or group.faction
+                    group.timewalking = merchant.timewalking
                     group.formerQuest = reviewed.formerQuest
                     group.redemption = merchant.redemption or group.redemption
                     if merchant.redemption == "barter" then group.barterOffer = merchant end
@@ -800,6 +802,27 @@ function atlas.vendorSources(mount)
     local offers = groupVendorLocations(groups, terms)
     for _, group in ipairs(offers) do applyVendorFaction(group) end
     return offers
+end
+
+function atlas.preferredVendorPage(choices, faction)
+    local holidays, complete, activeNeutral, ownFaction
+    for index, choice in ipairs(choices) do
+        local vendor = choice.vendor
+        if vendor then
+            local own = faction and vendor.faction == faction
+            if own then ownFaction = ownFaction or index end
+            local holiday = vendor.timewalking or vendor.holiday
+            if holiday then
+                if not holidays then holidays, complete = atlas.activeVendorHolidays() end
+                if holidays[holiday] then
+                    if own then return index end
+                    if not vendor.faction then activeNeutral = activeNeutral or index end
+                end
+            end
+        end
+    end
+    if activeNeutral then return activeNeutral end
+    return ownFaction or 1, holidays and not complete
 end
 
 function atlas.vendorAchievementRequirements(mount)

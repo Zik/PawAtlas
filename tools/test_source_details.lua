@@ -439,6 +439,68 @@ do
     C_Item, atlas.getLocale = previousItems, locale
 end
 do
+    local oldItem, inventory = C_Item, {}
+    local names = { [169939] = "Ankoan Supplies", [169940] = "Unshackled Supplies" }
+    C_Item = {
+        GetItemCount = function(id, bank, charges, reagents, warbank)
+            assert(bank == false and charges == false and reagents == false and warbank == false)
+            return inventory[id] or 0
+        end,
+        GetItemInfo = function(id) return names[id] or ("Item " .. id) end,
+    }
+    local current = { classification = { key = "loot", state = "current" } }
+    for id, row in pairs(atlas.lootItems) do
+        if (row.basis == "open" or row.basis == "cage") and not atlas.islandSalvageMounts[id] then
+            inventory[row.item] = 2
+            assert(atlas.heldSourceContainer({ id = id }, current, row) == row)
+            inventory[row.item] = 0
+            assert(not atlas.heldSourceContainer({ id = id }, current, row))
+        end
+    end
+    for id, stages in pairs(atlas.attemptStages) do
+        local reward = stages.reward
+        if reward and reward.method == "USE" and #reward.items > 1 then
+            local choice = { classification = current.classification, islandSalvage = atlas.islandSalvageMounts[id] }
+            for _, item in ipairs(reward.items) do
+                inventory[item] = 1
+                local rows = assert(atlas.heldSourceContainers({ id = id }, choice))
+                assert(#rows == 1 and rows[1].item == item, "only the carried item of this source is shown")
+                assert(not atlas.heldSourceContainers({ id = id }, choice, item), "already visible in the lower row")
+                inventory[item] = nil
+            end
+        end
+    end
+    local mount = { id = 1477 }
+    local row = atlas.lootItems[mount.id]
+    inventory[185992] = 1
+    assert(row.item == 185992 and atlas.heldSourceContainer(mount, current, row) == row)
+    for _, choice in ipairs({
+        { vendor = {} }, { blackMarket = true }, { contextOnly = true }, { keystoneChest = true },
+        { view = { lootContainer = { objectIDs = { 185992 } } } }, { islandExpedition = true },
+        { classification = { key = "quest", state = "current" } }, { separateSource = true },
+        { classification = { state = "historical" } },
+    }) do
+        choice.classification = choice.classification or current.classification
+        assert(not atlas.heldSourceContainer(mount, choice, row), "another source cannot gain the carried chest")
+    end
+    assert(not atlas.heldSourceContainer(mount, current, { item = 185992, basis = "teaching" }))
+    assert(not atlas.heldSourceContainer({ id = 1476 }, current, row))
+    inventory[169939], inventory[169940] = 1, 1
+    for id, name in pairs(names) do
+        local choice = { classification = current.classification, view = { journalSourceRaw = "Drop: " .. name } }
+        local rows = assert(atlas.heldSourceContainers({ id = 1237 }, choice))
+        assert(#rows == 1 and rows[1].item == id, "the current faction block owns only its supply item")
+    end
+    inventory[169430], inventory[97565] = 1, 1
+    local market = { classification = { state = "current", subtype = "Чёрный рынок" } }
+    for _, id in ipairs({ 111, 1039 }) do
+        local rows = atlas.heldSourceContainers({ id = id, availability = atlas.legacySources[id] }, market)
+        assert(#rows == 1 and rows[1].item == 169430)
+    end
+    assert(not atlas.heldSourceContainers({ id = 266, availability = atlas.legacySources[266] }, market))
+    C_Item = oldItem
+end
+do
     local previousItems, previousCurrencies, previousMoney = C_Item, C_CurrencyInfo, GetMoney
     local held, currency, gold = 0, 5, 10000
     C_Item = { GetItemCount = function(id) assert(id == 174230); return held end }
@@ -1284,6 +1346,12 @@ do
     UnitGUID = function(unit) return units[unit] end
     local function portrait(npc) return select(2, atlas.sourcePortrait(nil, { npc = npc })) end
     assert(portrait(73167) == 51161 and portrait(142423) == 87654)
+    local fleshwing = { npc = 180042 }
+    local fleshwingFile = "Interface\\AddOns\\PawAtlas\\Media\\Illustrations\\Fleshwing.tga"
+    assert(atlas.sourcePortrait(nil, {}, fleshwing) == fleshwingFile)
+    units.focus = "Creature-0-0-0-0-180042-0001"
+    assert(atlas.sourcePortrait(nil, fleshwing) == fleshwingFile, "a live unit must not restore the blank Fleshwing portrait")
+    units.focus = nil
     local _, _, _, unit, guid = atlas.sourcePortrait(nil, { npc = 314 })
     assert(unit == "target" and guid == units.target)
     units.target = "Creature-0-0-0-0-271-0002"
@@ -1755,7 +1823,10 @@ do
                 assert(anchor == "ANCHOR_TOP" and not left, "ordinary cards keep their owner anchor")
                 theme.ui.setTooltipOwner(scroll)
                 theme.ui.showTooltip(scroll)
-                assert(anchor == "ANCHOR_NONE" and left == 732 and top == 588, "scroll tooltip opens below the scaled cursor")
+                assert(anchor == "ANCHOR_NONE" and left == 732 and top - 320 == 612, "guide tooltips clear the scaled cursor by their bottom edge")
+                GetCursorPosition = function() return 1190, 740 end
+                theme.ui.showTooltip(scroll)
+                assert(left == 2016 and top == 1468, "guide tooltip moves below near the top and stays inside the right edge")
                 GetCursorPosition = function() return 1190, 10 end
                 theme.ui.showTooltip(scroll)
                 assert(left == 2016 and top == 352, "refresh near the bottom right fits the tooltip above the cursor")

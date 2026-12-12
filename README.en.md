@@ -40,6 +40,7 @@
 | Action | Where |
 | --- | --- |
 | Open the atlas | `/paw`, `/pawatlas`, or PawAtlas in the minimap addon menu |
+| Center the window | Right-click the PawAtlas minimap icon. If the window is closed, it opens in the center |
 | Import attempts from Rarity | Settings → Integrations → Import from Rarity. Review the before and after values, then select Confirm import |
 | Enable the tracker | Settings → Expedition mode |
 | Show mounts when hovering over an enemy or item | Settings → In-game tooltips. Enable “Active plan only” to show just that plan’s targets |
@@ -54,6 +55,9 @@
 | Check Covenant Sanctum upgrades | Each segment marks a rank toward the upgrade this character needs. A dash means the rank is unknown. For mounts with four Covenant routes, the card and guide follow the selected route |
 | Check quest progress | Click the progress counter in the Quest panel. The game marks completed quests automatically. Hover over a quest for its tooltip or click to mark its starting location |
 | See anniversary attempts | On the Loot tab, use the arrows beside Tanaris when multiple bosses drop the mount. The counter and progress bar show attempts for the selected mount and boss |
+| View Warband quest progress | In Settings → In-game tooltips, enable “Show Warband quest progress” and log in with the characters you want to track. A check marks personal completion. A campfire marks Warband completion. Hover over either icon to see known names, or over the counter to see who is furthest along. Hiding a character removes their name from both lists. Their personal counter still works when you play them. |
+| Track Reins of the Quantum Courser | Search for the reins by name. All 16 cards share one counter for Mythic Deios kills and end-of-run chest openings while Murozond’s Rise is in the keystone rotation. The count carries over when the reins drop and stops after you collect all 16 mounts |
+| Check Mythic+ chest attempts | Each dungeon or wing in rotation gets a Cache tab named for its location. A cache that drops the mount shares its counter with the dungeon boss. The Murozond’s Rise cache shares the reins counter with Deios |
 | Rename or delete a plan you created or imported | Open the plan list and right-click the plan name |
 | Reorder plans | Drag a plan up or down in the list. “Personal plan” always comes first |
 | Share a plan or import one from a code | Share icon in the planner |

@@ -95,6 +95,7 @@ local atlas = {
     challengeLootContainers = { [1481] = statisticCatalog.challengeLootContainers[1481] },
     killStatistics = { [1040] = { 12763 } },
     killStatisticSources = statisticCatalog.killStatisticSources,
+    quantumCourser = statisticCatalog.quantumCourser,
     lootByNPC = { [601] = { rare }, [162690] = { gorespine }, [162819] = statisticCatalog.lootByNPC[162819] },
     lootFrequencies = { [1373] = "daily", [1372] = statisticCatalog.lootFrequencies[1372] },
     npcLootQuests = { [1372] = statisticCatalog.npcLootQuests[1372] },
@@ -121,7 +122,7 @@ function atlas.refreshDetails() detailRefreshes = detailRefreshes + 1 end
 -- Follow the production TOC order without loading the catalog or creating UI.
 local coreFiles = {
     ["Core/Addon.lua"] = true, ["Core/Locale.lua"] = true,
-    ["Core/Tracking.lua"] = true, ["Core/AttemptStages.lua"] = true,
+    ["Core/Tracking.lua"] = true, ["Core/AttemptStages.lua"] = true, ["Core/WarbandQuests.lua"] = true,
     ["Locales/enUS_Sources.lua"] = true,
 }
 local tocPaths, loaded = {}, {}
@@ -926,6 +927,251 @@ do
     MountAtlasAccountDB.settings.chatMessages, MountAtlasAccountDB.settings.chatMessageFormat = oldChat, oldFormat
 end
 do
+    local reins = atlas.quantumCourser
+    local oldInfo, oldBags, oldJournal, oldLocks, startTime = GetInstanceInfo, C_Item, C_MountJournal, C_RaidLocks, now
+    local area, difficulty, held, banked, locked = reins.instanceID, 23, 0, 0, false
+    local owned = {}
+    for id in pairs(reins.mounts) do owned[id] = true end
+    owned[995], owned[264] = false, false
+    GetInstanceInfo = function() return "Dawn of the Infinite", "party", difficulty, nil, nil, nil, nil, area end
+    C_Item = setmetatable({ GetItemCount = function(id, includeBank)
+        return id == reins.item and held + (includeBank and banked or 0) or 0
+    end }, { __index = oldBags })
+    C_MountJournal = setmetatable({ GetMountInfoByID = function(id)
+        return "Mount " .. id, reins.mounts[id], nil, nil, nil, nil, nil, nil, nil, nil, owned[id]
+    end }, { __index = oldJournal })
+    C_RaidLocks = setmetatable({ IsEncounterComplete = function(map, encounter, mode)
+        return map == 2579 and encounter == 2673 and mode == 23 and locked
+    end }, { __index = oldLocks })
+    local function pull(success, duringFight)
+        now = now + 40
+        fire("ENCOUNTER_START", 2673, "Chrono-Lord Deios", difficulty, 5)
+        if duringFight then duringFight() end
+        fire("ENCOUNTER_END", 2673, "Chrono-Lord Deios", difficulty, 5, success)
+    end
+    local function count(expected)
+        for id, spell in pairs(reins.mounts) do
+            local stats = assert(atlas.quantumCourserAttemptProgress({ id = id, spell = spell }))
+            equal(stats.attempts, expected, "each eligible card shows the same reins history")
+            equal(stats.perAttempt, 1 / 50, "per-attempt chance belongs to the reins")
+            equal(stats.cumulative, 1 - (1 - 1 / 50) ^ expected, "cumulative estimate uses the shared attempts")
+        end
+    end
+    area = 2451
+    pull(1)
+    area, difficulty = reins.instanceID, 2
+    pull(1)
+    difficulty = 23
+    pull(0)
+    locked = true
+    pull(1)
+    count(0)
+    locked = false
+    pull(1, function()
+        fire("PLAYER_ENTERING_WORLD", false, true)
+        held, locked = 1, true
+    end)
+    fire("BOSS_KILL", 2673, "Chrono-Lord Deios")
+    fire("PLAYER_ENTERING_WORLD", false, true)
+    fire("ENCOUNTER_END", 2673, "Chrono-Lord Deios", 23, 5, 1)
+    count(1)
+    locked = false
+    now = now + 604801
+    pull(1)
+    count(1)
+    held, banked = 0, 1
+    now = now + 604801
+    pull(1)
+    count(1)
+    banked, owned[995] = 0, true
+    now = now + 604801
+    pull(1)
+    count(2)
+    pull(1)
+    count(2)
+    local primaryGUID, primaryDB = player, MountAtlasDB
+    player, MountAtlasDB = "Player-CourserAlt", { lastAttempts = {} }
+    pull(1)
+    count(3)
+    player, MountAtlasDB = primaryGUID, primaryDB
+    pull(1)
+    count(3)
+    owned[264] = true
+    now = now + 604801
+    pull(1)
+    count(3)
+    owned[264] = nil
+    now = now + 604801
+    pull(1)
+    count(3)
+    now = now + 604801
+    pull(1, function() owned[264], locked = false, true end)
+    count(4)
+    locked = false
+    now = now + 604801
+    pull(1, function() now, locked = now + 3600, true end)
+    count(4)
+    locked = false
+    pull(1, function()
+        area = 2451
+        fire("PLAYER_ENTERING_WORLD", false, false)
+        area, locked = reins.instanceID, true
+    end)
+    count(4)
+    local oldLoot, oldLink, oldChallenge, oldRotation = lootGUID, GetLootSlotLink, C_ChallengeMode, atlas.isActiveKeystoneInstance
+    local rotation, wing, completion, lootItem = true, 464, 464, nil
+    C_ChallengeMode = {
+        GetActiveChallengeMapID = function() return wing end,
+        GetChallengeCompletionInfo = function() return { mapChallengeModeID = completion } end,
+    }
+    GetLootSlotLink = function() return lootItem and ("|Hitem:" .. lootItem .. "|h[loot]|h") end
+    atlas.isActiveKeystoneInstance = function(map, mapChallengeID)
+        return rotation and map == 2579 and mapChallengeID == 464
+    end
+    local function open(guid, object)
+        lootGUID = "GameObject-0-1-2579-1-" .. (object or 407496) .. "-" .. guid
+        fire("LOOT_READY", true)
+        fire("LOOT_OPENED", true, false)
+        fire("LOOT_CLOSED")
+    end
+    area, difficulty, held, banked, owned[264], locked = 2579, 8, 0, 0, false, false
+    pull(1)
+    fire("BOSS_KILL", 2673, "Chrono-Lord Deios")
+    completion = 463
+    fire("CHALLENGE_MODE_COMPLETED")
+    assert(not MountAtlasDB.courserCompletion, "conflicting wing IDs cannot establish chest eligibility")
+    completion = nil
+    fire("CHALLENGE_MODE_COMPLETED")
+    assert(MountAtlasDB.courserCompletion, "the active wing confirms completion while the summary loads")
+    count(4)
+    wing, completion, rotation = nil, nil, false -- The new UI can have cold challenge and rotation data.
+    fire("PLAYER_ENTERING_WORLD", false, true)
+    held, lootItem = 1, reins.item
+    open("00001") -- Auto-loot already placed this chest's reins in the bags.
+    count(5)
+    rotation, wing, completion = true, 464, 464
+    fire("PLAYER_ENTERING_WORLD", false, true)
+    open("00001")
+    held, lootItem = 0, nil
+    open("00001")
+    count(5)
+    fire("CHALLENGE_MODE_COMPLETED")
+    held = 1
+    lootGUID = "GameObject-0-1-2579-1-407496-00002"
+    fire("LOOT_READY", true) -- GUID is available before the winning slot's link.
+    count(5)
+    lootItem = reins.item
+    fire("LOOT_OPENED", true, false)
+    fire("LOOT_CLOSED")
+    count(6)
+    held, banked = 0, 1
+    fire("CHALLENGE_MODE_COMPLETED") -- A previously banked unique item blocks even an exact receipt.
+    open("00003")
+    banked, lootItem = 0, nil
+    open("00003")
+    count(6)
+    rotation = false
+    open("00004")
+    rotation, wing = true, 463
+    open("00005")
+    wing, completion = nil, 463
+    open("00005B")
+    completion = nil
+    open("00005C")
+    wing, difficulty = 464, 23
+    open("00006")
+    difficulty, area = 8, 2451
+    open("00007")
+    area = 2579
+    open("00008", 999999)
+    count(6)
+    completion = 464
+    fire("CHALLENGE_MODE_COMPLETED")
+    held = 1 -- An unrelated receipt after completion gives no proof of a winning chest.
+    open("00008B")
+    held, lootItem = 0, reins.item
+    open("00008B") -- A late link after the unresolved loot window closed is not another opening.
+    count(6)
+    for _, invalidate in ipairs({
+        function() fire("CHALLENGE_MODE_START") end,
+        function() fire("CHALLENGE_MODE_RESET") end,
+        function() fire("PLAYER_ENTERING_WORLD", true, false) end,
+        function() wing = 463; fire("PLAYER_ENTERING_WORLD", false, true); wing = 464 end,
+        function() area = 2451; fire("PLAYER_ENTERING_WORLD", false, true); area = 2579 end,
+        function() now = now + 1801; fire("PLAYER_ENTERING_WORLD", false, true) end,
+    }) do
+        fire("CHALLENGE_MODE_COMPLETED")
+        invalidate()
+        held = 1
+        open("stale-" .. now)
+        count(6)
+        held = 0
+        now = now + 1
+    end
+    owned[264] = true
+    open("00009")
+    count(6)
+    owned[264] = nil
+    open("00010")
+    count(6)
+
+    owned[264], completion, rotation = false, 464, false
+    fire("CHALLENGE_MODE_COMPLETED") -- The completed wing is known before the seasonal map list arrives.
+    count(6)
+    held, lootItem, rotation = 1, reins.item, true
+    fire("CHALLENGE_MODE_COMPLETED") -- A duplicate completion cannot overwrite pre-loot ownership.
+    open("cold-season")
+    open("cold-season")
+    count(7)
+
+    banked, held = 1, 0
+    fire("CHALLENGE_MODE_COMPLETED")
+    banked = 0 -- Using already-owned reins before the first opening gives no new roll.
+    open("previously-held")
+    count(7)
+
+    lootGUID, lootItem = nil, reins.item
+    fire("CHALLENGE_MODE_COMPLETED")
+    held = 1
+    fire("LOOT_READY", true)
+    fire("LOOT_OPENED", true, false)
+    count(7) -- An item without a source cannot identify this chest.
+    lootGUID, lootItem = "GameObject-0-1-2579-1-407496-late-guid", nil
+    fire("LOOT_SLOT_CHANGED", 1)
+    fire("LOOT_SLOT_CLEARED", 1)
+    fire("LOOT_CLOSED")
+    count(8)
+
+    held, lootItem = 0, nil
+    fire("CHALLENGE_MODE_COMPLETED")
+    lootGUID, held = "GameObject-0-1-2579-1-407496-late-link", 1
+    fire("LOOT_READY", true)
+    lootGUID, lootItem = nil, reins.item
+    held, owned[264] = 0, true -- The winning item can already have taught the final missing mount.
+    fire("LOOT_SLOT_CLEARED", 1)
+    fire("LOOT_SLOT_CLEARED", 1)
+    fire("LOOT_CLOSED")
+    count(9)
+
+    held, owned[264], lootItem = 0, false, nil
+    fire("CHALLENGE_MODE_COMPLETED")
+    lootGUID, held = "GameObject-0-1-2579-1-407496-wrong-slot", 1
+    fire("LOOT_READY", true)
+    lootItem = reins.item
+    fire("LOOT_SLOT_CLEARED", 2) -- The chest was only observed in slot 1.
+    lootGUID = "GameObject-0-1-2579-1-999999-other-source"
+    fire("LOOT_SLOT_CHANGED", 1)
+    lootGUID = nil
+    fire("LOOT_SLOT_CLEARED", 1)
+    fire("LOOT_CLOSED")
+    count(9)
+    equal(atlas.rawStageAttempts(reins.key), 4, "Rarity's compatible local Deios history counts only Mythic 0")
+    equal(atlas.rawStageAttempts(reins.key .. ":keystone"), 5, "independent chest attempts add to the same visible counter")
+    MountAtlasAccountDB.characters["Player-CourserAlt"] = nil
+    lootGUID, GetLootSlotLink, C_ChallengeMode, atlas.isActiveKeystoneInstance = oldLoot, oldLink, oldChallenge, oldRotation
+    GetInstanceInfo, C_Item, C_MountJournal, C_RaidLocks, now = oldInfo, oldBags, oldJournal, oldLocks, startTime
+end
+do
     local id = 1219 -- Glacial Tidestorm
     local oldInfo, oldCount, oldSave, oldLoot, started = GetInstanceInfo, GetNumSavedInstances, GetSavedInstanceInfo, lootGUID, now
     local oldNotify, notifications = atlas.notifyKillStatistic, 0
@@ -1243,22 +1489,18 @@ do
 end
 
 do
-    local callback, modeFrame, combat, instance, active, desired, chromie, canToggle, inArea, toggles, redraws
-    combat, instance, active, desired, chromie, canToggle, inArea, toggles, redraws = false, false, false, false, false, true, true, 0, 0
-    local env = setmetatable({ C_PvP = {}, C_PlayerInfo = {} }, { __index = _G })
+    local callback, modeFrame
+    local active, desired, chromie, redraws = false, false, false, 0
+    local record = {}
+    local env = setmetatable({ MountAtlasAccountDB = { characters = { player = record } },
+        UnitGUID = function() return "player" end }, { __index = _G })
     env.CreateFrame = function()
         modeFrame = { events={}, units={}, RegisterEvent=function(self,event) self.events[event]=true end,
             RegisterUnitEvent=function(self,event,unit) self.events[event]=true; self.units[event]=unit end,
             SetScript=function(_,_,fn) callback=fn end }
         return modeFrame
     end
-    env.InCombatLockdown = function() return combat end
-    env.UnitAffectingCombat = function() return combat end
-    env.IsInInstance = function() return instance end
-    env.C_PvP = { IsWarModeActive=function() return active end, IsWarModeDesired=function() return desired end,
-        CanToggleWarMode=function(target) equal(target,not desired,"toggle follows native desired state"); return canToggle end,
-        CanToggleWarModeInArea=function() return inArea end,
-        ToggleWarMode=function() toggles=toggles+1 end }
+    env.C_PvP = { IsWarModeActive=function() return active end, IsWarModeDesired=function() return desired end }
     env.C_PlayerInfo = { IsPlayerInChromieTime=function() return chromie end }
     env.UnitChromieTimeID = function(unit) equal(unit,"player","timeline uses current player"); return 6 end
     env.C_ChromieTime = { GetChromieTimeExpansionOption=function(id) return {id=id,name="Timeline"} end }
@@ -1283,65 +1525,49 @@ do
     equal(state.warModeActive,true,"active and desired states are distinct")
     equal(state.warModeDesired,false,"pending desired state remains distinct")
     equal(state.chromieTimeName,"Timeline","exact native timeline name")
-    assert(modes.toggleWarMode() and toggles==1,"permitted hardware handler invokes native toggle once")
-    combat=true
-    equal(select(2,modes.toggleWarMode()),"combat","combat blocks toggle")
-    combat,active,desired=false,true,true
-    callback(nil,"PLAYER_REGEN_ENABLED")
+    equal(record.warModeDesired,false,"planner records opt-out even while War Mode is active")
+    active,desired=true,true
+    callback(nil,"WAR_MODE_STATUS_UPDATE")
     before=redraws
-    instance,active=true,false
+    active=false
     callback(nil,"PLAYER_ENTERING_WORLD")
     equal(redraws,before+1,"entering the instance refreshes the current modes")
     state=modes.currentCharacterModes()
     equal(state.warModeDesired,true,"instance entrance preserves the character's War Mode opt-in")
     equal(state.warModeActive,false,"War Mode is inactive in the instance")
-    equal(state.warModeCanToggle,false,"toggle is blocked in the instance")
-    equal(state.warModeToggleReason,"instance","instance explains why the toggle is blocked")
-    equal(select(2,modes.toggleWarMode()),"instance","instance blocks toggle")
+    equal(record.warModeDesired,true,"planner keeps the opt-in while War Mode is inactive")
 
     desired=nil
     state=modes.currentCharacterModes()
     equal(state.warModeDesired,nil,"unavailable preference does not reuse the previous opt-in")
-    equal(state.warModeToggleReason,"instance","instance remains a known restriction with unavailable preference")
-    equal(select(2,modes.toggleWarMode()),"instance","unavailable preference does not mask the instance")
+    callback(nil,"WAR_MODE_STATUS_UPDATE")
+    equal(record.warModeDesired,true,"unknown preference preserves the last confirmed planner snapshot")
 
     before=redraws
-    instance,active,desired=false,true,true
+    active,desired=true,true
     callback(nil,"PLAYER_ENTERING_WORLD")
     equal(redraws,before+1,"leaving the instance refreshes the current modes")
     state=modes.currentCharacterModes()
     equal(state.warModeDesired,true,"selected War Mode persists outside the instance")
     equal(state.warModeActive,true,"active War Mode returns outside the instance")
-    equal(state.warModeCanToggle,true,"toggle permission is checked again outside the instance")
 
     active,desired=false,true
     env.issecretvalue=function(value) return value==true end
     state=modes.currentCharacterModes()
     equal(state.warModeDesired,nil,"unreadable native preference stays unknown")
-    equal(state.warModeToggleReason,"unknown","unreadable preference cannot grant toggle permission")
     env.issecretvalue=nil
-    instance,canToggle,inArea=false,false,false
-    equal(select(2,modes.toggleWarMode()),"area","native location restriction blocks toggle")
-    for _, event in ipairs({ "PLAYER_UPDATE_RESTING", "PLAYER_LEVEL_UP" }) do
-        assert(modeFrame.events[event],"native permission event is registered")
-        canToggle=false
-        callback(nil,"ZONE_CHANGED")
+    for _, event in ipairs({ "PLAYER_UPDATE_RESTING", "PLAYER_LEVEL_UP", "ZONE_CHANGED", "ZONE_CHANGED_NEW_AREA",
+        "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }) do
+        assert(modeFrame.events[event],"native tooltip context event is registered")
         before=redraws
         callback(nil,event)
-        equal(redraws,before+1,"tooltip refreshes without a permission change on "..event)
-        canToggle=true
-        callback(nil,event)
-        equal(redraws,before+2,"native permission change refreshes on "..event)
+        equal(redraws,before+1,"tooltip refreshes on "..event)
     end
-    canToggle,inArea=nil,true
-    equal(select(2,modes.toggleWarMode()),"unknown","unavailable native permission stays unknown")
-    equal(toggles,1,"rejected toggles never call native action")
     env.C_PvP,env.C_PlayerInfo={},{}
     state=modes.currentCharacterModes()
     equal(state.warModeActive,nil,"missing war mode API stays unknown")
     equal(state.chromieTimeActive,nil,"missing Chromie API stays unknown")
-    equal(select(2,modes.toggleWarMode()),"unknown","unknown native permission blocks action")
-    print("PawAtlas current modes passed: current player, unknown data, desired state, event deduplication and native toggle restrictions")
+    print("PawAtlas current modes passed: current player, unknown data, planner preference and native tooltip refresh")
 end
 
 do
@@ -5006,4 +5232,204 @@ do
     clock = 201
     receipt("Player-Realm")
     equal(credits, 2, "a new weekly receipt can switch the bar again")
+end
+
+do
+    local yasha = { quests = { 71196, 71197, 71198, 71199, 71195, 71209 }, finalQuest = 71209 }
+    local account = { settings = {}, characters = {} }
+    local characters = { "A", "B", "C", "D", "E" }
+    for _, name in ipairs(characters) do account.characters[name] = { guid = name, name = name, realm = "Realm" } end
+    account.characters.A.class, account.characters.A.realm = "MAGE", "Moon Guard"
+    account.characters.B.class, account.characters.B.realm = "WARRIOR", "Silvermoon"
+    local current, reads, shared, repeatable = "A", 0, 71001, 71002
+    local unknownFlags, unknownTypes = {}, {}
+    local deferred = {}
+    local personal, warband = { [71196] = true, [shared] = true, [repeatable] = true }, { [71196] = true, [shared] = true, [repeatable] = true }
+    local english, translations, lines
+    local probe = {
+        addTranslations = function(_, entries) translations = entries end,
+        L = function(key, ...) return string.format(english and translations[key] or key, ...) end,
+        questAcquisitionChains = { [1639] = yasha },
+        questMountRewards = { { quests = { { id = shared }, { id = repeatable } } } },
+        currentAttemptCharacter = function() return account.characters[current] end,
+        isWarbandCharacterHidden = function(guid) return account.characters[guid] and account.characters[guid].hidden end,
+        accountCharacters = function()
+            local result = {}
+            for _, name in ipairs(characters) do
+                if not account.characters[name].hidden then result[#result + 1] = account.characters[name] end
+            end
+            return result
+        end,
+    }
+    local listener = CreateFrame()
+    local env = setmetatable({
+        CreateFrame = function() return listener end, MountAtlasAccountDB = account,
+        C_Timer = { After = function(_, callback) deferred[#deferred + 1] = callback end },
+        UnitGUID = function() return current end,
+        UnitFullName = function() return current, account.characters[current].realm end,
+        UnitClass = function() return "Localized class", account.characters[current].class end,
+        CLASS_ICON_TCOORDS = { MAGE = { 0, .25, 0, .25 } },
+        RAID_CLASS_COLORS = { MAGE = { colorStr = "ff3fc7eb" }, WARRIOR = { colorStr = "ffc69b6d" } },
+        GameTooltip = { AddLine = function(_, line) lines[#lines + 1] = line end },
+        C_QuestLog = {
+            IsQuestFlaggedCompleted = function(id)
+                reads = reads + 1
+                if not unknownFlags[id] then return personal[id] == true end
+            end,
+            IsQuestFlaggedCompletedOnAccount = function(id) return warband[id] == true end,
+            IsAccountQuest = function(id) if not unknownTypes[id] then return id == shared end end,
+            IsRepeatableQuest = function(id) return id == repeatable end,
+        },
+    }, { __index = _G })
+    local function loadObserver()
+        setfenv(assert(loadfile("Core/WarbandQuests.lua")), env)("PawAtlas", probe)
+    end
+    local function event(name, ...)
+        if listener.events[name] then listener.onEvent(listener, name, ...) end
+    end
+    for _, path in ipairs({ "Locales/enUS_UI.lua", "UI/Theme.lua", "UI/MountGuide.lua" }) do
+        setfenv(assert(loadfile(path)), env)("PawAtlas", probe)
+    end
+    local function markText(section, personalMark)
+        lines = {}
+        probe.ui.questMarkTooltipLines(section, personalMark)
+        return #lines > 0 and table.concat(lines, "\n") or nil
+    end
+    local fallback = "Ваш отряд уже выполнял это задание."
+    local mage = "|TInterface\\GLUES\\CHARACTERCREATE\\UI-CHARACTERCREATE-CLASSES:14:14:0:0:256:256:0:64:0:64|t |cff3fc7ebA|r — Moon Guard"
+    local warrior = "|A:classicon-warrior:14:14|a |cffc69b6dB|r — Silvermoon"
+    local unknownClass = "|TInterface\\Icons\\INV_Misc_QuestionMark:14:14|t "
+    local function named(names)
+        return (env.ACCOUNT_COMPLETED_QUEST_NOTICE or fallback) .. "\n \nВыполнено:\n" .. names
+    end
+    loadObserver()
+    event("PLAYER_ENTERING_WORLD", true, false)
+    equal(reads, 0, "opt-out login reads no mount quest flags")
+    assert(not markText(71196))
+    equal(markText(71196, true), named(mage), "a personal mark identifies the player before tracking is enabled")
+    equal(markText(shared, true), fallback, "a shared flag alone cannot identify the player even with an ordinary mark")
+    equal(markText(repeatable, true), named(mage), "live repeatable quest completion needs no permanent record")
+    assert(not account.characters.A.completedMountQuests, "hovering does not record a completion")
+    local function nodeState(section, existing, bright, muted)
+        local complete, warband = probe.warbandQuestNodeState(section, existing, {})
+        equal(complete, bright, "node uses the ordinary completion styling only for its personal state")
+        equal(warband, muted, "node's separate warband mark")
+    end
+    nodeState(shared, false, false, false)
+    account.settings.showWarbandQuestProgress = true
+    probe.refreshWarbandQuestProgress()
+    equal(markText(71196), named(mage), "enabling captures the current character")
+    env.ACCOUNT_COMPLETED_QUEST_NOTICE = "Localized notice from the client"
+    equal(markText(shared, false), env.ACCOUNT_COMPLETED_QUEST_NOTICE, "an anonymous Warband mark uses the client notice alone")
+    nodeState(71196, true, true, false)
+    nodeState(shared, true, false, true)
+    nodeState(repeatable, true, true, false)
+    nodeState(71198, false, false, false)
+    assert(not markText(repeatable), "repeatable quest is not a permanent personal completion")
+    personal[71197] = true
+    event("QUEST_LOG_UPDATE")
+    local before = reads
+    event("QUEST_LOG_UPDATE")
+    equal(reads, before, "later quest log events do not scan the catalog")
+    personal, current = { [71198] = true, [71199] = true }, "B"
+    loadObserver()
+    event("PLAYER_ENTERING_WORLD", true, false)
+    event("QUEST_TURNED_IN", 71195)
+    equal(probe.warbandQuestChainText(yasha), "Ближе всего: B — 3/6", "best belongs to one named character after reload")
+    local group = { completionAll = { 71196, 71198 } }
+    assert(not markText(group), "required steps on different alts cannot be combined")
+    nodeState(71197, false, false, true) -- Offline record only.
+    nodeState(71196, false, false, true) -- Native account flag.
+    nodeState(group, false, false, false)
+    warband[71198] = true
+    nodeState(group, true, false, false) -- Native flags on different characters cannot prove an AND step.
+    warband[71198] = nil
+    nodeState({ completionAll = { 71196, 71197 } }, false, false, true)
+    nodeState({ completionStep = { 71198, 71197 } }, true, true, false)
+    local alternatives = { completionStep = { 71196, 71198 } }
+    equal(markText(alternatives, false), named(mage .. "\n" .. warrior), "either alternative can complete a step")
+    equal(markText(alternatives, true), named(warrior .. "\n" .. mage), "a personal mark lists the player first and includes the alt once")
+    local guide = { branches = { {}, {} }, sections = {
+        { branch = 1, progressQuest = { id = 71196 } }, { branch = 2, completionAll = { 71198, 71199 } },
+    } }
+    equal(probe.warbandQuestChainText(guide, guide.branches[2]), "Ближе всего: B — 1/1", "count only the selected branch and require both of its flags")
+    assert(not probe.warbandQuestChainText({ sections = { { completionMount = 1639, progressQuest = { id = 71196 } } } }),
+        "a collected mount cannot be attributed to each character through its quest link")
+    account.characters.B.hidden = true
+    equal(markText(alternatives, true), named(mage), "a hidden player is excluded even when their live flag is complete")
+    nodeState(71199, false, false, false) -- The only matching snapshot is hidden.
+    equal(probe.warbandQuestChainText(yasha), "Ближе всего: A — 2/6", "hidden alt excluded from best progress")
+    for _, name in ipairs({ "C", "D", "E" }) do current = name; event("QUEST_TURNED_IN", 71196) end
+    local firstThree = mage .. "\n" .. unknownClass .. "C — Realm\n" .. unknownClass .. "D — Realm"
+    equal(markText(71196, false), named(firstThree .. "\nИ ещё 1"), "three visible names plus overflow")
+    english = true
+    equal(markText(71196, false), env.ACCOUNT_COMPLETED_QUEST_NOTICE .. "\n \nCompleted by:\n" .. firstThree .. "\nAnd 1 more",
+        "English heading and overflow follow the localized client notice")
+    local notice = env.ACCOUNT_COMPLETED_QUEST_NOTICE
+    env.ACCOUNT_COMPLETED_QUEST_NOTICE = nil
+    equal(markText(shared, false), "Your Warband previously completed this quest.", "English notice fallback has no empty roster")
+    english, env.ACCOUNT_COMPLETED_QUEST_NOTICE = false, notice
+    account.settings.showWarbandQuestProgress = false
+    probe.refreshWarbandQuestProgress()
+    event("QUEST_TURNED_IN", 71209)
+    equal(markText(71198, true), named(unknownClass .. "E — Realm"), "opt-out hides other known characters on personal marks")
+    nodeState(71196, false, false, false)
+    assert(not account.characters.E.completedMountQuests[71209] and not probe.warbandQuestChainText(yasha), "opt-out stops recording and hides hints")
+    current, personal = "Cold", { [71209] = true }
+    characters[#characters + 1] = current
+    warband[71209], unknownFlags[71209], unknownTypes[71209] = true, true, true
+    account.settings.showWarbandQuestProgress = true
+    loadObserver()
+    event("PLAYER_ENTERING_WORLD", true, false)
+    event("QUEST_LOG_UPDATE") -- The character record is not available yet.
+    account.characters.Cold = { guid = "Cold", name = "Cold", realm = "—" }
+    event("QUEST_LOG_UPDATE") -- The record is ready before the flag.
+    event("QUEST_LOG_UPDATE")
+    equal(markText(71209), env.ACCOUNT_COMPLETED_QUEST_NOTICE, "no name while the flag is cold")
+    before = reads
+    unknownFlags[71209] = nil
+    event("QUEST_LOG_UPDATE") -- Only the completion flag is readable.
+    equal(reads - before, 1, "retry only the unreadable completion")
+    equal(markText(71209), env.ACCOUNT_COMPLETED_QUEST_NOTICE, "wait for personal classification")
+    unknownTypes[71209] = nil
+    event("QUEST_DATA_LOAD_RESULT", 71209, true)
+    equal(markText(71209), named(unknownClass .. "Cold"), "late personal data repairs the current snapshot without inventing a realm")
+    personal[71199] = true
+    local bulkReads = 0
+    env.C_QuestLog.GetAllCompletedQuestIDs = function()
+        bulkReads = bulkReads + 1
+        return { 71199 }
+    end
+    before = #deferred
+    event("QUEST_LOG_UPDATE")
+    event("QUEST_LOG_UPDATE")
+    assert(#deferred <= before + 1, "a burst of quest log events needs at most one snapshot")
+    for _, callback in ipairs(deferred) do callback() end
+    assert(account.characters.Cold.completedMountQuests[71199], "a hidden completion is captured without a turn-in")
+    assert(bulkReads > 0, "delayed hidden-flag reconciliation uses the native bulk list")
+    local ready, requests = false, 0
+    env.HaveQuestData = function(id) return id ~= shared or ready end
+    env.C_QuestLog.IsAccountQuest = function(id) return id == shared and ready end
+    env.C_QuestLog.RequestLoadQuestByID = function(id)
+        equal(id, shared, "request only the cold scope")
+        requests = requests + 1
+    end
+    account.characters.A.completedMountQuests[shared] = true -- Legacy misattribution.
+    personal[shared] = true
+    event("QUEST_TURNED_IN", shared)
+    equal(markText(shared, true), env.ACCOUNT_COMPLETED_QUEST_NOTICE, "a cold false classification cannot identify a player")
+    equal(requests, 1, "overlapping reads share the same scope request")
+    ready = true
+    event("QUEST_DATA_LOAD_RESULT", shared, true)
+    assert(not account.characters.Cold.completedMountQuests[shared], "a confirmed account quest is not personally recorded")
+    equal(markText(shared, true), env.ACCOUNT_COMPLETED_QUEST_NOTICE, "a stale record cannot name an alt for an account quest")
+    event("QUEST_LOG_UPDATE")
+    personal[71195] = true
+    event("PLAYER_LOGOUT")
+    assert(account.characters.Cold.completedMountQuests[71195], "switching character flushes the latest hidden flags")
+    personal[71196] = true
+    account.settings.showWarbandQuestProgress = false
+    probe.refreshWarbandQuestProgress()
+    for _, callback in ipairs(deferred) do callback() end
+    assert(not account.characters.Cold.completedMountQuests[71196], "queued snapshots respect opt-out")
 end

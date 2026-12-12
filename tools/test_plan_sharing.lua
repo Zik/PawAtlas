@@ -660,13 +660,14 @@ do
         MountAtlasAccountDB = { characters = characters, settings = settings },
         C_DateAndTime = { GetSecondsUntilDailyReset = function() return 500 end },
     }, { __index = _G })
-    local refreshes, tracker, broker = 0, 0, 0
+    local refreshes, tracker, broker, questNodes = 0, 0, 0, 0
     local warband = {
         mounts = { mount }, killStatistics = {}, lootFrequencies = { [42] = "daily" },
         lootFrequency = function() return "daily" end,
         addTranslations = function() end,
         refreshBossLockouts = function() end,
         refreshDetails = function() refreshes = refreshes + 1 end,
+        refreshOpenWarbandQuestNodes = function() questNodes = questNodes + 1 end,
         queueExpeditionStatsRefresh = function() tracker = tracker + 1 end,
         queuePlanBrokerStatsRefresh = function() broker = broker + 1 end,
     }
@@ -698,6 +699,7 @@ do
     counts = warband.planSummary(mount)
     assert(#warband.accountCharacters() == 0 and counts.total == 0 and counts.totalAttempts == 0)
     assert(warband.setWarbandCharacterHidden("Player-fixture", false) and warband.setWarbandCharacterHidden("Alt", false))
+    assert(questNodes == 4, "open quest marks update once for each change of character visibility")
     assert(settings.plannerCharacterGUID == nil and characters["Player-fixture"] == current and characters.Alt == alt)
     assert(warband.planSummary(mount).completedAttempts == 3)
     print("PawAtlas warband visibility passed: selection, login, summaries, preserved attempts and snapshots")

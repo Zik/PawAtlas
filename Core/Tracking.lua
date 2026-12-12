@@ -63,31 +63,6 @@ local function modeBoolean(getter, ...)
     if readable(value) and type(value) == "boolean" then return value end
 end
 
-local function warModeToggleStatus(api, desired)
-    if modeBoolean(IsInInstance) == true then return false, "instance" end
-    if inCombat() or modeBoolean(UnitAffectingCombat, "player") == true then return false, "combat" end
-    if desired == nil or not api.ToggleWarMode then return false, "unknown" end
-    local allowed = modeBoolean(api.CanToggleWarMode, not desired)
-    if allowed == true then return true end
-    if allowed == nil then return false, "unknown" end
-    if modeBoolean(api.CanToggleWarModeInArea) == false then return false, "area" end
-    return false, "restricted"
-end
-
-function atlas.warModeToggleStatus()
-    local api = C_PvP
-    return warModeToggleStatus(api, modeBoolean(api and api.IsWarModeDesired))
-end
-
--- Call only from a hardware click. Native permission checks own the location,
--- level and character restrictions; no desired state is predicted or persisted.
-function atlas.toggleWarMode()
-    local allowed, reason = atlas.warModeToggleStatus()
-    if not allowed then return false, reason end
-    C_PvP.ToggleWarMode()
-    return true
-end
-
 function atlas.currentCharacterModes()
     local api = C_PvP
     local result = {
@@ -95,7 +70,6 @@ function atlas.currentCharacterModes()
         warModeDesired = modeBoolean(api and api.IsWarModeDesired),
         chromieTimeActive = modeBoolean(C_PlayerInfo and C_PlayerInfo.IsPlayerInChromieTime),
     }
-    result.warModeCanToggle, result.warModeToggleReason = warModeToggleStatus(api, result.warModeDesired)
     if result.chromieTimeActive == true and UnitChromieTimeID then
         local id = UnitChromieTimeID("player")
         if validNumber(id) and id > 0 then
@@ -121,10 +95,9 @@ modeEvents:RegisterEvent("PLAYER_FLAGS_CHANGED")
 modeEvents:SetScript("OnEvent", function(_, event, unit)
     if (event == "UNIT_PHASE" or event == "PLAYER_FLAGS_CHANGED") and unit ~= "player" then return end
     local current = atlas.currentCharacterModes()
-    -- Rest-area and level changes can affect the tooltip even when the toggle stays blocked.
-    local changed = previousModes == nil or event == "PLAYER_UPDATE_RESTING" or event == "PLAYER_LEVEL_UP"
-    for _, key in ipairs({ "warModeActive", "warModeDesired", "warModeCanToggle", "warModeToggleReason",
-        "chromieTimeActive", "chromieTimeID", "chromieTimeName" }) do
+    -- Zone, combat, resting and level changes can affect Blizzard's open tooltip by themselves.
+    local changed = previousModes == nil or (event ~= "WAR_MODE_STATUS_UPDATE" and event ~= "PLAYER_FLAGS_CHANGED" and event ~= "UNIT_PHASE")
+    for _, key in ipairs({ "warModeActive", "warModeDesired", "chromieTimeActive", "chromieTimeID", "chromieTimeName" }) do
         if previousModes and current[key] ~= previousModes[key] then changed = true end
     end
     previousModes = current
@@ -586,6 +559,7 @@ function atlas.setWarbandCharacterHidden(guid, hidden)
     if hidden and type(saved) == "table" and saved.plannerCharacterGUID == guid then
         atlas.selectPlanCharacter(nil)
     end
+    if atlas.refreshOpenWarbandQuestNodes then atlas.refreshOpenWarbandQuestNodes() end
     if atlas.refreshDetails then atlas.refreshDetails() end
     return true
 end
@@ -1551,7 +1525,7 @@ local function restorePendingBossRewards(character, reloadingUI)
     end
 end
 
-local function savedDungeonExpiry(map, mode, time)
+function atlas.savedDungeonExpiry(map, mode, time)
     if not GetNumSavedInstances or not GetSavedInstanceInfo then return end
     local count = GetNumSavedInstances()
     if not validNumber(count) then return end
@@ -1570,7 +1544,7 @@ local function rewardLockExpiry(map, mode, raid, time, previous)
     if mode == 23 then
         -- Baseline Mythic uses a daily reset during Midnight Season 2.
         -- https://worldofwarcraft.blizzard.com/en-us/news/24294369/
-        return savedDungeonExpiry(map, mode, time) or previous or resetAt("daily") or time + 86400
+        return atlas.savedDungeonExpiry(map, mode, time) or previous or resetAt("daily") or time + 86400
     end
     return previous or time + 604800
 end

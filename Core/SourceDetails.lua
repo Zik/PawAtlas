@@ -1099,6 +1099,7 @@ local function guideLinks(mountID, text, points)
 end
 
 function atlas.sourceMountGuide(mount, choice)
+    if choice and choice.quantumCourser then return end
     local guide = atlas.mountGuides and atlas.mountGuides[mount.id]
     if not guide or guide.spell ~= mount.spell then return end
     if guide.byCovenant then return guide.byCovenant[choice and choice.covenantVariant] end
@@ -1276,7 +1277,79 @@ local function inBags(item)
     return ok and number(count) and count > 0
 end
 
+local function bagContainerRoute(mount, choice)
+    local route = choice and choice.classification
+    if not (route and route.state == "current" and C_Item and C_Item.GetItemCount) then return end
+    if route.key ~= "loot" and route.key ~= "event" and route.subtype ~= "Чёрный рынок" then return end
+    local view = choice.view or mount
+    return not (choice.contextOnly or choice.blackMarket or choice.tradingPost or choice.factionGift
+        or choice.separateSource or choice.quantumCourser or choice.keystoneChest or choice.calendarEntry or choice.islandExpedition
+        or choice.vendor and not choice.islandSalvage or atlas.islandSalvageMounts[mount.id] and not choice.islandSalvage
+        or view.lootContainer or view.contextOnly)
+end
+
+function atlas.heldSourceContainer(mount, choice, row)
+    if not row or not row.item or (row.basis ~= "open" and row.basis ~= "cage")
+        or not bagContainerRoute(mount, choice) or choice.islandSalvage then return end
+    local source = atlas.lootItems[mount.id]
+    if source and source.item == row.item and inBags(row.item) then return row, nil, row.item end
+end
+
+-- A single source can list several different openable items, including same-name holiday variants.
+-- Explicit links take precedence over names. Faction blocks only own the supplies they actually name.
+function atlas.heldSourceContainers(mount, choice, shownItem)
+    if not bagContainerRoute(mount, choice) then return end
+    if mount.availability then
+        if choice.classification.subtype ~= "Чёрный рынок" then return end
+        for _, route in ipairs(mount.availability.routes or {}) do
+            if route.kind == "blackmarketContainer" and route.container and inBags(route.container) then
+                local name = atlas.sourceItemInfo(route.container) or atlas.itemReferenceName(route.container)
+                return { { item = route.container, name = name, englishName = name } }
+            end
+        end
+        return
+    end
+    local stages = atlas.attemptStages[mount.id]
+    local reward = stages and stages.reward
+    local items = choice.islandSalvage or reward and reward.method == "USE" and reward.items
+    if not items or not choice.islandSalvage and #items < 2 then return end
+    local view = choice.view or mount
+    local source = atlas.normalizeSource(view.journalSourceOverride or view.journalSourceRaw or view.journalSource)
+    local linked, named = {}, {}
+    if not choice.islandSalvage then
+        for _, id in ipairs(items) do
+            if source:find("|Hitem:" .. id .. "%D") or source:find("{item:" .. id .. "%D") then linked[id] = true end
+        end
+        for line in source:gmatch("[^\n]+") do
+            local label = atlas.searchKey(line:match(":%s*(.-)%s*$") or line)
+            for _, alias in ipairs(reward.searchNames or {}) do
+                if label == atlas.searchKey(alias) then named[label] = true end
+            end
+        end
+    end
+    local rows
+    for _, id in ipairs(items) do
+        if id ~= shownItem and (not next(linked) or linked[id]) and inBags(id) then
+            local bag = choice.islandSalvage and atlas.islandSalvage.containers[id]
+            local name = bag and atlas.dataName(bag) or atlas.sourceItemInfo(id)
+            if linked[id] or not next(named) or name and named[atlas.searchKey(name)] then
+                name = name or atlas.itemReferenceName(id)
+                rows = rows or {}
+                rows[#rows + 1] = { item = id, name = name, englishName = name }
+            end
+        end
+    end
+    return rows
+end
+
 function atlas.heldAttemptItem(mount, choice, rowItem)
+    local reins = choice and choice.quantumCourser
+    if reins then
+        if (not rowItem or rowItem == reins.item) and C_Item and C_Item.GetItemCount and inBags(reins.item) then
+            return reins, nil, reins.item, reins.unique
+        end
+        return
+    end
     local stage = atlas.heldItemForMount(mount.id)
     if not stage or not (C_Item and C_Item.GetItemCount) then return end
     local route = choice and choice.classification
@@ -1857,7 +1930,11 @@ function atlas.legacySourceDetails(mount)
     -- A reused MountID must never inherit another spell's retired source.
     if not number(spell) then return end
     if unique and spell == unique.spell then return unique end
-    if type(detail) == "table" and spell == detail.spell then return detail end
+    if type(detail) == "table" and spell == detail.spell then
+        local chest = detail.seasonalKeystone and atlas.challengeLootContainers and atlas.challengeLootContainers[mount.id]
+        if chest and atlas.isActiveKeystoneInstance and atlas.isActiveKeystoneInstance(chest.instanceMap, chest.challengeMapID) then return end
+        return detail
+    end
 end
 
 function atlas.achievementIsFeat(id)

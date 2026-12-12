@@ -989,7 +989,13 @@ function atlas.makeSettings(parent)
         ui.setFont(guideAutoMarks.caption, 16)
         settingTooltip(guideAutoMarks, "Автоотметки в свитках",
             "PawAtlas пробует определить выполнение шагов по данным игры. Твои ручные отметки имеют приоритет.")
-        ui.fill(tooltipSection, 0, 143, 706, 1, ui.rule):SetAlpha(.65)
+        local warbandProgress = ui.accountCheckbox(tooltipSection, 368, 136, 338,
+            "Показывать прогресс заданий отряда", "showWarbandQuestProgress", atlas.refreshWarbandQuestProgress)
+        ui.setFont(warbandProgress.caption, 16)
+        warbandProgress.caption:SetMaxLines(2)
+        settingTooltip(warbandProgress, "Показывать прогресс заданий отряда",
+            "При наведении на задание показывает, кто из персонажей его выполнил.")
+        ui.fill(tooltipSection, 0, 183, 706, 1, ui.rule):SetAlpha(.65)
         local options = {}
         local function tooltipOption(x, y, width, label, key)
             local checkbox = ui.accountCheckbox(tooltipSection, x, y, width, label, key)
@@ -997,16 +1003,17 @@ function atlas.makeSettings(parent)
             checkbox.caption:SetMaxLines(2)
             options[key] = checkbox
         end
-        tooltipOption(0, 160, 338, "Скрывать полученных", "tooltipHideCollected")
-        tooltipOption(0, 200, 338, "Только активный план", "tooltipActivePlanOnly")
-        tooltipOption(368, 160, 338, "Показывать попытки", "tooltipShowAttempts")
-        tooltipOption(368, 200, 338, "Пустая строка перед блоком", "tooltipBlankLine")
+        tooltipOption(0, 200, 338, "Скрывать полученных", "tooltipHideCollected")
+        tooltipOption(0, 240, 338, "Только активный план", "tooltipActivePlanOnly")
+        tooltipOption(368, 200, 338, "Показывать попытки", "tooltipShowAttempts")
+        tooltipOption(368, 240, 338, "Пустая строка перед блоком", "tooltipBlankLine")
 
         function atlas.refreshGameTooltipSettings()
             local enabled = atlas.gameTooltipsEnabled()
             local alpha = enabled and 1 or .4
             gameTooltips:SetChecked(enabled)
             guideAutoMarks:SetChecked(atlas.guideAutoMarksEnabled())
+            warbandProgress:SetChecked(atlas.warbandQuestProgressEnabled())
             for key, checkbox in pairs(options) do
                 checkbox:SetChecked(atlas.gameTooltipOption(key))
                 checkbox:SetEnabled(enabled)
