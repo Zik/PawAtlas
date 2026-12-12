@@ -2369,7 +2369,7 @@ function atlas.refreshIslandExpeditionDetails(preparingCard)
     end
 end
 
-local planButton = ui.action(card, 526, 408, 134, 31, "В план", nil, function(self)
+local planButton = ui.action(summary.attemptFooter, 526, 8, 134, 31, "В план", nil, function(self)
     local mount = selected
     local planID = atlas.activePlanID()
     local choice = currentChoice()
