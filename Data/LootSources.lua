@@ -21,16 +21,16 @@ atlas.heldItemNotes = {
         englishText = "You can only carry one unhatched egg. A duplicate color won't reset your attempts.",
     },
     [157782] = {
-        text = "Начни {quest:50393:Дитя Па'ку} и отнеси яйцо на Вершину терродактилей.",
-        englishText = "Start {quest:50393:A Child of Pa'ku} and take the egg to Pterrordax Rise.",
+        text = "Начни {quest:50393} и отнеси яйцо на Вершину терродактилей.",
+        englishText = "Start {quest:50393} and take the egg to Pterrordax Rise.",
     },
     [174927] = {
         text = "Во время вторжения могу во Вечноцветущем доле используй лассо на палевом облачном змее.",
         englishText = "During a mogu assault, use the lasso on the Ivory Cloud Serpent in the Vale of Eternal Blossoms.",
     },
     [174230] = {
-        text = "Во Вечноцветущем доле {npcID:160711:Чжан Ку} обменяет чешуйку на маунта.",
-        englishText = "Trade the scale to {npcID:160711:Zhang Ku} in the Vale of Eternal Blossoms for the mount.",
+        text = "Во Вечноцветущем доле {npcID:160711} обменяет чешуйку на маунта.",
+        englishText = "Trade the scale to {npcID:160711} in the Vale of Eternal Blossoms for the mount.",
     },
     [187283] = {
         text = "Начни задание с кристалла и отнеси его Камнетворице в Приют хранителя.",
@@ -39,13 +39,14 @@ atlas.heldItemNotes = {
     [187181] = { ready = { item = 187182, name = "Проклевывающееся яйцо трупной мухи", englishName = "Hatching Corpsefly Egg" } },
     [187054] = {}, -- Lost Razorwing Eggs are returned to the nest, not incubated.
     [187281] = {
-        text = "Начни {quest:64528:Седло чащобника} и отнеси седло в Приют Хранителя.",
-        englishText = "Start {quest:64528:Wilderling Saddle} and take the saddle to Keeper's Respite.",
+        text = "Начни {quest:64528} и отнеси седло в Приют Хранителя.",
+        englishText = "Start {quest:64528} and take the saddle to Keeper's Respite.",
     },
     [187282] = {
         text = "Начни задание с сердечника и отнеси его Деосу в Приют хранителя.",
         englishText = "Start the quest from the core and take it to Deos in Keeper's Respite.",
     },
+    [226683] = {}, -- Malfunctioning Mechsuit, non-unique quest starter.
 }
 
 -- A barter reagent has a separate source from the mount sold by the vendor.
@@ -68,14 +69,14 @@ atlas.zoneDropNotes = {
         englishText = "Fish in schools in Northrend, Pandaria or Cataclysm zones. Casts in open water do not count." },
     [152912] = { route = "fishing",
         text = "Рыбачь в водоёмах Скверны на {zone:905:Аргусе}. Рыбный косяк не нужен.",
-        englishText = "Fish in fel pools on {zone:905:Argus}. You do not need a school of fish." },
+        englishText = "Fish in fel pools on {zone:905}. You do not need a school of fish." },
     [163131] = { route = "fishing",
         text = "Лови в морской воде у берегов Кул-Тираса или Зандалара.",
         englishText = "Fish in coastal waters around Kul Tiras or Zandalar." },
     -- https://warcraft.wiki.gg/wiki/Mail_Muncher
     [174653] = {
-        text = "Открывай почтовые ящики в жутких видениях Штормграда и Оргриммара. Если появится {npcID:160708:Письмоед}, победи его и забери добычу.",
-        englishText = "Open mailboxes in the Horrific Visions of Stormwind and Orgrimmar. If the {npcID:160708:Mail Muncher} appears, defeat it and loot it." },
+        text = "Открывай почтовые ящики в жутких видениях Штормграда и Оргриммара. Если появится {npcID:160708}, победи его и забери добычу.",
+        englishText = "Open mailboxes in the Horrific Visions of Stormwind and Orgrimmar. If the {npcID:160708} appears, defeat it and loot it." },
     -- https://worldofwarcraft.blizzard.com/en-us/news/19913791/623-patch-preview
     [133543] = { route = "event", text = "Может выпасть с любого босса подземелья в режиме путешествия во времени.",
         englishText = "Can drop from any Timewalking dungeon boss." },
@@ -83,8 +84,9 @@ atlas.zoneDropNotes = {
     [163575] = zoneCreatures,
     [163574] = zoneCreatures,
     [163573] = zoneCreatures,
-    [223265] = { text = "Проверяй кучи мусора в жутких видениях {zone:2403:Оргриммара} и {zone:2404:Штормграда}. Если появится {npcID:239581:Гнездящийся роевик}, победи его и забери добычу.",
-        englishText = "Search the trash piles in the revisited Horrific Visions of {zone:2403:Orgrimmar} and {zone:2404:Stormwind}. If the {npcID:239581:Nesting Swarmite} appears, defeat it and loot it." },
+    -- https://www.method.gg/guides/mounts/nesting-swarmite-mount-guide
+    [223265] = { text = "Проверяй кучи мусора в жутких видениях {zone:2403:Оргриммара} и {zone:2404:Штормграда}. Если появился {npcID:239581}, убей его и забери добычу.",
+        englishText = "Search the trash piles in the revisited Horrific Visions of {zone:2403:Orgrimmar} and {zone:2404:Stormwind}. If the {npcID:239581} appears, kill it and loot it." },
 }
 
 -- Retail salvage vendors and prices: https://www.wowhead.com/npc=161091 and
@@ -116,7 +118,6 @@ atlas.islandSalvage = {
 
 -- Spawn and loot conditions for the NPC, independent of its possible coordinates.
 -- https://www.wowhead.com/news/how-to-farm-for-the-beledars-spawn-mount-in-the-war-within-346104
--- https://www.wowhead.com/item=224553/beledars-attunement
 -- Stromgarde control phases are listed on the exact NPC coordinates in Rarity CE's BattleForAzeroth.lua.
 atlas.rareEncounterNotes = {
     -- https://warcraft.wiki.gg/wiki/Zandalari_Warbringer
@@ -146,34 +147,32 @@ atlas.rareEncounterNotes = {
     },
     -- https://warcraft.wiki.gg/wiki/Bonehoof_Tauralus
     [162586] = {
-        text = "Требуется активный спутник {npcID:162151:Ниина}.",
-        englishText = "{npcID:162151:Neena} must be your active companion.",
+        text = "Требуется активный спутник {npcID:162151}.",
+        englishText = "{npcID:162151} must be your active companion.",
     },
     -- https://warcraft.wiki.gg/wiki/Gieger
     [162741] = {
-        text = "Для призыва направь аниму в Дом Конструктов. Рядом с Гигером появится {npcID:162815:Последняя нить}. Потяни за неё, чтобы разбудить его.",
-        englishText = "Channel anima to the House of Constructs. Pull the {npcID:162815:Final Thread} next to Gieger to wake him up.",
+        text = "Для призыва направь аниму в Дом Конструктов. Рядом с Гигером появится {npcID:162815}. Потяни за неё, чтобы разбудить его.",
+        englishText = "Channel anima to the House of Constructs. Pull the {npcID:162815} next to Gieger to wake him up.",
     },
     -- https://warcraft.wiki.gg/wiki/Harika_the_Horrid
     [165290] = {
-        text = "Направь аниму на холм Сумрачной Крипты. Сбить Харику поможет {npcID:165327:Крылобой}.",
+        text = "Направь аниму на холм Сумрачной Крипты. Сбить Харику поможет {npcID:165327}.",
         englishText = "Channel anima to Wanecrypt Hill and help Wingsmash bring Harika down.",
     },
     -- https://warcraft.wiki.gg/wiki/Sabriel_the_Bonecleaver
     [168147] = {
-        text = "Для призыва направь аниму в Театр Боли и возьми {quest:58454:Задира}.",
-        englishText = "Channel anima to the Theater of Pain and accept {quest:58454:Spoiling For A Fight}.",
+        text = "Для призыва направь аниму в Театр Боли и возьми {quest:58454}.",
+        englishText = "Channel anima to the Theater of Pain and accept {quest:58454}.",
     },
     -- https://www.wowhead.com/npc=168647/valfir-the-unrelenting
     [168647] = {
-        text = "Направь аниму в Тирна Скитт. Подбери сияющее анимасемя рядом с Валфиром и сними его защиту способностью {spell:338045:Свет анимасемени}. Это может сделать и другой игрок Ночного народца.",
-        englishText = "Channel anima to Tirna Scithe. Pick up the Sparkling Animaseed near Valfir and use {spell:338045:Animaseed Light} to remove his veil. Another Night Fae player can do this too.",
+        text = "Направь аниму в Тирна Скитт. Подбери сияющее анимасемя рядом с Валфиром и сними его защиту способностью {spell:338045}. Это может сделать и другой игрок из ковенанта {covenant:3:Ночного народца}.",
+        englishText = "Channel anima to Tirna Scithe. Pick up the Sparkling Animaseed near Valfir and use {spell:338045} to remove his veil. Another {covenant:3} player can do this too.",
     },
     [207802] = {
         text = "Когда кристалл Беледар темнеет, рарка появляется в одной из отмеченных точек. Тёмная фаза длится 30 минут и повторяется каждые 3 часа. Шанс на маунта — раз в день на персонажа.",
         englishText = "When Beledar darkens, the rare appears at one of the marked locations. The dark phase lasts 30 minutes and repeats every 3 hours. Each character has one chance at the mount per day.",
-        hint = "На 23-м уровне известности у Арати Тайносводья можно купить {item:224553:Родство с Беледар}. Этот предмет показывает на карте, где сейчас находится рарка.",
-        englishHint = "At Renown 23 with the Hallowfall Arathi, you can buy {item:224553:Beledar's Attunement} to reveal the rare's current location on the map.",
     },
 }
 
@@ -200,8 +199,8 @@ atlas.protoformForgeMapID = 1970 -- Zereth Mortis, shared by all mount synthesis
 -- Mount forge unlock: https://www.wowhead.com/quest=64829 and https://www.wowhead.com/quest=65427
 atlas.protoformForgeQuest = {
     id = 64829, name = "В поисках Тали", englishName = "Finding Tahli",
-    tooltip = "Исследуй |cff9fddeb«Понимание сопранийского»|r, затем возьми задание у старейшины Амира в Зерет Мортисе.\n\nЗаверши цепочку заданием {quest:65427:Новый архитектор}, чтобы открыть кузню для создания маунтов.",
-    englishTooltip = "Research |cff9fddebSopranian Understanding|r, then accept the quest from Elder Amir in Zereth Mortis.\n\nComplete the quest line through {quest:65427:A New Architect} to unlock the forge for crafting mounts.",
+    tooltip = "Исследуй |cff9fddeb«Понимание сопранийского»|r, затем возьми задание у старейшины Амира в Зерет Мортисе.\n\nЗаверши цепочку заданием {quest:65427}, чтобы открыть кузню для создания маунтов.",
+    englishTooltip = "Research |cff9fddebSopranian Understanding|r, then accept the quest from Elder Amir in Zereth Mortis.\n\nComplete the quest line through {quest:65427} to unlock the forge for crafting mounts.",
 }
 atlas.protoformMountRecipes = {
     [187630] = { spell = 365064, slots = { {400, 188957}, {1, 189172}, {1, 189156} } },
@@ -391,8 +390,8 @@ atlas.guaranteedRewards = {
     [1645] = {
         rate = 1, item = 192807, method = "collection",
         reagent = { item = 209419, required = 20 },
-        condition = "Добудь останки с лейтенантов пламени в больших порталах «Сон наяву» во время Прилива Снов. Объедини 20 останков, чтобы получить {item:192807:Обновленный магмонт}.",
-        englishCondition = "Loot the remains from Flame Lieutenants in major Waking Dream portals during Dreamsurges. Combine 20 remains to create the {item:192807:Renewed Magmammoth}.",
+        condition = "Добудь останки с лейтенантов пламени в больших порталах «Сон наяву» во время Прилива Снов. Объедини 20 останков, чтобы получить {item:192807}.",
+        englishCondition = "Loot the remains from Flame Lieutenants in major Waking Dream portals during Dreamsurges. Combine 20 remains to create the {item:192807}.",
     },
     -- https://github.com/zarillion/handynotes-plugins/blob/17bebd289705e3580880d10327416976659d0ef2/plugins/11_TheWarWithin/zones/karesh.lua
     [2602] = {
@@ -439,8 +438,8 @@ atlas.guaranteedRewards = {
     [1449] = {
         rate = 1, item = 186489, method = "egg",
         reagent = { item = 187181, required = 1 },
-        condition = "Будучи некролордом, добудь яйцо с Мясокрыла в Кортии. Через 3 дня открой созревшее яйцо.",
-        englishCondition = "As a Necrolord, loot the egg from Fleshwing in Korthia. Open the hatched egg after 3 days.",
+        condition = "В ковенанте {covenant:4:Некролордов} добудь яйцо с Мясокрыла в Кортии. Через 3 дня открой созревшее яйцо.",
+        englishCondition = "As a {covenant:4:Necrolord}, loot the egg from Fleshwing in Korthia. Open the hatched egg after 3 days.",
     },
     -- Blizzard news24272110: one snack per week per account, combine four.
     [2950] = {
@@ -483,8 +482,8 @@ atlas.guaranteedRewards = {
     -- https://www.warcraftmounts.com/mounts/sundancer.php documents the expected conditional reward.
     [1307] = {
         rate = 1, item = 180773, personal = true, method = "summon",
-        condition = "По оценке игроков, шанс 100%, если победить, пока на тебе действует {spell:332461:Эхо Дреселия}. У остальных участников шанс ниже.",
-        englishCondition = "Players report a 100% chance if you win while your {spell:332461:Echo of Dresaelus} is active. Other participants have a lower chance.",
+        condition = "По оценке игроков, шанс 100%, если победить, пока на тебе действует {spell:332461}. У остальных участников шанс ниже.",
+        englishCondition = "Players report a 100% chance if you win while your {spell:332461} is active. Other participants have a lower chance.",
     },
     -- Rarity labels the other players' 1/100 estimate "Blind guess"; it is not a
     -- verified nonSummonerRate. The guaranteed route is the summoner's own lure.
@@ -507,7 +506,7 @@ atlas.guaranteedRewards = {
     [1493] = {
         rate = 1, item = 186483, personal = true, method = "quest",
         reagent = { item = 187282, required = 1 },
-        condition = "Кирии: добудь Невредимый сердечник аквилона и выполни его задание.",
+        condition = "{covenant:1}: добудь Невредимый сердечник аквилона и выполни его задание.",
     },
     -- Every COLLECTION entry in the imported catalog was reviewed individually.
     -- Amounts below are costs/turn-ins, never a probability of finding a reagent.
@@ -527,13 +526,13 @@ atlas.guaranteedRewards = {
     [1627] = {
         rate = 1, item = 192785, personal = true, method = "collection",
         reagent = { item = 204352, required = 50 },
-        condition = "Добудь слизь с финального босса изначальной бури у Ледокаменного хранилища в Запретном крае. Объедини 50 остатков, чтобы получить {item:192785:Липкий улиткоменталь}.",
+        condition = "Добудь слизь с финального босса изначальной бури у Ледокаменного хранилища в Запретном крае. Объедини 50 остатков, чтобы получить {item:192785}.",
     },
     -- https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/default/DB/Mounts/MistsOfPandaria.lua
     [537] = {
         rate = 1, item = 94290, personal = true, method = "quest",
         reagent = { item = 94288, required = 9999, hideLootMessage = true },
-        condition = "Отдай Ку'ме на острове Великанов 9999 огромных костей динозавра за задание {quest:32617:Гора огромных костей динозавра}.",
+        condition = "Отдай Ку'ме на острове Великанов 9999 огромных костей динозавра за задание {quest:32617}.",
     },
     -- Vendor rewards also require reputation, not merely the listed currency.
     -- https://www.icy-veins.com/wow/garrison-fishing-shack-guide
@@ -564,11 +563,11 @@ atlas.guaranteedRewards = {
     -- https://www.icy-veins.com/wow/midnight-mounts-patch1205
     [2779] = {
         rate = 1, item = 257225, personal = true, method = "encounter",
-        condition = "В месте проведения ритуалов «Разрушенный трон» ранга 2 или выше получи питомца {item:269836:Пухляш}. Призови его у куч мяса, победи боевую медведицу и накорми её, используя {item:242639:Почти свинина} ×5.",
+        condition = "В месте проведения ритуалов «Разрушенный трон» ранга 2 или выше получи питомца {item:269836}. Призови его у куч мяса, победи боевую медведицу и накорми её, используя {item:242639} ×5.",
     },
     [2961] = {
         rate = 1, item = 269828, personal = true, method = "encounter",
-        condition = "В «Разрушенном троне» найди {item:271999:Недостающая ритуальная свеча}, помести её на пустой череп, активируй ритуал и победи заражённого Бездной проклятого орла.",
+        condition = "В «Разрушенном троне» найди {item:271999}, помести её на пустой череп, активируй ритуал и победи заражённого Бездной проклятого орла.",
     },
 }
 
@@ -625,6 +624,7 @@ atlas.lootItems[2950] = { item = 269245, basis = "ingredient", required = 4,
 -- Daily/weekly limits are per character. Missing IDs have no verified classification.
 -- Do not infer a reset from an expansion, the rare flag, or a daily summoning quest.
 atlas.lootFrequencies = {
+    [3172] = "daily", -- The daily pays out a Stolen Present per character.
     -- Each eligible AQ trash corpse is a loot roll, not one roll per raid week.
     -- https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/bc8f0dba08f0012e0c38ede4f5810b9d0be225fb/DB/Mounts/Classic.lua
     -- https://www.wowhead.com/item=21218/blue-qiraji-resonating-crystal
@@ -731,6 +731,8 @@ atlas.lootFrequencies = {
     -- https://www.wowhead.com/news/fallen-charger-hotfix-update-now-has-daily-lockout-but-3-times-drop-rate-323417
     -- https://trueendgame.com/deepstar-aurelid/
     -- https://trueendgame.com/colossal-plaguespew-mawrat/
+    -- https://github.com/ATTWoWAddon/AllTheThings/blob/bab4c3ddab11ddec2143d3c589b29c51c9e0c4a2/db/Standard/Categories/Zones.lua#L123458-L123460
+    [803] = "daily", -- Mastercraft Gravewing: Gravewing Crystal from Stygian Stonecrusher
     [1434] = "daily", -- Deepstar Aurelid, including the summoner's guaranteed drop
     [1493] = "daily", -- Forsworn Aquilon: Intact Aquilon Core from Wild Worldcracker
     [1502] = "daily", -- Fallen Charger
@@ -799,10 +801,8 @@ atlas.lootFrequencies = {
 }
 
 -- These six arena bosses share one daily mount attempt (quest 62786).
--- https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/97bbcd1111332364fbb6c47bf57d052c1abc7aa0/DB/Mounts/Shadowlands.lua
 -- https://trueendgame.com/battle-bound-warhound/
--- Rarity CE v0.3.1: both Arachnoid Harvester NPC aliases use loot quest 55512.
--- https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/97bbcd1111332364fbb6c47bf57d052c1abc7aa0/DB/Mounts/BattleForAzeroth.lua
+-- Both Arachnoid Harvester NPC aliases use loot quest 55512.
 -- Defeating the Ascended Council (quest 60933) reveals one shared cache with its own loot flag (60977).
 atlas.sharedLootLockouts = { [1437] = "theaterOfPain", [1229] = "arachnoidHarvester", [1426] = "ascendedCouncil" }
 
@@ -899,7 +899,7 @@ end
 -- the reviewed sources did not establish a reliable current loot reset for them.
 
 -- BEGIN reward item metadata
--- Teaching effects: Blizzard ItemEffect / ItemXItemEffect, build 12.1.5.70688.
+-- Teaching effects: Blizzard ItemEffect / ItemXItemEffect, build 12.1.7.71423.
 -- Source alternatives: Rarity CE and SimpleArmory, pinned in tools/import_rares.py.
 -- Item names: actual ruRU item tooltips (locale7); English fallback: same-build ItemSparse.
 -- No probabilities: these IDs must not replace reagent/container attempt stages.
@@ -1875,7 +1875,7 @@ atlas.legacySources = {
     [125] = { spell = 30174, reviewed = "2026-11-11", history = "Торговая лавка — июнь 2024, февраль и сентябрь 2026", englishHistory = "Trading Post — June 2024, February and September 2026", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/24102309", "https://worldofwarcraft.blizzard.com/en-us/news/24246205", "https://worldofwarcraft.blizzard.com/en-us/news/24295383" }, tradingPost = true, references = { "https://www.bluetracker.gg/wow/topic/us-en/85662250-frequently-asked-questions-read-me/", "https://worldofwarcraft.blizzard.com/en-us/news/10734217/world-of-warcraft-trading-card-game" } },
     [169] = { state = "unavailable", source = "Недоступно для получения", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/mounts/pvp/unavailable.yml" }, spell = 37015, reviewed = "2026-11-07", period = "The Burning Crusade: 1-й сезон арены.", englishPeriod = "The Burning Crusade: Arena Season 1.", conditions = "Награда «Гладиатор» по итогам указанного сезона арены.", englishConditions = "Earn the Gladiator reward at the end of that Arena season.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/3039491/pvp-season-10-begins" }, historyKey = "pvp" },
     [199] = { state = "unavailable", source = "Недоступно для получения", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/mounts/01-the-burning-crusade/unavailable.yml" }, spell = 43688, reviewed = "2026-11-07", period = "The Burning Crusade: обновления 2.3–3.0.2 (2007–2008).", englishPeriod = "The Burning Crusade: patches 2.3–3.0.2 (2007–2008).", conditions = "Четвёртый сундук за спасение пленников в пределах таймера первоначального рейда Зул'Аман.", englishConditions = "The fourth hostage-rescue chest within the timer in the original Zul'Aman raid.", historyReferences = { "https://www.wowhead.com/wotlk/item=33809/amani-war-bear" }, historyKey = "loot" },
-    [201] = { state = "conditional", item = 33976, source = "Покупка доступна только персонажам, открывшим её на Хмельном фестивале 2007 года.", routes = { { kind = "vendor", item = 33976, npcs = { 24468, 24510 }, prerequisiteYear = 2007 } }, references = { "https://www.wowhead.com/guide/world-events/holidays/brewfest", "https://www.wowhead.com/item=33976/brewfest-ram" }, spell = 43899, reviewed = "2026-11-07", period = "Хмельной фестиваль 2007 года.", englishPeriod = "Brewfest 2007.", conditions = "Завершить задание «Скаковые бараны Хмельного фестиваля», которое начиналось со штампа «Почетный пивовар». Право покупки сохраняется у того же персонажа.", englishConditions = "Complete the Brewfest Riding Rams quest started by the Honorary Brewer Hand Stamp. Purchase access stays with that character.", historyReferences = { "https://www.wowhead.com/item=33976/brewfest-ram", "https://www.wowhead.com/quest=11400/brewfest-riding-rams", "https://www.wowhead.com/quest=11419/brewfest-riding-rams", "https://www.wowhead.com/item=33978" } },
+    [201] = { state = "conditional", item = 33976, source = "Покупка доступна только персонажам, открывшим её на Хмельном фестивале 2007 года.", routes = { { kind = "vendor", item = 33976, npcs = { 24468, 24510 }, prerequisiteYear = 2007, holiday = 372, prerequisiteQuests = { 11400, 11419 } } }, references = { "https://www.wowhead.com/guide/world-events/holidays/brewfest", "https://www.wowhead.com/item=33976/brewfest-ram" }, spell = 43899, reviewed = "2026-12-14", period = "Хмельной фестиваль 2007 года.", englishPeriod = "Brewfest 2007.", conditions = "Завершить задание «Скаковые бараны Хмельного фестиваля», которое начиналось со штампа «Почетный пивовар». Право покупки сохраняется у того же персонажа.", englishConditions = "Complete the Brewfest Riding Rams quest started by the Honorary Brewer Hand Stamp. Purchase access stays with that character.", historyReferences = { "https://www.wowhead.com/item=33976/brewfest-ram", "https://www.wowhead.com/quest=11400/brewfest-riding-rams", "https://www.wowhead.com/quest=11419/brewfest-riding-rams", "https://www.wowhead.com/item=33978" } },
     [207] = { state = "unavailable", source = "Недоступно для получения", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/mounts/pvp/unavailable.yml" }, spell = 44744, reviewed = "2026-11-07", period = "The Burning Crusade: 2-й сезон арены.", englishPeriod = "The Burning Crusade: Arena Season 2.", conditions = "Награда «Гладиатор» по итогам указанного сезона арены.", englishConditions = "Earn the Gladiator reward at the end of that Arena season.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/3039491/pvp-season-10-begins" }, historyKey = "pvp" },
     [223] = { state = "unavailable", source = "Недоступно для получения", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/mounts/pvp/unavailable.yml" }, spell = 49193, reviewed = "2026-11-07", period = "The Burning Crusade: 3-й сезон арены.", englishPeriod = "The Burning Crusade: Arena Season 3.", conditions = "Награда «Гладиатор» по итогам указанного сезона арены.", englishConditions = "Earn the Gladiator reward at the end of that Arena season.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/3039491/pvp-season-10-begins" }, historyKey = "pvp" },
     [224] = { spell = 49322, reviewed = "2026-12-04", history = "Прежняя программа «Пригласи друга»\nТорговая лавка — ноябрь 2023 и сентябрь 2026", englishHistory = "Former Recruit A Friend program\nTrading Post — November 2023 and September 2026", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/23127426/recruit-a-friend-is-now-live", "https://worldofwarcraft.blizzard.com/en-us/news/24022618", "https://worldofwarcraft.blizzard.com/en-us/news/24295383" }, tradingPost = true },
@@ -1929,7 +1929,7 @@ atlas.legacySources = {
     [759] = { state = "unavailable", source = "Недоступно для получения", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/mounts/pvp/unavailable.yml" }, spell = 186828, reviewed = "2026-11-07", period = "Warlords of Draenor: 1-й сезон арены.", englishPeriod = "Warlords of Draenor: Arena Season 1.", conditions = "Награда «Гладиатор» по итогам указанного сезона арены.", englishConditions = "Earn the Gladiator reward at the end of that Arena season.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/3039491/pvp-season-10-begins" }, historyKey = "pvp" },
     [760] = { state = "unavailable", source = "Недоступно для получения", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/mounts/pvp/unavailable.yml" }, spell = 189043, reviewed = "2026-11-07", period = "Warlords of Draenor: 2-й сезон арены.", englishPeriod = "Warlords of Draenor: Arena Season 2.", conditions = "Награда «Гладиатор» по итогам указанного сезона арены.", englishConditions = "Earn the Gladiator reward at the end of that Arena season.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/3039491/pvp-season-10-begins" }, historyKey = "pvp" },
     [761] = { state = "unavailable", source = "Недоступно для получения", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/mounts/pvp/unavailable.yml" }, spell = 189044, reviewed = "2026-11-07", period = "Warlords of Draenor: 3-й сезон арены.", englishPeriod = "Warlords of Draenor: Arena Season 3.", conditions = "Награда «Гладиатор» по итогам указанного сезона арены.", englishConditions = "Earn the Gladiator reward at the end of that Arena season.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/3039491/pvp-season-10-begins" }, historyKey = "pvp" },
-    [764] = { state = "conditional", item = 128422, source = "Награда за задание с осколком хаоса, полученным до выхода Legion.", routes = { { kind = "quest", item = 128422, quest = 40962, prerequisiteItem = 133762 } }, references = { "https://worldofwarcraft.blizzard.com/en-us/news/20175676/time-s-running-out", "https://www.wowhead.com/item=133762/remnant-of-chaos" }, spell = 189999, reviewed = "2026-11-07", period = "С обновления 6.2.3 до выхода Legion 30 августа 2016 года.", englishPeriod = "From patch 6.2.3 until Legion launched on August 30, 2016.", conditions = "Победить Архимонда на героической или эпохальной сложности и завершить задание с осколком хаоса.", englishConditions = "Defeat Archimonde on Heroic or Mythic and complete the Remnant of Chaos quest.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/20175676/time-s-running-out" } },
+    [764] = { state = "conditional", item = 128422, source = "Награда за задание с осколком хаоса, полученным до выхода Legion.", routes = { { kind = "quest", item = 128422, quest = 40962, startQuest = 40904, prerequisiteItem = 133762 } }, references = { "https://worldofwarcraft.blizzard.com/en-us/news/20175676/time-s-running-out", "https://www.wowhead.com/item=133762/remnant-of-chaos" }, spell = 189999, reviewed = "2026-12-14", period = "С обновления 6.2.3 до выхода Legion 30 августа 2016 года.", englishPeriod = "From patch 6.2.3 until Legion launched on August 30, 2016.", conditions = "Победить Архимонда на героической или эпохальной сложности и завершить задание с осколком хаоса.", englishConditions = "Defeat Archimonde on Heroic or Mythic and complete the Remnant of Chaos quest.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/20175676/time-s-running-out" } },
     [848] = { state = "unavailable", source = "Недоступно для получения", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/mounts/pvp/unavailable.yml" }, spell = 227986, reviewed = "2026-11-07", period = "Legion: 1-й сезон арены.", englishPeriod = "Legion: Arena Season 1.", conditions = "Награда «Гладиатор» по итогам указанного сезона арены.", englishConditions = "Earn the Gladiator reward at the end of that Arena season.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/3039491/pvp-season-10-begins" }, historyKey = "pvp" },
     [849] = { state = "unavailable", source = "Недоступно для получения", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/mounts/pvp/unavailable.yml" }, spell = 227988, reviewed = "2026-11-07", period = "Legion: 2-й сезон арены.", englishPeriod = "Legion: Arena Season 2.", conditions = "Награда «Гладиатор» по итогам указанного сезона арены.", englishConditions = "Earn the Gladiator reward at the end of that Arena season.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/3039491/pvp-season-10-begins" }, historyKey = "pvp" },
     [850] = { state = "unavailable", source = "Недоступно для получения", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/mounts/pvp/unavailable.yml" }, spell = 227989, reviewed = "2026-11-07", period = "Legion: 3-й сезон арены.", englishPeriod = "Legion: Arena Season 3.", conditions = "Награда «Гладиатор» по итогам указанного сезона арены.", englishConditions = "Earn the Gladiator reward at the end of that Arena season.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/3039491/pvp-season-10-begins" }, historyKey = "pvp" },
@@ -1956,8 +1956,8 @@ atlas.legacySources = {
     [1265] = { state = "unavailable", source = "Недоступно для получения", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://worldofwarcraft.blizzard.com/en-gb/news/23529209/shadowlands-content-update-notes" }, spell = 302143, reviewed = "2026-11-07", period = "Battle for Azeroth: обновление 8.3 до выхода Shadowlands в ноябре 2020 года.", englishPeriod = "Battle for Azeroth: patch 8.3 until Shadowlands launched in November 2020.", conditions = "Победить Н'Зота на героической или эпохальной сложности и завершить «Заблудшая стая».", englishConditions = "Defeat N'Zoth on Heroic or Mythic and complete Lost Flight.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-gb/news/23529209/shadowlands-content-update-notes" } },
     [1266] = { spell = 302361, reviewed = "2026-11-11", history = "Магазин — август 2019\nТорговая лавка — март 2024 и сентябрь 2026", englishHistory = "In-Game Shop — August 2019\nTrading Post — March 2024 and September 2026", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/23086690", "https://news.blizzard.com/en-us/article/24064542/green-is-good-during-marchs-trading-post", "https://worldofwarcraft.blizzard.com/en-us/news/24295383" }, tradingPost = true },
     [1267] = { spell = 302362, reviewed = "2026-11-11", history = "Магазин — август 2019\nТорговая лавка — март 2024 и сентябрь 2026", englishHistory = "In-Game Shop — August 2019\nTrading Post — March 2024 and September 2026", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/23086690", "https://news.blizzard.com/en-us/article/24064542/green-is-good-during-marchs-trading-post", "https://worldofwarcraft.blizzard.com/en-us/news/24295383" }, tradingPost = true },
-    [1287] = { state = "conditional", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://www.wowhead.com/news/blizzard-clarifies-availability-of-previous-recruit-a-friend-reward-track-332019", "https://www.warcraftmounts.com/mount.php?mountid=1179" }, spell = 307256, reviewed = "2026-11-07", period = "Старая программа «Пригласи друга»: набор рекрутов до 21 марта 2023 года.", englishPeriod = "Previous Recruit A Friend track: recruits added before March 21, 2023.", conditions = "Девять оплаченных месяцев рекрутов; старая цепочка сохранялась для непрерывно активных прежних рекрутов.", englishConditions = "Nine paid recruit-months; the old track remained for continuously active previous recruits.", historyReferences = { "https://www.wowhead.com/news/blizzard-clarifies-availability-of-previous-recruit-a-friend-reward-track-332019", "https://www.warcraftmounts.com/mount.php?mountid=1179" } },
-    [1288] = { state = "conditional", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://www.wowhead.com/news/blizzard-clarifies-availability-of-previous-recruit-a-friend-reward-track-332019", "https://www.warcraftmounts.com/mount.php?mountid=1180" }, spell = 307263, reviewed = "2026-11-07", period = "Старая программа «Пригласи друга»: набор рекрутов до 21 марта 2023 года.", englishPeriod = "Previous Recruit A Friend track: recruits added before March 21, 2023.", conditions = "Три оплаченных месяца рекрутов; старая цепочка сохранялась для непрерывно активных прежних рекрутов.", englishConditions = "Three paid recruit-months; the old track remained for continuously active previous recruits.", historyReferences = { "https://www.wowhead.com/news/blizzard-clarifies-availability-of-previous-recruit-a-friend-reward-track-332019", "https://www.warcraftmounts.com/mount.php?mountid=1180" } },
+    [1287] = { state = "conditional", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://www.wowhead.com/news/blizzard-clarifies-availability-of-previous-recruit-a-friend-reward-track-332019", "https://www.warcraftmounts.com/mount.php?mountid=1179", "https://news.blizzard.com/en-us/article/24319209/get-the-world-of-warcraft-celebration-bundle" }, spell = 307256, reviewed = "2026-12-14", period = "Старая программа «Пригласи друга»: набор рекрутов до 21 марта 2023 года.", englishPeriod = "Previous Recruit A Friend track: recruits added before March 21, 2023.", conditions = "Девять оплаченных месяцев рекрутов; старая цепочка сохранялась для непрерывно активных прежних рекрутов.", englishConditions = "Nine paid recruit-months; the old track remained for continuously active previous recruits.", historyReferences = { "https://www.wowhead.com/news/blizzard-clarifies-availability-of-previous-recruit-a-friend-reward-track-332019", "https://www.warcraftmounts.com/mount.php?mountid=1179" } },
+    [1288] = { state = "conditional", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://www.wowhead.com/news/blizzard-clarifies-availability-of-previous-recruit-a-friend-reward-track-332019", "https://www.warcraftmounts.com/mount.php?mountid=1180", "https://news.blizzard.com/en-us/article/24319209/get-the-world-of-warcraft-celebration-bundle" }, spell = 307263, reviewed = "2026-12-14", period = "Старая программа «Пригласи друга»: набор рекрутов до 21 марта 2023 года.", englishPeriod = "Previous Recruit A Friend track: recruits added before March 21, 2023.", conditions = "Три оплаченных месяца рекрутов; старая цепочка сохранялась для непрерывно активных прежних рекрутов.", englishConditions = "Three paid recruit-months; the old track remained for continuously active previous recruits.", historyReferences = { "https://www.wowhead.com/news/blizzard-clarifies-availability-of-previous-recruit-a-friend-reward-track-332019", "https://www.warcraftmounts.com/mount.php?mountid=1180" } },
     [1312] = { state = "unavailable", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://www.warcraftmounts.com/mount.php?mountid=1553", "https://www.warcraftmounts.com/mount.php?mountid=1554" }, source = "Недоступно для получения", spell = 315132, reviewed = "2026-11-07", period = "Акция годовой подписки, начавшаяся в 2022 году.", englishPeriod = "Annual subscription promotion introduced in 2022.", conditions = "Оформить подходящую подписку на 12 месяцев или иметь действующую годовую подписку в период акции.", englishConditions = "Purchase the eligible 12-month subscription, or hold a qualifying recurring annual subscription during the offer.", historyReferences = { "https://www.warcraftmounts.com/mount.php?mountid=1553", "https://www.warcraftmounts.com/mount.php?mountid=1554" }, historyKey = "promotion" },
     [1363] = { state = "unavailable", source = "Недоступно для получения", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/mounts/pvp/unavailable.yml" }, spell = 332400, reviewed = "2026-11-07", period = "Shadowlands: 1-й сезон арены.", englishPeriod = "Shadowlands: Arena Season 1.", conditions = "50 побед в рейтинговой арене 3 на 3 на ранге «Элита» в указанном сезоне.", englishConditions = "Win 50 rated 3v3 Arena games at Elite rank during that season.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-gb/news/24215413" }, historyKey = "pvp" },
     [1424] = { state = "unavailable", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://www.warcraftmounts.com/mount.php?mountid=1339" }, source = "Недоступно для получения", spell = 341821, reviewed = "2026-11-07", period = "Наборы к 30-летию Blizzard, до 20 февраля 2022 года.", englishPeriod = "Blizzard 30th anniversary packs, until February 20, 2022.", conditions = "Купить Heroic Pack или Epic Pack юбилейного набора Blizzard.", englishConditions = "Purchase the Heroic or Epic Blizzard anniversary pack.", historyReferences = { "https://www.warcraftmounts.com/mount.php?mountid=1339" }, historyKey = "purchase" },
@@ -1966,7 +1966,7 @@ atlas.legacySources = {
     [1517] = { spell = 358072, reviewed = "2026-12-04", history = "BlizzCon 2023. Маунта получали владельцы комплекта Legendary и билета на очное мероприятие.", englishHistory = "BlizzCon 2023. The mount came with the Legendary Pack or a ticket to attend in person.", historyReferences = { "https://news.blizzard.com/en-us/article/24009160/the-blizzcon-collection-is-on-sale-now" } },
     [1552] = { state = "unavailable", source = "Недоступно для получения", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/mounts/08-shadowlands/unavailable.yml" }, spell = 359545, reviewed = "2026-11-07", period = "Shadowlands: обновление 9.2 до выхода Dragonflight в ноябре 2022 года.", englishPeriod = "Shadowlands: patch 9.2 until Dragonflight launched in November 2022.", conditions = "Победить Тюремщика на героической или эпохальной сложности и завершить задание с его наградой.", englishConditions = "Defeat the Jailer on Heroic or Mythic and complete the reward quest.", historyReferences = { "https://news.blizzard.com/en-gb/article/23850853/updated-nov-17-things-to-do-in-the-shadowlands-when-you-re-mostly-dead" } },
     [1572] = { state = "unavailable", source = "Недоступно для получения", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/mounts/pvp/unavailable.yml" }, spell = 365559, reviewed = "2026-11-07", period = "Shadowlands: 3-й сезон арены.", englishPeriod = "Shadowlands: Arena Season 3.", conditions = "50 побед в рейтинговой арене 3 на 3 на ранге «Элита» в указанном сезоне.", englishConditions = "Win 50 rated 3v3 Arena games at Elite rank during that season.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-gb/news/24215413" }, historyKey = "pvp" },
-    [1576] = { state = "conditional", item = 190170, source = "Покупка за 3 древних бронзовых слитка, сохранённых с 4-го сезона Dragonflight.", routes = { { kind = "vendor", item = 190170, reagent = 213089, required = 3 } }, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://www.wowhead.com/item=190170/jigglesworth-sr", "https://news.blizzard.com/en-us/article/24073146/dragonflight-season-4-is-now-live" }, spell = 366791, reviewed = "2026-11-07", period = "4-й сезон Shadowlands (2022); повторно — 4-й сезон Dragonflight (2024).", englishPeriod = "Shadowlands Season 4 (2022); again in Dragonflight Season 4 (2024).", conditions = "Пройти три судьбоносных рейда Shadowlands на обычной сложности или выше; в Dragonflight — покупка за 3 слитка.", englishConditions = "Clear all three Fated Shadowlands raids on Normal or higher; in Dragonflight, purchase for 3 Bullion.", historyReferences = { "https://news.blizzard.com/en-gb/article/23850853/updated-nov-17-things-to-do-in-the-shadowlands-when-you-re-mostly-dead", "https://news.blizzard.com/en-us/article/24073146/dragonflight-season-4-is-now-live" } },
+    [1576] = { state = "conditional", item = 190170, source = "Покупка за 3 древних бронзовых слитка, сохранённых с 4-го сезона Dragonflight.", routes = { { kind = "vendor", item = 190170, reagent = 213089, required = 3 } }, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://www.wowhead.com/item=190170/jigglesworth-sr", "https://news.blizzard.com/en-us/article/24073146/dragonflight-season-4-is-now-live" }, spell = 366791, reviewed = "2026-12-14", period = "4-й сезон Shadowlands (2022); повторно — 4-й сезон Dragonflight (2024).", englishPeriod = "Shadowlands Season 4 (2022); again in Dragonflight Season 4 (2024).", conditions = "Достижение: |cffffd200|Hachievement:15684|h[Судьбоносные рейды Темных Земель]|h|r", englishConditions = "Achievement: |cffffd200|Hachievement:15684|h[Fates of the Shadowlands Raids]|h|r", historyReferences = { "https://news.blizzard.com/en-gb/article/23850853/updated-nov-17-things-to-do-in-the-shadowlands-when-you-re-mostly-dead", "https://news.blizzard.com/en-us/article/24073146/dragonflight-season-4-is-now-live" }, historyKey = "achievement" },
     [1577] = { spell = 366962, reviewed = "2026-11-11", history = "Магазин — 1–31 марта 2024\nТорговая лавка — сентябрь 2026", englishHistory = "In-Game Shop — March 1–31, 2024\nTrading Post — September 2026", historyReferences = { "https://worldofwarcraft.blizzard.com/en-gb/news/24064543", "https://worldofwarcraft.blizzard.com/en-us/news/24295383" }, tradingPost = true },
     [1579] = { spell = 367620, reviewed = "2026-12-04", history = "С декабря 2024 года маунта выдавали за покупку отдельных устройств Razer к 20-летию WoW. В январе 2026 года Razer разыграла ещё 100 экземпляров.", englishHistory = "From December 2024, select Razer devices came with this WoW 20th Anniversary mount. Razer gave away another 100 in January 2026.", historyReferences = { "https://news.blizzard.com/en-gb/article/24167166", "https://gleam.io/giveaways/NTMlJ" } },
     [1583] = { spell = 367875, reviewed = "2026-11-11", history = "Магазин — июль 2023", englishHistory = "In-Game Shop — July 2023", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/23978156" } },
@@ -2026,7 +2026,7 @@ atlas.legacySources = {
     [2240] = { state = "unavailable", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://worldofwarcraft.blizzard.com/en-us/news/24166265" }, source = "Недоступно для получения", spell = 457656, reviewed = "2026-11-07", period = "Plunderstorm: январь–февраль 2025 года, до выхода обновления 11.1.", englishPeriod = "Plunderstorm: January–February 2025, until patch 11.1 launched.", conditions = "Покупка за добычу в магазине наград Plunderstorm.", englishConditions = "Purchase with Plunder from the Plunderstore.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-us/news/24166265" }, historyKey = "purchase" },
     [2255] = { spell = 459784, reviewed = "2026-12-04", history = "Китай, 2025 год. Феникс был одним из возможных призов в коробке Ландро. В коробку 2026 года он не входил.", englishHistory = "Mainland China, 2025. The phoenix was a possible prize in Landro’s Loot Box. The 2026 box did not include it.", historyReferences = { "https://wow.blizzard.cn/news/20250114/40570_1206486.html", "https://news.17173.com/content/01292026/143628754.shtml" } },
     [2259] = { state = "unavailable", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://www.warcraftmounts.com/mount.php?mountid=1818", "https://www.warcraftmounts.com/mount.php?mountid=1735" }, source = "Недоступно для получения", spell = 463025, reviewed = "2026-11-07", period = "Акция годовой подписки, начавшаяся в 2024 году.", englishPeriod = "Annual subscription promotion introduced in 2024.", conditions = "Оформить подходящую подписку на 12 месяцев или иметь действующую годовую подписку в период акции.", englishConditions = "Purchase the eligible 12-month subscription, or hold a qualifying recurring annual subscription during the offer.", historyReferences = { "https://www.warcraftmounts.com/mount.php?mountid=1818", "https://www.warcraftmounts.com/mount.php?mountid=1735" }, historyKey = "promotion" },
-    [2261] = { state = "conditional", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://news.blizzard.com/en-us/article/24316098/join-the-world-of-warcraft-22nd-anniversary-celebration", "https://www.icy-veins.com/wow/coldflame-tempest-mount-guide" }, spell = 463133, reviewed = "2026-12-01", period = "Во время празднования годовщины WoW в Танарисе.", englishPeriod = "During the WoW anniversary celebration in Tanaris.", conditions = "Выполнить восемь критериев достижения «Славные двадцать лет» во время события.", englishConditions = "Complete the eight anniversary achievements for A Cool Twenty Years during the event.", historyReferences = { "https://news.blizzard.com/en-us/article/24316098/join-the-world-of-warcraft-22nd-anniversary-celebration", "https://www.icy-veins.com/wow/coldflame-tempest-mount-guide" } },
+    [2261] = { state = "conditional", temporary = true, references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://news.blizzard.com/en-us/article/24316098/join-the-world-of-warcraft-22nd-anniversary-celebration", "https://www.icy-veins.com/wow/coldflame-tempest-mount-guide" }, spell = 463133, reviewed = "2026-12-14", period = "Во время празднования годовщины WoW в Танарисе.", englishPeriod = "During the WoW anniversary celebration in Tanaris.", conditions = "Выполнить восемь критериев достижения «Славные двадцать лет» во время события.", englishConditions = "Complete the eight anniversary achievements for A Cool Twenty Years during the event.", historyReferences = { "https://news.blizzard.com/en-us/article/24316098/join-the-world-of-warcraft-22nd-anniversary-celebration", "https://www.icy-veins.com/wow/coldflame-tempest-mount-guide" } },
     [2262] = { spell = 464443, reviewed = "2026-12-04", history = "Китай, август–октябрь 2024 года. В честь возвращения WoW Retail маунта бесплатно забирали в магазине Battle.net или в игре.", englishHistory = "Mainland China, August–October 2024. Players claimed this free welcome-back mount through Battle.net or the in-game shop when WoW Retail relaunched.", historyReferences = { "https://wow.blizzard.cn/news/23850855/", "https://news.17173.com/content/10092024/021509083.shtml" } },
     [2265] = { state = "unknown", reviewReason = "returningShopOffer", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://www.warcraftmounts.com/mount.php?mountid=1819" }, spell = 465235, reviewed = "2026-11-07" },
     [2298] = { state = "unavailable", source = "Недоступно для получения", references = { "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/mounts/pvp/unavailable.yml" }, spell = 466144, reviewed = "2026-11-07", period = "The War Within: 2-й сезон арены.", englishPeriod = "The War Within: Arena Season 2.", conditions = "50 побед в рейтинговой арене 3 на 3 на ранге «Элита» в указанном сезоне.", englishConditions = "Win 50 rated 3v3 Arena games at Elite rank during that season.", historyReferences = { "https://worldofwarcraft.blizzard.com/en-gb/news/24215413" }, historyKey = "pvp" },
@@ -2117,65 +2117,24 @@ atlas.legacySources = {
 
 -- BEGIN acquisition route metadata
 -- Reviewed alternatives supplement the journal without assigning rates to direct rewards.
--- The gift item's use teaches the other faction; it is distinct from the directly learned reward.
-atlas.factionMountGifts = {
-    -- https://www.wowhead.com/ru/item=207057
-    [1776] = { spell = 414316, item = 207057, faction = "Alliance", basis = "teaching", quality = 4,
-        icon = "Interface\\Icons\\ability_mount_whitedirewolf",
-        name = "Дар белого боевого волка", englishName = "Gift of the White War Wolf" },
-    -- https://www.wowhead.com/ru/item=207083
-    [1777] = { spell = 414323, item = 207083, faction = "Horde", basis = "teaching", quality = 4,
-        icon = "Interface\\Icons\\inv_misc_elitegryphon",
-        name = "Дар прожорливого черного грифона", englishName = "Gift of the Ravenous Black Gryphon" },
-}
-
 -- Raid quantities are group loot, not the probability that one player receives a mount.
 -- Historical event drops must not count as active acquisition routes.
 atlas.rewardDropRoutes = {
-    [125] = { method = "NPC", item = 23720, sourceKind = "Добыча", routes = { { boss = "Обитатель пещер Зашедшей Луны", englishBoss = "Lunarfall Cavedweller", place = "Зашедшая Луна", englishPlace = "Lunarfall", map = 582, npc = 85715, sourceKind = "Добыча", placeKind = "Гарнизон", faction = "Alliance" }, { boss = "Обитатель ледяных пещер", englishBoss = "Frostdeep Cavedweller", place = "Ледяные скалы", englishPlace = "Frostwall", map = 590, npc = 81171, sourceKind = "Добыча", placeKind = "Гарнизон", faction = "Horde" } }, condition = "Рыбацкая хижина третьего уровня. Поймай рыбу-приманку и призови обитателя пещер.", references = { "https://www.wowhead.com/guide/garrisons/buildings/guide-to-the-garrison-fishing-shack", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/97bbcd1111332364fbb6c47bf57d052c1abc7aa0/DB/Mounts/WarlordsOfDraenor.lua" }, reviewed = "2026-11-07" },
+    [125] = { method = "NPC", item = 23720, sourceKind = "Добыча", routes = { { boss = "Обитатель пещер Зашедшей Луны", englishBoss = "Lunarfall Cavedweller", place = "Зашедшая Луна", englishPlace = "Lunarfall", map = 582, npc = 85715, sourceKind = "Добыча", placeKind = "Гарнизон", faction = "Alliance" }, { boss = "Обитатель ледяных пещер", englishBoss = "Frostdeep Cavedweller", place = "Ледяные скалы", englishPlace = "Frostwall", map = 590, npc = 81171, sourceKind = "Добыча", placeKind = "Гарнизон", faction = "Horde" } }, condition = "Рыбацкая хижина третьего уровня. Поймай рыбу-приманку и призови обитателя пещер.", references = { "https://www.wowhead.com/guide/garrisons/buildings/guide-to-the-garrison-fishing-shack", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/7af9f7a6d199b6d20e621a51a6369be0dc857c8c/DB/Mounts/WarlordsOfDraenor.lua" }, reviewed = "2026-11-07" },
     [312] = { method = "NPC", item = 46109, sourceKind = "Добыча", routes = { { boss = "Обитатель пещер Зашедшей Луны", englishBoss = "Lunarfall Cavedweller", place = "Зашедшая Луна", englishPlace = "Lunarfall", map = 582, npc = 85715, sourceKind = "Добыча", placeKind = "Гарнизон", faction = "Alliance" }, { boss = "Обитатель ледяных пещер", englishBoss = "Frostdeep Cavedweller", place = "Ледяные скалы", englishPlace = "Frostwall", map = 590, npc = 81171, sourceKind = "Добыча", placeKind = "Гарнизон", faction = "Horde" } }, condition = "Рыбацкая хижина третьего уровня. Поймай рыбу-приманку и призови обитателя пещер.", references = { "https://www.wowhead.com/guide/garrisons/buildings/guide-to-the-garrison-fishing-shack", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/issues/149" }, counterKey = "mount:312:garrison", reviewed = "2026-11-27" },
-    [1808] = { method = "SPECIAL", item = 209947, boss = "Сундук семени Сна", englishBoss = "Dreamseed Cache", place = "Изумрудный Сон", englishPlace = "Emerald Dream", map = 2200, sourceKind = "Добыча", placeKind = "Открытый мир", condition = "Награда за участие в выращивании гигантского семени Сна.", references = { "https://worldofwarcraft.blizzard.com/en-us/news/24017020", "https://www.wowhead.com/object=406139/dreamseed-cache", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/97bbcd1111332364fbb6c47bf57d052c1abc7aa0/DB/Mounts/Dragonflight.lua" }, reviewed = "2026-11-07" },
-    [1810] = { method = "SPECIAL", item = 209950, boss = "Сундук семени Сна", englishBoss = "Dreamseed Cache", place = "Изумрудный Сон", englishPlace = "Emerald Dream", map = 2200, sourceKind = "Добыча", placeKind = "Открытый мир", condition = "Награда за участие в выращивании гигантского семени Сна.", references = { "https://worldofwarcraft.blizzard.com/en-us/news/24017020", "https://www.wowhead.com/object=406139/dreamseed-cache", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/97bbcd1111332364fbb6c47bf57d052c1abc7aa0/DB/Mounts/Dragonflight.lua" }, reviewed = "2026-11-07" },
-    [1816] = { method = "SPECIAL", item = 210058, boss = "Сундук семени Сна", englishBoss = "Dreamseed Cache", place = "Изумрудный Сон", englishPlace = "Emerald Dream", map = 2200, sourceKind = "Добыча", placeKind = "Открытый мир", condition = "Награда за участие в выращивании гигантского семени Сна.", references = { "https://worldofwarcraft.blizzard.com/en-us/news/24017020", "https://www.wowhead.com/object=406139/dreamseed-cache", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/97bbcd1111332364fbb6c47bf57d052c1abc7aa0/DB/Mounts/Dragonflight.lua" }, reviewed = "2026-11-07" },
-    [1817] = { method = "SPECIAL", item = 210057, boss = "Сундук семени Сна", englishBoss = "Dreamseed Cache", place = "Изумрудный Сон", englishPlace = "Emerald Dream", map = 2200, sourceKind = "Добыча", placeKind = "Открытый мир", condition = "Награда за участие в выращивании гигантского семени Сна.", references = { "https://worldofwarcraft.blizzard.com/en-us/news/24017020", "https://www.wowhead.com/object=406139/dreamseed-cache", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/97bbcd1111332364fbb6c47bf57d052c1abc7aa0/DB/Mounts/Dragonflight.lua" }, reviewed = "2026-11-07" },
-    [1833] = { method = "SPECIAL", item = 210769, boss = "Сундук семени Сна", englishBoss = "Dreamseed Cache", place = "Изумрудный Сон", englishPlace = "Emerald Dream", map = 2200, sourceKind = "Добыча", placeKind = "Открытый мир", condition = "Награда за участие в выращивании гигантского семени Сна.", references = { "https://worldofwarcraft.blizzard.com/en-us/news/24017020", "https://www.wowhead.com/object=406139/dreamseed-cache", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/97bbcd1111332364fbb6c47bf57d052c1abc7aa0/DB/Mounts/Dragonflight.lua" }, reviewed = "2026-11-07" },
-    [1835] = { method = "SPECIAL", item = 210775, boss = "Сундук семени Сна", englishBoss = "Dreamseed Cache", place = "Изумрудный Сон", englishPlace = "Emerald Dream", map = 2200, sourceKind = "Добыча", placeKind = "Открытый мир", condition = "Награда за участие в выращивании гигантского семени Сна.", references = { "https://worldofwarcraft.blizzard.com/en-us/news/24017020", "https://www.wowhead.com/object=406139/dreamseed-cache", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/97bbcd1111332364fbb6c47bf57d052c1abc7aa0/DB/Mounts/Dragonflight.lua" }, reviewed = "2026-11-07" },
-    [2293] = { method = "NPC", item = 229955, boss = "Стимулирующий реагент Мрачных Минеров", englishBoss = "Darkfuse Precipitant", place = "Нижняя Шахта", englishPlace = "Undermine", map = 2346, npc = 231310, sourceKind = "Рарка", placeKind = "Открытый мир", replacesJournalKind = "Квест", references = { "https://www.wowhead.com/npc=231310", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/97bbcd1111332364fbb6c47bf57d052c1abc7aa0/DB/Mounts/TheWarWithin.lua" }, reviewed = "2026-11-07" },
-    [2842] = { method = "ENCOUNTER", item = 263222, boss = "Нуллэй", englishBoss = "Nullaeus", place = "Пик мучений", englishPlace = "Torment's Rise", map = 2507, npc = 252101, sourceKind = "Босс", placeKind = "Вылазка", replacesJournalKind = "Достижение", sinceInterface = 120100, previousSource = "achievement", references = { "https://www.wowhead.com/item=263222/arcanovoid-construct", "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/97bbcd1111332364fbb6c47bf57d052c1abc7aa0/DB/Mounts/Midnight.lua" }, reviewed = "2026-11-07" },
+    [1808] = { method = "SPECIAL", item = 209947, boss = "Сундук семени Сна", englishBoss = "Dreamseed Cache", place = "Изумрудный Сон", englishPlace = "Emerald Dream", map = 2200, sourceKind = "Добыча", placeKind = "Открытый мир", condition = "Награда за участие в выращивании гигантского семени Сна.", references = { "https://worldofwarcraft.blizzard.com/en-us/news/24017020", "https://www.wowhead.com/object=406139/dreamseed-cache", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/7af9f7a6d199b6d20e621a51a6369be0dc857c8c/DB/Mounts/Dragonflight.lua" }, reviewed = "2026-11-07" },
+    [1810] = { method = "SPECIAL", item = 209950, boss = "Сундук семени Сна", englishBoss = "Dreamseed Cache", place = "Изумрудный Сон", englishPlace = "Emerald Dream", map = 2200, sourceKind = "Добыча", placeKind = "Открытый мир", condition = "Награда за участие в выращивании гигантского семени Сна.", references = { "https://worldofwarcraft.blizzard.com/en-us/news/24017020", "https://www.wowhead.com/object=406139/dreamseed-cache", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/7af9f7a6d199b6d20e621a51a6369be0dc857c8c/DB/Mounts/Dragonflight.lua" }, reviewed = "2026-11-07" },
+    [1816] = { method = "SPECIAL", item = 210058, boss = "Сундук семени Сна", englishBoss = "Dreamseed Cache", place = "Изумрудный Сон", englishPlace = "Emerald Dream", map = 2200, sourceKind = "Добыча", placeKind = "Открытый мир", condition = "Награда за участие в выращивании гигантского семени Сна.", references = { "https://worldofwarcraft.blizzard.com/en-us/news/24017020", "https://www.wowhead.com/object=406139/dreamseed-cache", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/7af9f7a6d199b6d20e621a51a6369be0dc857c8c/DB/Mounts/Dragonflight.lua" }, reviewed = "2026-11-07" },
+    [1817] = { method = "SPECIAL", item = 210057, boss = "Сундук семени Сна", englishBoss = "Dreamseed Cache", place = "Изумрудный Сон", englishPlace = "Emerald Dream", map = 2200, sourceKind = "Добыча", placeKind = "Открытый мир", condition = "Награда за участие в выращивании гигантского семени Сна.", references = { "https://worldofwarcraft.blizzard.com/en-us/news/24017020", "https://www.wowhead.com/object=406139/dreamseed-cache", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/7af9f7a6d199b6d20e621a51a6369be0dc857c8c/DB/Mounts/Dragonflight.lua" }, reviewed = "2026-11-07" },
+    [1833] = { method = "SPECIAL", item = 210769, boss = "Сундук семени Сна", englishBoss = "Dreamseed Cache", place = "Изумрудный Сон", englishPlace = "Emerald Dream", map = 2200, sourceKind = "Добыча", placeKind = "Открытый мир", condition = "Награда за участие в выращивании гигантского семени Сна.", references = { "https://worldofwarcraft.blizzard.com/en-us/news/24017020", "https://www.wowhead.com/object=406139/dreamseed-cache", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/7af9f7a6d199b6d20e621a51a6369be0dc857c8c/DB/Mounts/Dragonflight.lua" }, reviewed = "2026-11-07" },
+    [1835] = { method = "SPECIAL", item = 210775, boss = "Сундук семени Сна", englishBoss = "Dreamseed Cache", place = "Изумрудный Сон", englishPlace = "Emerald Dream", map = 2200, sourceKind = "Добыча", placeKind = "Открытый мир", condition = "Награда за участие в выращивании гигантского семени Сна.", references = { "https://worldofwarcraft.blizzard.com/en-us/news/24017020", "https://www.wowhead.com/object=406139/dreamseed-cache", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/7af9f7a6d199b6d20e621a51a6369be0dc857c8c/DB/Mounts/Dragonflight.lua" }, reviewed = "2026-11-07" },
+    [2293] = { method = "NPC", item = 229955, boss = "Стимулирующий реагент Мрачных Минеров", englishBoss = "Darkfuse Precipitant", place = "Нижняя Шахта", englishPlace = "Undermine", map = 2346, npc = 231310, sourceKind = "Рарка", placeKind = "Открытый мир", replacesJournalKind = "Квест", references = { "https://www.wowhead.com/npc=231310", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/7af9f7a6d199b6d20e621a51a6369be0dc857c8c/DB/Mounts/TheWarWithin.lua" }, reviewed = "2026-11-07" },
+    [2842] = { method = "ENCOUNTER", item = 263222, boss = "Нуллэй", englishBoss = "Nullaeus", place = "Пик мучений", englishPlace = "Torment's Rise", map = 2507, npc = 252101, sourceKind = "Босс", placeKind = "Вылазка", replacesJournalKind = "Достижение", sinceInterface = 120100, previousSource = "achievement", references = { "https://www.wowhead.com/item=263222/arcanovoid-construct", "https://github.com/kevinclement/SimpleArmory/blob/1ed7def50fe844cb440aa6dde2f6ec4b8f3ae5bd/static/data/mounts.json", "https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/7af9f7a6d199b6d20e621a51a6369be0dc857c8c/DB/Mounts/Midnight.lua" }, reviewed = "2026-11-07" },
 }
--- The journal lists a Time Rift drop alongside the direct currency purchase.
-for id, rift in pairs(atlas.timeRiftSources or {}) do
-    local location = atlas.dropSourceInfo[id]
-    atlas.rewardDropRoutes[id] = {
-        method = "USE", item = atlas.mountRewardItems[id][1].item,
-        boss = "Порталы времени", englishBoss = "Time Rifts", faction = rift.faction,
-        map = location.map, place = location.place, englishPlace = location.englishPlace, sourceKind = "Добыча",
-    }
-end
-
 atlas.raidLootRewards = {
     [2607] = { item = 246590, references = { "https://www.wowhead.com/guide/collections/midnight-mounts-locations-appearances", "https://www.wowhead.com/news/blizzard-allegedly-removing-mythic-lura-mount-from-boosted-characters-382449" }, quantity = 3, difficultyID = 16, scope = "raid", untilInterface = 130000, condition = "При победе на эпохальной сложности выпадает 3 маунта на рейд. Получение маунта каждым участником не гарантировано.", reviewed = "2026-11-07" },
     [3030] = { item = 275658, boss = "Ула'тек", englishBoss = "Ula'tek", place = "Отравленная бездна", englishPlace = "The Venomous Abyss", map = 2606, maps = { 2606, 2607, 2608, 2609, 2610 }, npc = 268956, sourceKind = "Босс", placeKind = "Рейд", sinceInterface = 120100, references = { "https://worldofwarcraft.blizzard.com/en-us/news/24294369/" }, quantity = 3, difficultyID = 16, scope = "raid", untilInterface = 130000, condition = "При победе на эпохальной сложности выпадает 3 маунта на рейд. Получение маунта каждым участником не гарантировано.", reviewed = "2026-11-07" },
 }
--- These legacy encounters award one mount to the raid. They have no personal
--- drop denominator or attempt stage. The mode changes the item that drops.
-for _, drake in ipairs({
-    { mount = 253, spell = 59650, item = 43986, difficultyID = 3, size = 10 },
-    { mount = 250, spell = 59571, item = 43954, difficultyID = 4, size = 25 },
-}) do
-    atlas.raidLootRewards[drake.mount] = {
-        spell = drake.spell, item = drake.item, difficultyID = drake.difficultyID, scope = "raid", quantity = 1, groupRate = 1,
-        boss = "Сартарион", englishBoss = "Sartharion", place = "Обсидиановое святилище", englishPlace = "The Obsidian Sanctum",
-        map = 155, npc = 28860, sourceKind = "Босс", placeKind = "Рейд", size = drake.size,
-        condition = ("Победи Сартариона в режиме на %d игроков, оставив в живых всех трёх сумеречных драконов к началу боя. Выпадает один маунт на рейд."):format(drake.size),
-        englishCondition = ("Defeat Sartharion in %d-player mode with all three twilight drakes alive at the start of the fight. One mount drops for the raid."):format(drake.size),
-        references = {
-            "https://worldofwarcraft.blizzard.com/en-us/news/23507736",
-            "https://eu.forums.blizzard.com/en/wow/t/campaign-quests-after-level-70-and-leaving-chromie-time/626425",
-            "https://us.forums.blizzard.com/en/wow/t/obsidian-sanctum-gives-wrong-mount-as-loot-and-doesnt-give-loot-to-anyone-else-in-the-party/446253",
-        },
-    }
-end
 atlas.historicalRewardRoutes = {
     [439] = { item = 76755, method = "NPC", npcs = { 205490 }, year = 2023, references = { "https://news.blizzard.com/en-us/article/23952373/world-of-warcraft-pays-homage-to-diablo-with-the-greedy-emissary-event", "https://warcraftmounts.com/mount.php?mountid=336" }, reviewed = "2026-11-07" },
 }
@@ -2199,13 +2158,56 @@ atlas.taleboundOffers = {
 }
 -- END acquisition route metadata
 
+-- BEGIN manual acquisition routes
+-- The gift item's use teaches the other faction; it is distinct from the directly learned reward.
+atlas.factionMountGifts = {
+    -- https://www.wowhead.com/ru/item=207057
+    [1776] = { spell = 414316, item = 207057, faction = "Alliance", basis = "teaching", quality = 4,
+        icon = "Interface\\Icons\\ability_mount_whitedirewolf",
+        name = "Дар белого боевого волка", englishName = "Gift of the White War Wolf" },
+    -- https://www.wowhead.com/ru/item=207083
+    [1777] = { spell = 414323, item = 207083, faction = "Horde", basis = "teaching", quality = 4,
+        icon = "Interface\\Icons\\inv_misc_elitegryphon",
+        name = "Дар прожорливого черного грифона", englishName = "Gift of the Ravenous Black Gryphon" },
+}
+
+-- The journal lists a Time Rift drop alongside the direct currency purchase.
+for id, rift in pairs(atlas.timeRiftSources or {}) do
+    local location = atlas.dropSourceInfo[id]
+    atlas.rewardDropRoutes[id] = {
+        method = "USE", item = atlas.mountRewardItems[id][1].item,
+        boss = "Порталы времени", englishBoss = "Time Rifts", faction = rift.faction,
+        map = location.map, place = location.place, englishPlace = location.englishPlace, sourceKind = "Добыча",
+    }
+end
+
+-- These legacy encounters award one mount to the raid. They have no personal
+-- drop denominator or attempt stage. The mode changes the item that drops.
+for _, drake in ipairs({
+    { mount = 253, spell = 59650, item = 43986, difficultyID = 3, size = 10 },
+    { mount = 250, spell = 59571, item = 43954, difficultyID = 4, size = 25 },
+}) do
+    atlas.raidLootRewards[drake.mount] = {
+        spell = drake.spell, item = drake.item, difficultyID = drake.difficultyID, scope = "raid", quantity = 1, groupRate = 1,
+        boss = "Сартарион", englishBoss = "Sartharion", place = "Обсидиановое святилище", englishPlace = "The Obsidian Sanctum",
+        map = 155, npc = 28860, sourceKind = "Босс", placeKind = "Рейд", size = drake.size,
+        condition = ("Победи Сартариона в режиме на %d игроков, оставив в живых всех трёх сумеречных драконов к началу боя. Выпадает один маунт на рейд."):format(drake.size),
+        englishCondition = ("Defeat Sartharion in %d-player mode with all three twilight drakes alive at the start of the fight. One mount drops for the raid."):format(drake.size),
+        references = {
+            "https://worldofwarcraft.blizzard.com/en-us/news/23507736",
+            "https://eu.forums.blizzard.com/en/wow/t/campaign-quests-after-level-70-and-leaving-chromie-time/626425",
+            "https://us.forums.blizzard.com/en/wow/t/obsidian-sanctum-gives-wrong-mount-as-loot-and-doesnt-give-loot-to-anyone-else-in-the-party/446253",
+        },
+    }
+end
+-- END manual acquisition routes
+
 -- https://www.wowhead.com/item=208216/reins-of-the-quantum-courser
 -- https://www.wowhead.com/object=407496/challengers-cache
 -- https://wago.tools/db2/MapChallengeMode?filter[ID]=464
 -- https://warcraft.wiki.gg/wiki/Reins_of_the_Quantum_Courser
 -- https://wago.tools/db2/JournalEncounter?filter[ID]=2538
 -- https://wago.tools/db2/JournalEncounterCreature?filter[ID]=5547
--- https://github.com/aSnejbjerg/Rarity-Collectors-edition/blob/97bbcd1111332364fbb6c47bf57d052c1abc7aa0/DB/Toys/Dragonflight.lua#L307-L330
 atlas.quantumCourser = {
     item = 208216, name = "Поводья квантового скакуна", englishName = "Reins of the Quantum Courser",
     icon = 2054278, quality = 4, unique = true,
@@ -2250,6 +2252,23 @@ atlas.attemptStages[2749] = {
 }
 atlas.lootItems[2749] = { item = 255826, basis = "ingredient", required = 500,
     name = "Загадочные осколки небес", englishName = "Mysterious Skyshards" }
+
+-- Winter Veil 2026. A roll is the opening of the blue Stolen Present.
+-- https://www.wowhead.com/item=287092/winterrrgls-pine-powered-candy-cane-contraption#comments
+-- https://www.wowhead.com/item=116762/stolen-present
+atlas.lootItems[3172] = { item = 116762, basis = "open", name = "Украденный подарок", englishName = "Stolen Present" }
+do
+    local reward, gift = atlas.mountRewardItems[3172][1], atlas.lootItems[3172]
+    local event = atlas.mountCalendarSources[3172]
+    atlas.eventReminderSources[3172] = { spell = event.spell, item = reward.item, holidays = { event.holiday },
+        name = reward.name, englishName = reward.englishName }
+    -- Provisional PawAtlas estimate per gift opening. No measured container rate yet.
+    atlas.attemptStages[3172] = {
+        reward = { key = "mount:3172", method = "USE", items = { gift.item }, item = reward.item, rate = 100, rateEstimated = true,
+            name = reward.name, englishName = reward.englishName, searchNames = { gift.name, gift.englishName } },
+    }
+end
+
 -- Permanent outdoor spawn in Kun-Lai Summit, NPC 60491.
 -- https://www.wowhead.com/npc=60491/sha-of-anger
 atlas.navigationPoints[473] = {
@@ -2273,6 +2292,37 @@ atlas.navigationPoints[1948] = {
         place = "Видение Штормграда (возвращение)", englishPlace = "Vision of Stormwind (Revisited)" },
     { map = 2339, x = .336, y = .680, npc = 242545, boss = "Каркас смертоцикла огня Бездны", englishBoss = "Voidfire Deathcycle Frame",
         place = "Дорногал", englishPlace = "Dornogal" },
+}
+
+-- Midnight treasure destinations shared by the card and the walkthrough.
+-- https://github.com/zarillion/handynotes-plugins/tree/master/plugins/12_Midnight/zones
+-- https://github.com/kemayo/wow-handynotes-midnight/tree/master/zones
+atlas.navigationPoints[2713] = {
+    { map = 2413, x = .4064, y = .2802, boss = "Необычный котел", englishBoss = "Peculiar Cauldron",
+        place = "Харандар", englishPlace = "Harandar" },
+}
+atlas.navigationPoints[2747] = {
+    { map = 2413, x = .4665, y = .6778, boss = "Спороцветный сундук", englishBoss = "Sporespawned Cache",
+        place = "Харандар", englishPlace = "Harandar" },
+}
+atlas.navigationPoints[2778] = {
+    { map = 2437, x = .4683, y = .8186, boss = "Сундук почетного воина", englishBoss = "Honored Warrior's Cache",
+        place = "Зул'Аман", englishPlace = "Zul'Aman" },
+}
+atlas.navigationPoints[2786] = {
+    { map = 2437, x = .4472, y = .4409, boss = "Брошенный ритуальный череп", englishBoss = "Abandoned Ritual Skull",
+        place = "Зул'Аман", englishPlace = "Zul'Aman" },
+}
+-- The surface waypoint leads to the cave entrance, not the clutch behind the maze.
+-- https://www.method.gg/guides/mounts/insatiable-shredclaw-mount-guide
+atlas.navigationPoints[2790] = {
+    { map = 2405, x = .4896, y = .7833, boss = "Вход в логово Предаксаса", englishBoss = "Den of Predaxas entrance",
+        place = "Буря Бездны", englishPlace = "Voidstorm" },
+}
+-- https://www.wowhead.com/guide/midnight/ritual-sites-challenges-locations-rewards
+atlas.navigationPoints[2964] = {
+    { map = 2395, x = .349, y = .654, boss = "Вход на Высоту Пронзающего Гребня", englishBoss = "Daggerspine Point entrance",
+        place = "Леса Вечной Песни", englishPlace = "Eversong Woods" },
 }
 
 -- Questgiver and offering point are different positions; neither is the flying dragon.

@@ -149,6 +149,7 @@ assert(atlas.merchantPriceSource(missingPrice, missingPriceJournal) == missingPr
 merchant[2] = nil
 refresh("MERCHANT_CLOSED")
 assert(loadfile("Data/JournalData.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/ReferenceNames.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/QuestSources.lua"))("PawAtlas", atlas)
 do
     local offer = atlas.reviewedVendorOffers[488]
@@ -158,10 +159,15 @@ do
     assert(#vendors == 2 and vendors[1].map == 582 and vendors[2].map == 590)
     for _, vendor in ipairs(vendors) do
         assert(vendor.npc == 85984)
-        contains(vendor.conditions, "100 |Hitem:117397")
+        contains(atlas.sourceInlineLinks(vendor.conditions), "100 |Hitem:117397|h[" .. atlas.itemReferenceName(117397) .. "]|h")
         contains(vendor.conditions, "Best Friend")
         contains(vendor.conditions, "Fishing Shack")
     end
+    C_Item.GetItemInfo = function(id)
+        if id == 117397 then return "Nat's Lucky Coin", "|Hitem:117397|h[Nat's Lucky Coin]|h" end
+    end
+    contains(atlas.sourceInlineLinks(vendors[1].conditions), "100 |Hitem:117397|h[Nat's Lucky Coin]|h")
+    C_Item.GetItemInfo = nil
 end
 for id, item in pairs({ [892] = 143503, [893] = 143504, [894] = 143505 }) do
     local reviewed = atlas.reviewedVendorOffers[id]
@@ -172,7 +178,7 @@ for id, item in pairs({ [892] = 143503, [893] = 143504, [894] = 143505 }) do
     assert(listing.npc == 99976 and listing.map == 24 and listing.x == .514 and listing.y == .740,
         "the seller's coordinates belong to the Sanctum of Light floor")
     contains(listing.conditions, "1000 |Hcurrency:1220|")
-    contains(atlas.sourceInlineLinks(listing.conditions), "|Hquest:45770:0|h[Stirring in the Shadows]|h")
+    contains(atlas.sourceInlineLinks(listing.conditions), "|Hquest:45770:0|h[" .. atlas.questPlaceholder(45770) .. "]|h")
     assert(not listing.conditions:find("Power Ascended", 1, true), "no removed artifact gate")
     view.journalSourceRaw = "Vendor: Another vendor\nZone: Sanctum of Light"
     assert(not atlas.reviewedVendorSource(view), "a newer native route keeps its own terms")
@@ -207,6 +213,7 @@ for _, listing in ipairs({
 end
 
 assert(loadfile("Data/JournalData.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/ReferenceNames.lua"))("PawAtlas", atlas)
 local wolf = { id = 7, spell = 459, journalSourceRaw = "Vendor: Ogunaro Wolfrunner\nZone: Orgrimmar" }
 local listing = atlas.vendorSources(wolf)[1]
 assert(listing.npc == 3362 and listing.map == 85 and listing.x == .616 and listing.y == .356)
@@ -310,12 +317,47 @@ assert(not atlas.vendorSources(alliance)[1].x, "the other faction's plot data do
 listing = atlas.vendorSources(horde)[1]
 assert(listing.npc == 87015 and listing.map == 590 and listing.x == .53, "the Horde quartermaster uses its own map")
 
-local pale = { id = 639, spell = 171833, journalSourceRaw = "Vendor: Crafticus Mindbender\nZone: Stormshield"
-    .. "\nFaction: Wrynn's Vanguard - Exalted\nCost: 5000g + 5000|Hcurrency:823|h[Apexis Crystal]|h" }
-listing = atlas.vendorSources(pale)[1]
-assert(listing.name == "Magister Langley" and listing.npc == 128756 and listing.map == 622 and listing.x == .548)
-contains(listing.conditions, "Wrynn's Vanguard - Exalted")
-contains(listing.conditions, "5000g + 100|Hitem:137642|")
+do
+    local raw = "Vendor: Crafticus Mindbender\nZone: Stormshield"
+        .. "\nFaction: Wrynn's Vanguard - Exalted\nCost: 5000g + 5000|Hcurrency:823|h[Apexis Crystal]|h"
+    local pale = { id = 639, spell = 171833, journalSourceRaw = raw }
+    local offers = atlas.vendorSources(pale)
+    assert(#offers == 3, "Pale Thorngrazer has three distinct Alliance vendors")
+    for index, expected in ipairs({
+        { "Magister Langley", 128756, 622, .548, .168 },
+        { "Holly McTilla", 93914, 622, .548, .188 },
+        { "Tomas Riogain", 80882, 1478, .442, .740 },
+    }) do
+        local route = offers[index]
+        assert(route.name == expected[1] and route.npc == expected[2] and route.map == expected[3]
+            and route.x == expected[4] and route.y == expected[5] and route.faction == "Alliance")
+        contains(route.conditions, "Wrynn's Vanguard - Exalted")
+        contains(route.conditions, "5000g + 100|Hitem:137642|")
+    end
+    mountsByItem[116776], vendor = 639, "Holly McTilla"
+    merchant = { { item = 116776, info = { price = 40000000 }, costs = {} } }
+    refresh("MERCHANT_SHOW")
+    local live = atlas.vendorSources(pale)
+    contains(live[2].conditions, "4000|T")
+    contains(live[2].conditions, "Wrynn's Vanguard - Exalted")
+    assert(live[1].conditions == offers[1].conditions and live[3].conditions == offers[3].conditions)
+    refresh("MERCHANT_CLOSED")
+
+    language = "ruRU"
+    pale.journalSourceRaw = "Торговец: Крафтикус Мозголом\nЗона: Преграда Ветров"
+    offers = atlas.vendorSources(pale)
+    assert(offers[2].name == "Холли Мактилла" and offers[3].name == "Томас Риогейн" and offers[3].place == "Ашран · поле боя")
+    language = "enUS"
+    pale.journalSourceRaw = raw .. "\n\nVendor: Holly McTilla\nZone: Stormshield\nCost: 7000g"
+    offers = atlas.vendorSources(pale)
+    assert(#offers == 2 and offers[2].conditions == "Cost: 7000g", "a native vendor list keeps its own terms")
+    pale.journalSourceRaw = raw:gsub("Crafticus Mindbender", "Other merchant")
+    offers = atlas.vendorSources(pale)
+    assert(#offers == 1 and offers[1].name == "Other merchant")
+    pale.journalSourceRaw, pale.spell = raw, 999
+    offers = atlas.vendorSources(pale)
+    assert(#offers == 1 and offers[1].name == "Crafticus Mindbender")
+end
 local deepseeker = { id = 1262, spell = 300151, journalSourceRaw = "Vendor: Crafticus Mindbender\nZone: Nazjatar"
     .. "\nCost: 150|Hitem:168802|h[Commendation]|h\n\nVendor: Dazzerian\nZone: Nazjatar" }
 local vendors = atlas.vendorSources(deepseeker)

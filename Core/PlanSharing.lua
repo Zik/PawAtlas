@@ -52,9 +52,13 @@ end
 function atlas.previewPlanImport(text)
     local payload, err = parse(text)
     if not payload then return nil, err end
-    local result = { ids = {}, names = {}, collected = 0, skipped = 0, name = payload.name }
+    local result = { ids = {}, names = {}, collected = 0, skipped = 0, skipReasons = {}, name = payload.name }
     if #payload.ids == 0 then return result end
 
+    local function skip(reason)
+        result.skipped = result.skipped + 1
+        result.skipReasons[reason] = (result.skipReasons[reason] or 0) + 1
+    end
     local journal = C_MountJournal
     if not journal or not journal.GetMountIDs or not journal.GetMountInfoByID then return nil, "journal" end
     local ok, mountIDs = pcall(journal.GetMountIDs)
@@ -64,15 +68,17 @@ function atlas.previewPlanImport(text)
     for _, id in ipairs(mountIDs) do if readable(id) and type(id) == "number" then known[id] = true end end
     if not next(known) then return nil, "journal" end
     for _, id in ipairs(payload.ids) do
-        if not known[id] or seen[id] then
-            result.skipped = result.skipped + 1
+        if seen[id] then
+            skip("duplicate")
+        elseif not known[id] then
+            skip("unknown")
         else
             local loaded, name, spell, _, _, _, _, _, _, _, _, collected = pcall(journal.GetMountInfoByID, id)
             if not loaded or not readable(name) or type(name) ~= "string" or name == ""
                 or not readable(spell) or type(spell) ~= "number"
                 or not readable(collected) or type(collected) ~= "boolean" then return nil, "journal" end
             if atlas.isExcludedJournalMount(id, name, spell, collected) then
-                result.skipped = result.skipped + 1
+                skip("excluded")
             elseif collected then
                 result.collected = result.collected + 1
             else
@@ -82,7 +88,7 @@ function atlas.previewPlanImport(text)
                     local index = #result.ids + 1
                     result.ids[index], result.names[index] = id, name
                 else
-                    result.skipped = result.skipped + 1
+                    skip("unavailable")
                 end
             end
         end

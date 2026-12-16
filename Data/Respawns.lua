@@ -1,6 +1,6 @@
 local _, atlas = ...
 
--- The window belongs to an exact open-world mount source.
+-- A window belongs to a specific acquisition route or prerequisite.
 atlas.sourceWindows = {
     [1250] = { spell = 298367, map = 864, npc = 138794, key = "kraulok" },
     [1297] = { spell = 312751, map = 1530, npc = 157153, key = "mogu" },
@@ -18,6 +18,39 @@ atlas.sourceWindows = {
     [1735] = { spell = 408651, map = 2133, key = "researchers" },
     [2038] = { spell = 432610, map = 2024, npc = 208029, key = "bigDig" },
     [2192] = { spell = 448941, map = 2215, npc = 207802, key = "beledar" },
+
+    -- These rotations describe a route or prerequisite, not a respawn or loot lockout.
+    [1645] = { spell = 374278, route = "progress", key = "dreamsurge" },
+    [1635] = { spell = 374196, route = "event", key = "grandHunt" },
+    [1474] = { spell = 351408, route = "achievement", key = "grandHunt" },
+    [1621] = { spell = 374097, route = "achievement", key = "primalStorm" },
+    [2332] = { spell = 472752, route = "achievement", key = "sirenIsle" },
+    [2779] = { spell = 1261362, route = "loot", key = "ritualSite", entrance = 2437 },
+    [2961] = { spell = 1286606, route = "loot", key = "ritualSite", entrance = 2437 },
+    [2964] = { spell = 1287357, route = "loot", key = "ritualSite", entrance = 2395 },
+    [1304] = { spell = 312762, route = "loot", key = "shadehoundHunt" },
+    [1502] = { spell = 354353, route = "loot", key = "mawRoute" },
+    [1503] = { spell = 354354, route = "quest", key = "mawRoute", covenant = 4 },
+    [1441] = { spell = 344577, route = "quest", key = "mawRoute" },
+    [1504] = { spell = 354355, route = "achievement", key = "mawRoute" },
+    [1436] = { spell = 343550, route = "purchase", key = "mawRoute", vendor = 179321 },
+    [1486] = { spell = 353858, route = "purchase", key = "mawRoute", vendor = 179321 },
+    [1491] = { spell = 353873, route = "purchase", key = "mawRoute", vendor = 179321 },
+    [1497] = { spell = 353885, route = "purchase", key = "mawRoute", vendor = 179321 },
+    [779] = { spell = 196681, route = "profession", key = "echero" },
+    [838] = { spell = 223018, route = "loot", key = "kosumoth" },
+    [2188] = { spell = 448850, route = "achievement", key = "fishingDerby" },
+    [2767] = { spell = 1261334, route = "loot", key = "stormarion" },
+    [1478] = { spell = 352926, route = "purchase", key = "stormsFury", vendor = 199425 },
+    [1618] = { spell = 374071, route = "achievement", key = "stormsFury" },
+    [1633] = { spell = 374172, route = "achievement", key = "communityFeast" },
+    [1622] = { spell = 374098, route = "purchase", key = "primalStorm", vendor = 196516 },
+    [2915] = { spell = 1271698, route = "purchase", key = "voidAssault", vendor = 255503 },
+    [2965] = { spell = 1287359, route = "profession", key = "ritualSite" },
+    [3051] = { spell = 1299961, route = "loot", key = "spiralIsle" },
+    [3061] = { spell = 1300779, route = "loot", key = "spiralIsle" },
+    [3053] = { spell = 1299965, route = "achievement", key = "atalWatch" },
+    [3062] = { spell = 1300777, route = "achievement", key = "atalWatch" },
 }
 
 -- Minutes between appearances on one shard. Conditions describe what starts
@@ -42,7 +75,7 @@ add({69099}, 10, 15)
 add({32491}, 120, 480, "Отсчёт начинается после исчезновения тела. Вместо протодракона может появиться Вирагоса.")
 
 -- https://www.wowhead.com/guide/aeonaxx-mount#spawn-information
-add({50062}, 120, 480, "У Эонакса и кровопийцы общий интервал появления.")
+add({50062}, 120, 480, "У Эонакса и Кровожада общий интервал появления.")
 
 -- https://www.wowhead.com/guide/poseidus-mount#spawn-information
 add({50005}, 120, 480)
@@ -62,10 +95,19 @@ add({95044, 95053, 95054, 95056}, 60, 120)
 local argusRotation = "Пока рарка активна в ротации Аргуса или доступно её локальное задание."
 -- Per-NPC observations: https://www.curseforge.com/wow/addons/rarescanner/files/9770804
 add({122958, 126199, 126419, 126898}, 1, nil, argusRotation)
-add({126040, 127288, 126912, 126852, 126867, 126208}, nil, 2, argusRotation)
+add({126852, 126867}, nil, 2, argusRotation)
+-- https://www.curseforge.com/wow/addons/rarescanner/files/10132146 (Retail 12.1.7.2)
+add({126040, 127288, 126912, 126208}, 1, nil, argusRotation)
+
+-- https://www.curseforge.com/wow/addons/rarescanner/files/10132146 (Kosumoth himself, not the reward rotation)
+add({111573}, 5, 8)
 
 -- https://www.wowhead.com/guide/mount-collecting-battle-for-azeroth
-add({142437, 142692, 142423, 142739, 142741, 142709, 149652, 149660, 148787, 149655, 149663}, 1, nil, "В фазе военного фронта, в которой доступен этот противник.")
+add({142437, 142692, 142423, 142739, 142741, 142709, 149652, 149660, 148787, 149655, 149663, 148037}, 1, nil, "В фазе военного фронта, в которой доступен этот противник.")
+
+-- Observed search windows across all spawn points, not per-point timers.
+-- https://warcraft.wiki.gg/wiki/Fabious and https://www.wowhead.com/item=166433/frightened-kodo#comments
+add({65090, 148790}, 120, 480)
 
 -- https://www.wowhead.com/npc=138794/dunegorger-kraulok#comments
 add({138794}, 1, nil, "В неделю, когда активно локальное задание Краулока.")
@@ -74,7 +116,7 @@ add({138794}, 1, nil, "В неделю, когда активно локальн
 add({152182, 151934}, 15, 30)
 
 -- https://github.com/fstenstrom/world-boss-timers/blob/master/BossData.lua and https://www.wowhead.com/npc=157153/ha-li#comments
-add({157153, 157162}, 30, 60, "Во время вторжения могу в Вечноцветущий дол.")
+add({157153, 157162, 157160}, 30, 60, "Во время вторжения могу в Вечноцветущий дол.")
 add({157146}, 30, 90, "Во время вторжения аматетов в Ульдум.")
 add({162147}, 5, 30, "Во время вторжения акиров в Ульдум. Сжигание заражённых тел может ускорить появление.")
 
@@ -121,15 +163,16 @@ add({242023, 242025, 245975, 242031, 242033, 242035, 242027, 242024, 242028, 247
 add({248741, 249849, 249962, 250226, 250246, 249844, 249902, 249997, 250180, 250347}, 10)
 add({244272, 241443, 256923, 256925, 256770, 245044, 238498, 256922, 256924, 257027, 245182}, 10)
 
--- https://www.curseforge.com/wow/addons/rarescanner/files/9770804 (Retail NPC observations, NpcSpawnInfoTables.lua)
-add({200584}, 20, 32)
-add({200600, 200721, 200978}, 24, 32)
-add({200885}, 23, 32)
-add({200960}, 25, 32)
+-- https://www.curseforge.com/wow/addons/rarescanner/files/10132146 (Retail 12.1.7.2, NpcSpawnInfoTables.lua)
+add({200579, 200904}, 18, 32)
+add({200537, 200584, 200600, 200721, 200885, 200960, 200978}, 19, 32)
+add({200610, 200717}, 20, 32)
+-- https://www.wowhead.com/npc=200681/bonesifter-marwak#comments and https://www.wowhead.com/npc=200911/volcanakk#comments
+add({200681, 200911}, 62)
 add({242034}, 5, 15)
 add({250231}, 8, 15)
 add({250321}, 7, 15)
-add({257199}, 5)
+add({257199, 257231}, 5)
 -- https://www.wowhead.com/npc=256926/queen-o-war#comments
 add({256926}, 30, 60, "Время до появления короны. Нажми на неё, чтобы вызвать рарку.")
 
@@ -145,9 +188,6 @@ add({157134}, 120, 270, "В Ульдуме во время вторжений Н
 
 -- https://www.wowhead.com/npc=199010/empowered-snail#comments
 add({199010}, 20, 35, "После успешного взаимодействия с улиткой.")
-
--- https://www.wowhead.com/npc=200681/bonesifter-marwak#comments
-add({200681}, 60)
 
 -- https://www.wowhead.com/npc=174861/gorged-shadehound#comments
 add({174861}, 5, nil, "Интервал между запусками активной охоты на гончих в Утробе.")
@@ -170,6 +210,9 @@ atlas.journalRespawnSources = {
     [636] = { spell = 171830, npc = 50883, map = 539, boss = "Торопун", englishBoss = "Pathrunner" },
     [655] = { spell = 171849, npc = 50985, map = 543, boss = "Пудовый Кулак", englishBoss = "Poundfist" },
     [657] = { spell = 171851, npc = 81001, map = 525, boss = "Нок-Карош", englishBoss = "Nok-Karosh" },
+    [838] = { spell = 223018, npc = 111573, map = 790, boss = "Косумот Алчущий", englishBoss = "Kosumoth the Hungering" },
+    [1201] = { spell = 288499, npc = 148790, map = 62, boss = "испуганный кодо", englishBoss = "Frightened Kodo" },
+    [1258] = { spell = 300150, npc = 65090, map = 1355, boss = "Чудний", englishBoss = "Fabious" },
     [1415] = { spell = 339632, npc = 164112, map = 1565, boss = "Вел'иккан", englishBoss = "Humon'gozz" },
     -- The egg is reached through the Edge of Reality portal (object 239828).
     -- https://www.wowhead.com/guide/voidtalon-of-the-dark-star-mount#spawn-timers

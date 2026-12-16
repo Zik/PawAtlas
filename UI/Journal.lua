@@ -6,9 +6,11 @@ local minimumWindowScale, maximumWindowScale = 75, 125
 local frame = CreateFrame("Frame", "MountAtlasWindow", UIParent)
 frame:SetSize(w, h)
 frame:SetPoint("CENTER")
-frame:SetFrameStrata("DIALOG")
+-- Share the ordinary window stack with the character panel and backpack.
+frame:SetFrameStrata("MEDIUM")
+frame:SetToplevel(true)
 frame:SetClampedToScreen(false)
-frame:EnableMouse(true)
+ui.captureWindowMouse(frame)
 frame:SetMovable(true)
 frame:RegisterForDrag("LeftButton")
 function frame:stopWindowDrag()
@@ -38,7 +40,7 @@ do
 
     local function transparency(value)
         if type(value) ~= "number" or value ~= value then return 50 end
-        return math.max(0, math.min(atlas.windowMovementTransparencyMax, math.floor(value / 5 + .5) * 5))
+        return math.max(0, math.min(atlas.windowMovementTransparencyMax, math.floor(value + .5)))
     end
 
     function atlas.windowMovementSettings()
@@ -136,20 +138,51 @@ local guide = ui.text(frame, 74, 8, 325, 16, 10, "ПОЛЕВОЙ СПРАВОЧ�
 guide:SetMaxLines(1)
 local shared
 ui.text(frame, 74, 24, 310, 33, 26, "PawAtlas", ui.gold)
-local collectionBadge = ui.place(CreateFrame("Button", nil, frame), frame, 394, 4, 182, 62)
+local collectionBadge = CreateFrame("Button", nil, frame)
+collectionBadge:SetPoint("TOP", frame, "TOP", 0, -4)
+collectionBadge:SetSize(170, 63)
 do
-    ui.laurels(collectionBadge, 0, 2, 182, 58, 31)
-    collectionBadge.count = ui.text(collectionBadge, 12, 3, 158, 25, 20, "", ui.gold)
-    collectionBadge.count:SetJustifyH("CENTER")
-    collectionBadge.count:SetMaxLines(1)
-    local label = ui.text(collectionBadge, 12, 28, 158, 15, 10, "В коллекции", ui.muted)
+    local function sprite(parent, x, y, width, height, u, v, sw, sh, layer)
+        local texture = ui.place(parent:CreateTexture(nil, "ARTWORK", nil, layer or 0), parent, x, y, width, height)
+        texture:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Controls\\CollectionHeader.tga")
+        texture:SetTexCoord(u / 512, (u + sw) / 512, v / 64, (v + sh) / 64)
+        return texture
+    end
+    local count = ui.text(collectionBadge, 0, 0, 170, 26, 23, "", { 1, .78, .32 })
+    count:SetJustifyH("CENTER")
+    count:SetMaxLines(1)
+    count:SetWordWrap(false)
+    local label = ui.text(collectionBadge, 39, 35, 92, 24, 13, "Коллекция", { .96, .85, .62 })
     label:SetJustifyH("CENTER")
-    local track = ui.fill(collectionBadge, 36, 27, 110, 2, ui.rule)
-    track:SetDrawLayer("ARTWORK")
-    track:SetAlpha(.55)
-    collectionBadge.fill = ui.fill(collectionBadge, 36, 27, 1, 2, ui.gold)
-    collectionBadge.fill:SetDrawLayer("ARTWORK", 1)
-    collectionBadge.fill:SetGradient("HORIZONTAL", CreateColor(.55, .42, .22), CreateColor(.92, .76, .44))
+    label:SetMaxLines(1)
+    label:SetWordWrap(false)
+    sprite(collectionBadge, 34, 39, 4, 16, 472, 0, 8, 28)
+    sprite(collectionBadge, 132, 39, 4, 16, 472, 0, 8, 28)
+    local width, height, glowWidth = 164, 6, 18
+    sprite(collectionBadge, 3, 27, width, height, 0, 0, 360, 20)
+    local fill = sprite(collectionBadge, 3, 27, width, height, 0, 22, 360, 20, 1)
+    local glow = sprite(collectionBadge, 3, 27, glowWidth, height, 124, 44, 80, 20, 2)
+    glow:ClearAllPoints()
+    glow:SetPoint("LEFT", fill, "RIGHT")
+    function collectionBadge:setProgress(collected, total)
+        local ready = collected and total and total > 0
+        local fraction = ready and math.max(0, math.min(1, collected / total)) or 0
+        count:SetText(ready and (collected .. " |cffaaa89b/" .. total .. "|r") or "—")
+        -- Crop the gold strip instead of stretching its rounded end on small collections.
+        fill:SetShown(fraction > 0)
+        if fraction > 0 then
+            fill:SetWidth(width * fraction)
+            fill:SetTexCoord(0, 360 * fraction / 512, 22 / 64, 42 / 64)
+        end
+        local tail = math.min(glowWidth, width * (1 - fraction) - 5)
+        glow:SetShown(fraction > 0 and tail >= 1)
+        if fraction > 0 and tail >= 1 then
+            glow:SetWidth(tail)
+            glow:SetAlpha(.6 * math.min(1, width * fraction / 5))
+            glow:SetTexCoord(124 / 512, (124 + 80 * tail / glowWidth) / 512, 44 / 64, 1)
+        end
+    end
+    collectionBadge:setProgress()
     collectionBadge:RegisterForClicks("LeftButtonUp")
     collectionBadge:SetScript("OnClick", function()
         if atlas.collection and not shared and IsShiftKeyDown() then atlas.shareCollectionLink() end
@@ -162,19 +195,43 @@ do
         ui.journalShareHint:hideFor(self)
     end
     collectionBadge:SetScript("OnLeave", hideShareHint)
-    collectionBadge:SetScript("OnHide", hideShareHint)
-end
-do
-    local war = ui.place(CreateFrame("Frame", nil, collectionBadge), collectionBadge, 65, 40, 19, 19)
-    local chromie = ui.place(CreateFrame("Button", nil, collectionBadge), collectionBadge, 97, 40, 19, 19)
-    war:EnableMouse(true)
-    local ring = war:CreateTexture(nil, "BACKGROUND")
-    ring:SetAllPoints(war)
-    local swords = war:CreateTexture(nil, "ARTWORK")
-    ui.place(swords, war, 1, 1, 17, 17)
-    local hourglass = chromie:CreateTexture(nil, "ARTWORK")
-    ui.place(hourglass, chromie, 2, 2, 15, 15)
-    hourglass:SetTexture("Interface\\Icons\\INV_Misc_PocketWatch_01")
+    local pulseStartedAt
+    collectionBadge:SetScript("OnHide", function(self)
+        pulseStartedAt = nil
+        self:SetScript("OnUpdate", nil)
+        hideShareHint(self)
+    end)
+    local glowPeak, glowRest = .38, .25
+    local function modeIcon(x, u, r, g, b)
+        local button = ui.place(CreateFrame("Frame", nil, collectionBadge), collectionBadge, x, 34, 28, 26)
+        button:EnableMouse(true)
+        local art = sprite(button, 0, 0, 28, 26, u, 0, 48, 44)
+        local halo = ui.icon(button, -5, -6, 38, "SoftGlow")
+        halo:SetVertexColor(r, g, b)
+        halo:SetBlendMode("ADD")
+        halo:SetAlpha(glowRest)
+        function button:setActive(active)
+            art:SetAlpha(active and 1 or .58)
+            halo:SetShown(active)
+        end
+        return button, halo
+    end
+    local chromie, chromieGlow = modeIcon(2, 366, .06, .62, 1)
+    local war, warGlow = modeIcon(140, 418, 1, .24, .04)
+    -- Both modes share three flashes and fade together to a softer idle glow.
+    local function pulse(self)
+        local halfCycles = (GetTime() - pulseStartedAt) / 1.15
+        local alpha = glowRest
+        if halfCycles < 6 and not ui.reduceMotion then
+            local low = halfCycles < 5 and .06 or glowRest
+            alpha = low + (glowPeak - low) * .5 * (1 - math.cos(math.pi * halfCycles))
+        else
+            self:SetScript("OnUpdate", nil)
+            pulseStartedAt = nil
+        end
+        chromieGlow:SetAlpha(alpha)
+        warGlow:SetAlpha(alpha)
+    end
     local modes = {}
     local function stateLine(active)
         local text = active == nil and L("Нет данных") or active and (ENABLED or L("Включено")) or (DISABLED or L("Выключено"))
@@ -204,18 +261,26 @@ do
         button:SetScript("OnLeave", hide)
         button:SetScript("OnHide", hide)
     end
-    function atlas.refreshCharacterModes()
+    function atlas.refreshCharacterModes(opening)
         modes = atlas.currentCharacterModes()
-        local active = modes.warModeDesired == true or (modes.warModeDesired == nil and modes.warModeActive == true)
-        ring:SetAtlas(active and "talents-warmode-ring" or "talents-warmode-ring-disabled", false)
-        swords:SetAtlas(active and "pvptalents-warmode-swords" or "pvptalents-warmode-swords-disabled", false)
-        swords:SetVertexColor(unpack(active and ui.gold or ui.muted))
-        hourglass:SetDesaturated(modes.chromieTimeActive ~= true)
-        hourglass:SetVertexColor(unpack(modes.chromieTimeActive == true and ui.gold or ui.muted))
+        local warActive = modes.warModeDesired == true or (modes.warModeDesired == nil and modes.warModeActive == true)
+        local chromieActive = modes.chromieTimeActive == true
+        local justEnabled = (warActive and not warGlow:IsShown()) or (chromieActive and not chromieGlow:IsShown())
+        war:setActive(warActive)
+        chromie:setActive(chromieActive)
+        if not (warActive or chromieActive) or not collectionBadge:IsVisible() then
+            pulseStartedAt = nil
+        elseif opening or justEnabled then
+            pulseStartedAt = GetTime()
+        end
+        collectionBadge:SetScript("OnUpdate", pulseStartedAt and pulse or nil)
+        if pulseStartedAt then pulse(collectionBadge) end
         if GameTooltip:IsShown() and GameTooltip:IsOwned(war) then warTooltip(war)
         elseif GameTooltip:IsShown() and GameTooltip:IsOwned(chromie) then chromieTooltip(chromie) end
     end
-    frame:HookScript("OnShow", atlas.refreshCharacterModes)
+    collectionBadge:SetScript("OnShow", function()
+        atlas.refreshCharacterModes(true)
+    end)
     atlas.refreshCharacterModes()
 end
 local footerPaw = ui.place(frame:CreateTexture(nil, "ARTWORK"), frame, 24, 572, 16, 16)
@@ -265,8 +330,8 @@ local selected, planner, settings
 local locationIndex = 1
 local refresh, showPage, returnToCollection
 local navUnderline = { journalNavigation = true }
-local catalogTab = ui.tab(frame, 613, 10, 155, 46, "Каталог", "Book", function() showPage(false) end, nil, true, navUnderline)
-local planTab = ui.tab(frame, 772, 10, 151, 46, "Планнер", "Route", function()
+local catalogTab = ui.tab(frame, 613, 10, 155, 46, "Каталог", "TabBook", function() showPage(false) end, nil, true, navUnderline)
+local planTab = ui.tab(frame, 772, 10, 151, 46, "Планнер", "TabCompass", function()
     if shared then returnToCollection() else showPage(true) end
 end, nil, true, navUnderline)
 local settingsTab = ui.tab(frame, 937, 11, 48, 44, nil, "Settings", function() atlas.toggleSettings() end)
@@ -353,6 +418,7 @@ function atlas.refreshActiveAtlasEvents()
         end
     end
     catalog.calendar:refreshTooltip()
+    if catalog.refreshPlanCondition then catalog:refreshPlanCondition() end
 end
 catalog.loading = true
 catalog.loadingLabel = ui.text(catalog, 8, 20, 248, 40, 15, "Загрузка коллекции…", ui.muted)
@@ -363,7 +429,7 @@ search:SetAutoFocus(false)
 ui.setFont(search, 13)
 search:SetTextColor(unpack(ui.paper))
 search:SetTextInsets(4, 4, 0, 0)
-local hint = ui.text(search, 4, 0, 193, 29, 13, "Имя, босс или место", ui.muted)
+local hint = ui.text(search, 4, 0, 193, 29, 13, "Поиск по каталогу", ui.muted)
 do
     local rim = page:CreateTexture(nil, "BACKGROUND")
     ui.place(rim, page, 26, 0, 265, 29)
@@ -382,7 +448,12 @@ do
     updateFocus(false)
 end
 local clear = ui.place(CreateFrame("Button", nil, page), page, 264, 0, 26, 29)
-clear:SetScript("OnClick", function() expansionFilter = nil; search:SetText(""); refresh(); search:SetFocus() end)
+clear:SetScript("OnClick", function()
+    expansionFilter = nil
+    search:setFilter("")
+    refresh()
+    search:SetFocus()
+end)
 local clearIcon = ui.icon(clear, 6, 7, 15, "Close")
 clearIcon:SetVertexColor(unpack(ui.muted))
 clear:SetScript("OnEnter", function() clearIcon:SetVertexColor(unpack(ui.gold)) end)
@@ -496,13 +567,18 @@ do
     menu:HookScript("OnShow", function() toggle:setActive(true) end)
     menu:HookScript("OnHide", function() toggle:setActive(filtered) end)
 
+    function catalog:isFavoritesOnly()
+        return not shared and self.favoritesOnly == true
+    end
     function catalog:sortMode()
+        if self:isFavoritesOnly() then return "name" end
         local settings = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.settings
         local mode = type(settings) == "table" and settings.catalogSort
         if mode == "collected" or mode == "name" or mode == "attemptChance" or mode == "dropChance" then return mode end
         return "missing"
     end
     function catalog:sortReversed()
+        if self:isFavoritesOnly() then return self.favoritesReversed == true end
         local settings = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.settings
         return type(settings) == "table" and settings.catalogSortReversed == true
     end
@@ -513,10 +589,17 @@ do
         refresh()
     end
     local sortMenu, sortButton = dropdown(128, 103, "Сортировка", 210, true)
+    local sortLines = {}
     for i, width in ipairs({12, 9, 6}) do
-        ui.fill(sortButton, 5, 8 + (i - 1) * 4, width, 1, ui.paper):SetDrawLayer("ARTWORK")
+        sortLines[i] = ui.fill(sortButton, 5, 8 + (i - 1) * 4, width, 1, ui.paper)
+        sortLines[i]:SetDrawLayer("ARTWORK")
     end
     local direction = ui.action(page, 234, 69, 25, 25, nil, nil, function()
+        if catalog:isFavoritesOnly() then
+            catalog.favoritesReversed = not catalog.favoritesReversed
+            refresh()
+            return
+        end
         saveSort("catalogSortReversed", not catalog:sortReversed())
     end)
     direction.flatSkin:animatePress()
@@ -561,12 +644,89 @@ do
             saveSort("catalogSort", mode)
         end)
         ui.text(button, 35, 0, 164, 24, 13, option[2]):SetWordWrap(false)
+        option.button = button
         option.check = optionCheck(button)
     end
-    sortMenu:SetHeight(8 + #options * 24)
+    local function updateSortOptions()
+        local mode, onlyNames = catalog:sortMode(), catalog:isFavoritesOnly()
+        for _, option in ipairs(options) do
+            local enabled = not onlyNames or option[1] == "name"
+            option.button:SetEnabled(enabled)
+            option.button:SetAlpha(enabled and 1 or .4)
+            option.check:SetShown(option[1] == mode)
+        end
+    end
+    local sortHeight = 8 + #options * 24
+    local favorites = ui.button(sortMenu, 4, sortHeight + 1, 202, 24, function()
+        if shared then return end
+        catalog.favoritesOnly = not catalog.favoritesOnly
+        refresh()
+    end)
+    local divider = ui.fill(favorites, 8, -3, 186, 1, ui.rule)
+    divider:SetDrawLayer("BORDER")
+    divider:SetAlpha(.65)
+    local function favoriteStar(parent, x, y, size)
+        local star = ui.place(parent:CreateTexture(nil, "ARTWORK"), parent, x, y, size, size)
+        star:SetAtlas("PetJournal-FavoritesIcon", false)
+        return star
+    end
+    favoriteStar(favorites, 6, 1, 22)
+    ui.text(favorites, 35, 0, 139, 24, 13, "Только избранные"):SetWordWrap(false)
+    local indicator = ui.icon(favorites, 177, 4, 16, "Settings\\inactive")
+    local center = ui.icon(favorites, 179, 6, 12, "Settings\\inactive")
+    center:SetVertexColor(.09, .11, .14)
+    local fill = favorites:CreateTexture(nil, "OVERLAY")
+    ui.setIcon(fill, "Settings\\active")
+    fill:SetPoint("CENTER", indicator)
+    local amount = 0
+    local function drawFavoriteFill(value)
+        amount = value
+        local size = math.max(1, 16 * value)
+        fill:SetSize(size, size)
+        fill:SetShown(value > 0)
+        indicator:SetShown(value < 1)
+        center:SetShown(value < 1)
+    end
+
+    local sortStar = favoriteStar(sortButton, 2, 4, 17)
+    local showingFavorites, comparing
+    local function finishFavoriteFill()
+        ui.stopTransition(favorites)
+        drawFavoriteFill(showingFavorites and 1 or 0)
+    end
+    favorites:HookScript("OnHide", finishFavoriteFill)
+    local function drawSortIcon(alpha)
+        sortStar:SetAlpha(alpha)
+        for _, line in ipairs(sortLines) do line:SetAlpha(1 - alpha) end
+    end
+    local function finishSortIcon()
+        ui.stopTransition(sortButton, "favoriteTransition")
+        drawSortIcon(showingFavorites and 1 or 0)
+    end
+    sortButton:HookScript("OnHide", finishSortIcon)
+    function catalog:updateFavoritesFilter(active, isShared)
+        if showingFavorites == active and comparing == isShared then return end
+        showingFavorites, comparing = active, isShared
+        updateSortOptions()
+        favorites:SetShown(not isShared)
+        sortMenu:SetHeight(sortHeight + (isShared and 0 or 29))
+        ui.stopToggleBurst(favorites)
+        if ui.reduceMotion or not favorites:IsVisible() then
+            finishFavoriteFill()
+        else
+            local start, goal = amount, active and 1 or 0
+            ui.transition(favorites, active and .16 or .15, function(eased)
+                drawFavoriteFill(start + (goal - start) * eased)
+            end)
+            if active then ui.playToggleBurst(favorites, indicator, .064) end
+        end
+        if isShared or ui.reduceMotion or not sortButton:IsVisible() then finishSortIcon(); return end
+        local from, goal = sortStar:GetAlpha(), active and 1 or 0
+        ui.transition(sortButton, .16, function(t) drawSortIcon(from + (goal - from) * t) end, "favoriteTransition")
+    end
+    catalog:updateFavoritesFilter(false, false)
     sortMenu:HookScript("OnShow", function()
-        local mode = catalog:sortMode()
-        for _, option in ipairs(options) do option.check:SetShown(option[1] == mode) end
+        updateSortOptions()
         sortButton:setActive(true)
     end)
     sortMenu:HookScript("OnHide", function() sortButton:setActive(false) end)
@@ -574,8 +734,9 @@ end
 
 local showEmpty = atlas.emptyCatalog(page, function()
     catalog.activeEventMounts = nil
+    if not shared then catalog.favoritesOnly = false end
     activeFilter, sourceSubtype, frequency, sourceFilter, expansionFilter = 1, nil, nil, nil, nil
-    search:SetText("")
+    search:setFilter("")
     refresh()
 end)
 local collectionStatus = ui.text(page, 328, 184, 680, 56, 17, "", ui.muted)
@@ -922,7 +1083,7 @@ local function buildSourceChoices(mount, cardView)
 end
 do
     local function onTabClick(self)
-        local index = self.routeIndex or 1
+        local index = self.routeIndex or 0
         if self.key == cardTabs.active and (not self.routeIndex or index == vendorIndex) then return end
         cardTabs.awaitingVendorCalendar = nil
         cardTabs.active, vendorIndex, locationIndex = self.key, index, 0
@@ -1155,16 +1316,12 @@ do
         local selectDefault = reset or not grouped[self.active]
         if selectDefault then
             self.active = firstRoute or choices[1].tabKey
-            vendorIndex, self.awaitingVendorCalendar = 1, nil
+            vendorIndex, self.awaitingVendorCalendar = 0, nil
         end
-        if selectDefault or self.awaitingVendorCalendar then
-            local alternatives = grouped[self.active]
-            if #alternatives > 1 and alternatives[1].vendor then
-                local previous = vendorIndex
-                vendorIndex, self.awaitingVendorCalendar = atlas.preferredVendorPage(alternatives, UnitFactionGroup("player"))
-                if not selectDefault and vendorIndex ~= previous then locationIndex = 0 end
-            end
-        end
+        local previous = vendorIndex
+        vendorIndex, self.awaitingVendorCalendar = atlas.sourcePageIndex(grouped[self.active],
+            self.awaitingVendorCalendar and 0 or vendorIndex)
+        if not selectDefault and vendorIndex ~= previous then locationIndex = 0 end
         local primaryChoices = #choices - (grouped.quantumCourser and 1 or 0) - (grouped.quantumChest and 1 or 0)
         local pair = primaryChoices == 2
             and choices[1].tabKey == choices[2].tabKey
@@ -1236,7 +1393,8 @@ do
 end
 function sourceMenu:matches(mount, key)
     if not key then return true end
-    if (key == "achievement" and mount.hasAchievement)
+    if (key == "purchase" and atlas.auctionHouseItem(mount))
+        or (key == "achievement" and mount.hasAchievement)
         or (key == "quest" and (mount.hasQuest or atlas.questAcquisitionChain(mount))) then return true end
     self.categories = self.categories or setmetatable({}, { __mode = "k" })
     local available = self.categories[mount]
@@ -1255,6 +1413,7 @@ local function groupName(group)
     return name and name ~= "" and name or L("Источник не указан")
 end
 local sourceRow = {}
+local cardDetails
 local sourceButton = ui.place(CreateFrame("Button", nil, card), card, 16, 158, 272, 48)
 sourceButton:SetScript("OnClick", function(self, button)
     if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
@@ -1364,7 +1523,8 @@ sourceButton:SetScript("OnEnter", function(self)
         local place = atlas.vendorPlaceLabel(active, atlas.displayName)
         if place and place ~= "" then ui.tooltipLine(place, 1, 1, 1, true) end
         local condition = atlas.sourcePointCondition(active)
-        if condition then ui.tooltipSourceText(atlas.displaySourceText(condition), ui.gold) end
+        condition = condition and ui.extraCardText(cardDetails, atlas.displaySourceText(condition))
+        if condition then ui.tooltipSourceText(condition, ui.gold) end
         local offer = selected and selected.vendorTokenOffer
         if offer and offer.previousAchievement then
             local previousName
@@ -1384,16 +1544,18 @@ sourceButton:SetScript("OnEnter", function(self)
     elseif currentChoice() and currentChoice().separated and not point then
         ui.tooltipTitle(view.journalEncounter and L("Открыть босса в путеводителе") or sourceButton.targetLabel)
         local text = atlas.displaySourceText(atlas.normalizeSource(view.journalSourceRaw or ""))
-        if text ~= "" then ui.tooltipSourceText(atlas.sourceGuideText(selected, text))
+        text = ui.extraCardText(cardDetails, atlas.sourceGuideText(selected, text))
+        if text then ui.tooltipSourceText(text)
         elseif view.place then ui.tooltipLine(placeLabel(view), 1, 1, 1, true) end
     elseif point then
         ui.tooltipTitle(sourceButton.targetLabel)
         ui.tooltipLine(placeLabel(point))
         ui.tooltipRareLocation(point)
         local condition = atlas.sourcePointCondition(point)
+        condition = condition and ui.extraCardText(cardDetails, atlas.displaySourceText(condition))
         if condition then
             ui.tooltipLine(" ")
-            ui.tooltipSourceText(atlas.displaySourceText(condition), ui.gold)
+            ui.tooltipSourceText(condition, ui.gold)
         end
     elseif view.journalEncounter then
         ui.tooltipTitle(L("Открыть босса в путеводителе"))
@@ -1406,9 +1568,10 @@ sourceButton:SetScript("OnEnter", function(self)
     end
     local stages = not vendor and view.trackingCompatible ~= false and atlas.attemptStages[selected.id]
     local condition = stages and atlas.sourcePointCondition(stages.reward)
+    condition = condition and ui.extraCardText(cardDetails, atlas.sourceInlineLinks(L(condition)))
     if condition then
         ui.tooltipLine(" ")
-        ui.tooltipSourceText(atlas.sourceInlineLinks(L(condition)), ui.gold)
+        ui.tooltipSourceText(condition, ui.gold)
     end
     ui.tooltipSourceAlternatives(selected)
     GameTooltip:Show()
@@ -1640,7 +1803,8 @@ do
     end, function(point)
         if point.entrance and point.place then ui.tooltipLine(placeLabel(point)) end
         local condition = atlas.sourcePointCondition(point)
-        if condition then ui.tooltipSourceText(atlas.displaySourceText(condition)) end
+        condition = condition and ui.extraCardText(cardDetails, atlas.displaySourceText(condition))
+        if condition then ui.tooltipSourceText(condition) end
         ui.tooltipRareLocation(point)
     end)
     coords:SetFrameLevel(navigationLevel + 1)
@@ -1755,20 +1919,24 @@ do
         end
     end
     local marketSize = 22
-    local market = CreateFrame("Frame", nil, card)
-    market:EnableMouse(true)
-    market:Hide()
-    ui.icon(market, 3, 3, 16, "Vendor")
-    market:SetScript("OnEnter", function(self)
-        if not self.source then return end
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        ui.tooltipTitle(L("Другие способы получения"))
-        ui.tooltipSourceText(self.source.journalSourceRaw)
-        GameTooltip:Show()
-    end)
-    market:SetScript("OnLeave", hideValueTooltip)
-    market:SetScript("OnHide", hideValueTooltip)
-    summary.kind.blackMarket = market
+    local function marketBadge(icon)
+        local badge = CreateFrame("Frame", nil, card)
+        badge:EnableMouse(true)
+        badge:Hide()
+        ui.icon(badge, 3, 3, 16, icon)
+        badge:SetScript("OnEnter", function(self)
+            if not self.description then return end
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            ui.tooltipTitle(L("Другие способы получения"))
+            ui.tooltipSourceText(self.description)
+            GameTooltip:Show()
+        end)
+        badge:SetScript("OnLeave", hideValueTooltip)
+        badge:SetScript("OnHide", hideValueTooltip)
+        return badge
+    end
+    local market, auction = marketBadge("Vendor"), marketBadge("Auction")
+    summary.kind.blackMarket, summary.kind.auction = market, auction
     local respawnTextX = chancePadding + chanceTextOffset
     local respawn = CreateFrame("Frame", nil, card)
     summary.respawn = respawn
@@ -1789,9 +1957,171 @@ do
         timeRift = "Порталы времени", researchers = "Исследователи под огнем",
         bigDig = "Большие раскопки", tormentors = "Мучители из Торгаста",
     }
+    local rotationTitles = {
+        dreamsurge = "Прилив Снов", abundance = "Изобилие", grandHunt = "Великая охота",
+        primalStorm = "Изначальные бури", sirenIsle = "Вторжение на остров Сирен",
+        ritualSite = "Место проведения ритуала",
+        echero = "Археология Легиона", kosumoth = "Награда Косумота", fishingDerby = "Рыбоборье",
+        stormarion = "Атака на Штормарион", communityFeast = "Большое пиршество", stormsFury = "Неистовство бури",
+        voidAssault = "Натиски Бездны", spiralIsle = "Проклятый натиск", atalWatch = "Храмовые дозоры",
+    }
+    local activityPhases = {
+        cooking = "Приготовление супа", soon = "Пиршество скоро начнётся", served = "Суп уже готов",
+        gather = "Сбор сердечников", prepare = "Подготовка обороны", defend = "Оборона цитадели",
+        active = "Событие активно",
+    }
+    local ritualSites = { [2437] = "Разрушенный трон", [2395] = "Высота Пронзающего Гребня" }
+    local invaders = { vrykul = "Врайкулы", pirates = "Пираты", naga = "Наги" }
+    local stormNames = { air = "Воздух", earth = "Земля", fire = "Огонь", water = "Вода" }
+    local function rotationTime(seconds, label)
+        if seconds and seconds > 0 then
+            ui.tooltipLine(L(label or "До смены: %s", SecondsToTime(seconds)), unpack(ui.paper))
+        end
+    end
+    local function zoneRotationTooltip(key)
+        local badge = cardTabs.windowBadge
+        if key == "dreamsurge" and (not badge.surgeHover or badge.surgeHover.mount ~= selected) then
+            badge.surgeHover = { mount = selected }
+        end
+        local zones = atlas.zoneRotationInfo(key, badge.surgeHover)
+        if key == "voidAssault" then
+            local rituals = atlas.zoneRotationInfo("ritualSite")
+            local site = rituals and ritualSites[rituals[1].map]
+            local zone = zones and atlas.guideZoneName(zones[1].map)
+            if not (zone or site) then return end
+            ui.tooltipTitle(L(rotationTitles[key]), unpack(ui.gold))
+            if zone then ui.tooltipLine(zone, unpack(ui.paper)) end
+            if site then ui.tooltipLine(L("Ритуал: %s", L(site)), unpack(ui.paper)) end
+            rotationTime(zones and zones[1].remaining or rituals and rituals[1].remaining)
+            return true
+        end
+        if not zones or not zones[1] then return end
+        local title = key == "spiralIsle" and zones[1].name or L(rotationTitles[key])
+        ui.tooltipTitle(title, unpack(ui.gold))
+        for _, zone in ipairs(zones) do
+            if key == "ritualSite" then
+                local required = atlas.sourceWindows[selected.id].entrance
+                if not ritualSites[zone.map] then return end
+                ui.tooltipLine(L(ritualSites[zone.map]), unpack(ui.paper))
+                if required and zone.map ~= required then
+                    ui.tooltipLine(L("Требуется: %s", L(ritualSites[required])), 1, .32, .32)
+                end
+            elseif key == "spiralIsle" or key == "atalWatch" then
+                if zone.x then
+                    ui.tooltipLine(("%.1f, %.1f"):format(zone.x * 100, zone.y * 100), unpack(ui.paper))
+                elseif not zone.name then
+                    ui.tooltipLine(L("Событие активно"), unpack(ui.paper))
+                end
+            elseif key == "sirenIsle" then
+                if not invaders[zone.faction] then return end
+                ui.tooltipLine(L(invaders[zone.faction]), unpack(ui.paper))
+            else
+                local place = atlas.guideZoneName(zone.map)
+                if not place then return end
+                if key == "primalStorm" and stormNames[zone.element] then
+                    place = place .. " - " .. L(stormNames[zone.element])
+                end
+                ui.tooltipLine(place, unpack(ui.paper))
+            end
+            rotationTime(zone.remaining, (key == "primalStorm" or key == "spiralIsle") and "До конца окна: %s" or nil)
+            if selected.id == 1645 then rotationTime(zone.portal, "Следующий большой портал через %s") end
+        end
+        return true
+    end
+    -- HandyNotes: Shadowlands (zones/Maw.lua). The assault suggests a start
+    -- point, not the charger's current position or its respawn time.
+    local chargerStarts = { [1] = 3, [2] = 1, [3] = 1, [4] = 2 }
+    local function mawRotationTooltip()
+        local attacker, remaining = atlas.mawAssault()
+        if not attacker then return end
+        ui.tooltipTitle(attacker.title or L("Атака ковенанта: %s", attacker.name), unpack(ui.gold))
+        rotationTime(remaining)
+        if selected.id == 1502 then
+            local point = atlas.navigationPoints[1502][chargerStarts[attacker.id]]
+            if point then
+                ui.tooltipLine(L("Возможная точка появления: %.1f, %.1f", point.x * 100, point.y * 100), unpack(ui.paper))
+            end
+        elseif selected.id == 1503 then
+            local required = atlas.sourceWindows[selected.id].covenant
+            if attacker.id ~= required then
+                ui.tooltipLine(L("Требуется атака ковенанта: %s", atlas.covenantName(required)), 1, .32, .32)
+            else
+                ui.tooltipLine(L("Проверь доступность: %s", atlas.sourceQuestReference(63545) or atlas.questPlaceholder(63545)), unpack(ui.paper))
+            end
+        elseif selected.id == 1441 then
+            if attacker.id == 4 then
+                ui.tooltipLine(L("Платформа с рунами недоступна"), 1, .32, .32)
+            elseif attacker.id == 1 then
+                local npc = atlas.guideNpcName(atlas.mountGuides[1441].points[9])
+                if npc then ui.tooltipLine(L("%s сейчас отсутствует", npc), 1, .32, .32) end
+            end
+        end
+        return true
+    end
+    local function rotationTooltip(key)
+        if key == "echero" or key == "kosumoth" or key == "fishingDerby" then
+            local info = atlas.legacyRotationInfo(key)
+            if not info then return end
+            ui.tooltipTitle(L(rotationTitles[key]), unpack(ui.gold))
+            if key == "kosumoth" then
+                ui.tooltipLine(L(info.active and "Сейчас в награду дают маунта" or "Сейчас в награду дают питомца"), unpack(ui.paper))
+                rotationTime(info.remaining)
+            else
+                rotationTime(info.remaining, info.active and "До конца окна: %s" or "До начала: %s")
+            end
+            return true
+        end
+        if key == "stormarion" or key == "communityFeast" or key == "stormsFury" then
+            local info = atlas.activityRotationInfo(key)
+            if not info then return end
+            ui.tooltipTitle(L(rotationTitles[key]), unpack(ui.gold))
+            if not info.upcoming then ui.tooltipLine(L(activityPhases[info.phase]), unpack(ui.paper)) end
+            rotationTime(info.remaining, info.upcoming and "До начала: %s"
+                or key == "stormsFury" and "До конца окна: %s" or "До смены фазы: %s")
+            return true
+        end
+        if key == "mawRoute" then return mawRotationTooltip() end
+        if key == "warfront" then
+            local front = atlas.warfrontRotationInfo(atlas.warfrontLoot[selected.id].front)
+            if not front then return end
+            ui.tooltipTitle(L(front.owner == "Alliance" and "Под контролем Альянса" or "Под контролем Орды"), unpack(ui.gold))
+            if front.phase then
+                ui.tooltipLine(L(front.phase == "contribution" and "Сбор ресурсов" or "Штурм"), unpack(ui.paper))
+            end
+            rotationTime(front.remaining, "До смены фазы: %s")
+            return true
+        elseif key == "shadehoundHunt" then
+            local active, remaining = atlas.shadehoundHuntWindow(atlas.rotationLoot[selected.id])
+            if not active then return end
+            ui.tooltipTitle(L("Охота на темных гончих активна"), unpack(ui.gold))
+            rotationTime(remaining, "До конца окна: %s")
+            return true
+        end
+        return zoneRotationTooltip(key)
+    end
     local function showRespawnTooltip(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         local key = self.windowKey
+        if rotationTitles[key] or key == "warfront" or key == "mawRoute" or key == "shadehoundHunt" then
+            if not rotationTooltip(key) then
+                ui.tooltipTitle(L("Доступность пока неизвестна"), unpack(ui.muted))
+            end
+            GameTooltip:Show()
+            return
+        end
+        if key == "showdown" then
+            local active, upcoming, remaining = atlas.showdownRotation()
+            local currentName = active and atlas.mapName(active)
+            local nextName = upcoming and atlas.mapName(upcoming)
+            if currentName and nextName then
+                ui.tooltipTitle(L("Сейчас активен %s", currentName), unpack(ui.gold))
+                ui.tooltipLine(L("%s откроется через %s", nextName, SecondsToTime(remaining)), unpack(ui.paper))
+            else
+                ui.tooltipTitle(L("Доступность пока неизвестна"), unpack(ui.muted))
+            end
+            GameTooltip:Show()
+            return
+        end
         if key == "mawAssault" then
             local attacker, remaining = self:updateAssault()
             if attacker then
@@ -1838,11 +2168,13 @@ do
         end
     end
     local function enterRespawn(self)
+        self.surgeHover = nil
         showRespawnTooltip(self)
         self.tooltipElapsed = 0
         self:SetScript("OnUpdate", self == cardTabs.windowBadge and refreshRespawnTooltip or nil)
     end
     local function leaveRespawn(self)
+        self.surgeHover = nil
         self:SetScript("OnUpdate", nil)
         hideValueTooltip(self)
     end
@@ -1886,11 +2218,14 @@ do
         end
         function badge:updateIcon()
             local assault = self.windowKey == "mawAssault"
+            self.surgeHover = nil
             flow:Stop()
             sand:SetShown(not assault)
             self:UnregisterEvent("AREA_POIS_UPDATED")
-            if assault then
+            if assault or self.windowKey == "dreamsurge" then
                 self:RegisterEvent("AREA_POIS_UPDATED")
+            end
+            if assault then
                 self:updateAssault()
             else
                 icon:SetTexture(hourglass)
@@ -1898,7 +2233,10 @@ do
                 flow:Play()
             end
         end
-        badge:SetScript("OnEvent", badge.updateAssault)
+        badge:SetScript("OnEvent", function(self)
+            if self.windowKey == "mawAssault" then self:updateAssault()
+            else self.surgeHover = nil end
+        end)
         badge:SetScript("OnShow", badge.updateIcon)
         badge:SetScript("OnEnter", enterRespawn)
         badge:SetScript("OnLeave", leaveRespawn)
@@ -1953,14 +2291,17 @@ do
     function summary:layout(hasPlace, hasChance)
         local font, size, flags = self.status.value:GetFont()
         local locale = atlas.getLocale()
-        market.source = cardTabs.marketSource
-        local hasMarket = market.source ~= nil
+        market.description = cardTabs.marketSource and cardTabs.marketSource.journalSourceRaw
+        local hasMarket = market.description ~= nil
+        local item = atlas.auctionHouseItem(selected)
+        auction.description = item and (L("Аукцион") .. ": " .. atlas.cardItemIcons(atlas.sourceItemReference(item)))
         local pagerField = sourcePager:IsShown() and (hasPlace and "place" or "kind")
         local chanceLabel = hasChance and self.chance.label:GetText() or ""
         local chanceValue = hasChance and self.chance.value:GetText() or ""
         local respawnValue = respawn.value:GetText() or ""
         local key = table.concat({ font, size, flags or "", locale, tostring(hasPlace), tostring(hasChance),
-            tostring(hasMarket), chanceLabel, chanceValue, respawnValue, tostring(pagerField) }, "\001")
+            tostring(hasMarket), tostring(item ~= nil), chanceLabel, chanceValue, respawnValue,
+            tostring(pagerField) }, "\001")
         if self.layoutKey == key then return end
         self.layoutKey = key
         measure:SetFont(font, size, flags)
@@ -2003,10 +2344,19 @@ do
                 local iconX = x + field[2]
                 local valueX = iconX + (field[5] or 29)
                 local valueWidth = x + width - valueX - (field[6] or 8)
-                if field[1] == "kind" and hasMarket then
-                    market:ClearAllPoints()
-                    ui.place(market, card, x + width - marketSize - 4, iconY - 1.5, marketSize, marketSize)
-                    valueWidth = valueWidth - marketSize - 2
+                if field[1] == "kind" then
+                    local right = x + width - 4
+                    if hasMarket then
+                        market:ClearAllPoints()
+                        ui.place(market, card, right - marketSize, iconY - 1.5, marketSize, marketSize)
+                        right = right - marketSize - 2
+                        valueWidth = valueWidth - marketSize - 2
+                    end
+                    if item then
+                        auction:ClearAllPoints()
+                        ui.place(auction, card, right - marketSize, iconY - 1.5, marketSize, marketSize)
+                        valueWidth = valueWidth - marketSize - 2
+                    end
                 end
                 if field[1] == pagerField then
                     valueWidth = valueWidth - pagerWidth
@@ -2031,6 +2381,7 @@ do
         end
         for i = dividerIndex + 1, #dividers do dividers[i]:Hide() end
         market:SetShown(hasMarket)
+        auction:SetShown(item ~= nil)
     end
 end
 local displayedAttempts, displayedReward, displayedProbability, displayedPerAttempt, displayedInteraction
@@ -2053,10 +2404,9 @@ local function displayedRewardCondition()
     return atlas.sourceGuideText(selected, english or L(displayedReward.condition))
 end
 summary.attemptFooter = ui.place(CreateFrame("Frame", nil, card), card, 0, 400, card:GetWidth(), 46)
-local attemptsLabel, attemptsIcon = fieldLabel(summary.attemptFooter, 12, 14, "Loot", "Попытки:")
-attemptsLabel:SetWidth(102)
-attemptsLabel:SetMaxLines(2)
-ui.setFont(attemptsLabel, 11)
+local attemptsIcon = ui.icon(summary.attemptFooter, 11, 11, 25, "Loot")
+local attemptsLabel = ui.text(summary.attemptFooter, 41, 12, 75, 23, 13, "Попытки:", ui.muted)
+attemptsLabel:SetWordWrap(false)
 local oddsArea = ui.place(CreateFrame("Frame", nil, card), card, 400, 112, 110, 40)
 summary.oddsArea = oddsArea
 oddsArea:EnableMouse(true)
@@ -2204,7 +2554,7 @@ chanceTrack:SetScript("OnEnter", function(self)
 end)
 chanceTrack:SetScript("OnLeave", hideOdds)
 chanceTrack:SetScript("OnHide", hideOdds)
-chanceTrack.icon = ui.icon(chanceTrack, 0, 2, 21, "Chance")
+chanceTrack.icon = ui.icon(chanceTrack, -2, 0, 25, "Chance")
 local chanceRail = ui.fill(chanceTrack, 28, 7, 260, 7, ui.rule)
 chanceRail:SetGradient("HORIZONTAL", CreateColor(.25, .30, .35), CreateColor(.22, .47, .35))
 local chanceFill = ui.fill(chanceTrack, 28, 7, 1, 7, ui.mint)
@@ -2311,10 +2661,10 @@ do
         end
     end
 end
-chanceTrack.scaleMarkers[3] = ui.text(chanceTrack, 28, 16, 45, 13, 10, "0 %", ui.muted)
-chanceTrack.scaleMarkers[4] = ui.text(chanceTrack, 241, 16, 47, 13, 10, "100 %", ui.muted)
+chanceTrack.scaleMarkers[3] = ui.text(chanceTrack, 28, 15, 45, 16, 12, "0 %", ui.muted)
+chanceTrack.scaleMarkers[4] = ui.text(chanceTrack, 241, 15, 47, 16, 12, "100 %", ui.muted)
 chanceTrack.scaleMarkers[4]:SetJustifyH("RIGHT")
-chanceTrack.value = ui.text(chanceTrack, 68, 15, 180, 15, 11, "", ui.paper)
+chanceTrack.value = ui.text(chanceTrack, 68, 15, 180, 16, 13, "", ui.paper)
 chanceTrack.value:SetJustifyH("CENTER")
 chanceTrack.condition = ui.place(CreateFrame("Frame", nil, summary.attemptFooter), summary.attemptFooter, 12, 5, 196, 35)
 local conditionWreath = chanceTrack.condition:CreateTexture(nil, "BORDER")
@@ -2407,7 +2757,7 @@ do
     planButton:HookScript("OnHide", planButton.clearFlash)
     planButton:clearFlash()
 end
-local cardDetails = atlas.cardDetails(card, ui.pagerArrow, setFooter)
+cardDetails = atlas.cardDetails(card, ui.pagerArrow, setFooter)
 cardDetails:bindSourceLinks(detailArea)
 function cardDetails.setSummaryPlace(value)
     local text = summary.place.value
@@ -2430,33 +2780,35 @@ detailArea.quest:SetMaxLines(1)
 detailArea.questCheck = ui.check(detailArea, card:GetWidth() - 40, 32)
 detailArea.progress = ui.criteriaProgressBar(detailArea, card:GetWidth() - 203, 34)
 detailArea.progress.details = cardDetails
-function detailArea:cancelWeeklyTimer()
-    if self.weeklyTimer then
-        self.weeklyTimer:Cancel()
-        self.weeklyTimer = nil
+function detailArea:cancelQuestTimer()
+    if self.questTimer then
+        self.questTimer:Cancel()
+        self.questTimer = nil
     end
 end
-detailArea:HookScript("OnHide", detailArea.cancelWeeklyTimer)
+detailArea:HookScript("OnHide", detailArea.cancelQuestTimer)
 function detailArea:updateQuest(statusOnly)
     local quest = self.questSource
     local id = quest and (quest.finalQuest or quest.id)
     local complete = id and atlas.cardQuestCompleted(quest, false) == true
-    if not (complete and quest.weeklyFlag) then
-        self:cancelWeeklyTimer()
-    elseif not self.weeklyTimer and C_Timer and C_Timer.NewTimer and C_DateAndTime and C_DateAndTime.GetSecondsUntilWeeklyReset then
-        local seconds = C_DateAndTime.GetSecondsUntilWeeklyReset()
+    local reset = complete and C_DateAndTime and (quest.daily and C_DateAndTime.GetSecondsUntilDailyReset
+        or quest.weeklyFlag and C_DateAndTime.GetSecondsUntilWeeklyReset)
+    if not reset then
+        self:cancelQuestTimer()
+    elseif not self.questTimer and C_Timer and C_Timer.NewTimer then
+        local seconds = reset()
         if not (issecretvalue and issecretvalue(seconds)) and type(seconds) == "number" and seconds >= 0 then
-            self.weeklyTimer = C_Timer.NewTimer(seconds + 1, function()
-                self.weeklyTimer = nil
+            self.questTimer = C_Timer.NewTimer(seconds + 1, function()
+                self.questTimer = nil
                 if self:IsVisible() then self:updateQuest(true) end
             end)
         end
     end
     self.questCheck:SetShown(complete == true)
     if statusOnly or not quest then return end
+    self.heading:SetText(quest.daily and (L("Квест") .. " · " .. L("Ежедневно")) or L("Квест"))
     self.quest:SetWidth(card:GetWidth() - (self.progress:IsShown() and 241 or 66))
-    local name = atlas.dataName(quest)
-    self.quest:SetText(ui.questChainLink(id, name) or name)
+    self.quest:SetText(ui.questChainLink(id))
 end
 function cardDetails:layoutNote(note)
     local questSource = self.finalQuest or self.sourceQuest
@@ -2505,7 +2857,7 @@ do
         local vendor = currentVendor()
         local quest = vendor and vendor.formerQuest
         if quest then
-            return ui.questChainLink(quest.id, atlas.getLocale() == "enUS" and quest.englishName or quest.name)
+            return ui.questChainLink(quest.id)
         end
     end
     area:HookScript("OnLeave", function(self) ui.journalShareHint:hideFor(self) end)
@@ -2647,6 +2999,14 @@ local function refreshHeader(collected, choices)
     titleArea.refreshModelPreview()
 end
 
+function catalog:refreshPlanCondition()
+    local choice = currentChoice()
+    if not selected or not card:IsVisible() or not choice or choice.classification.planBlocked == nil then return end
+    if atlas.classifyMountSource(selected, choice).planBlocked ~= choice.classification.planBlocked then
+        atlas.refreshDetails(true)
+    end
+end
+
 function planButton:updateSource(collected, choices, choice)
     local planID = not shared and atlas.activePlanID() or nil
     if self.route ~= choice.planRoute then self:clearFlash() end
@@ -2675,15 +3035,7 @@ local function refreshSources(collected, choices)
     end
 
     local navigationPoints, navigationKind = locations()
-    if vendor and vendor.waypoints and (differentMount or locationIndex == 0) then
-        local faction = UnitFactionGroup("player")
-        for index, destination in ipairs(navigationPoints) do
-            if destination.faction and destination.faction == faction then
-                locationIndex = index
-                break
-            end
-        end
-    end
+    locationIndex = atlas.sourcePageIndex(navigationPoints, locationIndex)
     locationIndex = math.max(1, math.min(locationIndex, #navigationPoints))
     local navigationPoint = navigationPoints[locationIndex]
     local point = pointLocation(navigationPoint, choice, view, vendor, navigationKind)
@@ -2818,6 +3170,13 @@ local function refreshSources(collected, choices)
     cardDetails.summaryPlaceLabel = summaryPlaceLabel
     cardDetails.navigationMap = directMap
     cardDetails.summaryPoint = addressMapID and { map = addressMapID, place = summaryPlace } or navigationPoint
+    cardDetails.sourceQuest = atlas.sourceCardQuest(selected, choice)
+    local pickup = selected.dailyRewardQuests and cardDetails.sourceQuest
+    if pickup and pickup.map then
+        cardDetails.summaryPlace = pointName(pickup, "place")
+        cardDetails.summaryPlaceLabel = placeLabel(pickup)
+        cardDetails.navigationMap, cardDetails.summaryPoint = pickup.map, pickup
+    end
     cardDetails.sourceMapView, cardDetails.addressSource, cardDetails.sourceRow = view, addressSource, sourceRow
     cardDetails.sourceClassification, cardDetails.routeRequirement = route, choice.requirementText
     cardDetails.interaction, cardDetails.sourceRequirements = interaction, interaction and view.sourceRequirements or nil
@@ -2827,11 +3186,7 @@ local function refreshSources(collected, choices)
     cardDetails.isQuestStep = choice.questStep
     local chain = choice.questChain
     cardDetails.finalQuest = chain and choice.chainGrant and chain.finalQuest and not chain.stageTitle and chain or nil
-    cardDetails.sourceQuest = atlas.sourceCardQuest(selected, choice)
-    local attemptFooterY = collected and choice.quantumCourser and collectedFooterY - 50 or 400
-    summary.attemptFooter:ClearAllPoints()
-    summary.attemptFooter:SetPoint("TOPLEFT", card, "TOPLEFT", 0, -attemptFooterY)
-    cardDetails.bodyEnd = collected and math.min(collectedFooterY - 6, attemptFooterY - 5) or 395
+    cardDetails.bodyEnd = collected and collectedFooterY - 6 or 395
     if cardDetails.finalQuest then cardDetails.bodyEnd = cardDetails.bodyEnd - 108
     elseif cardDetails.sourceQuest then cardDetails.bodyEnd = cardDetails.bodyEnd - 78
     elseif cardDetails.note ~= "" then cardDetails.bodyEnd = cardDetails.bodyEnd - 76 end
@@ -2935,13 +3290,13 @@ local function refreshChance(collected, vendor, view, official)
     local sourceKey = cardDetails.sourceClassification.key
     local hasRewardAttempts = type(attempts) == "number" or rewardProgress and type(rewardProgress.attempts) == "number"
     local trackedRoute = sourceKey == "loot" or sourceKey == "fishing" or hasRewardAttempts
-    local showKills = quantumProgress and hasRewardAttempts
+    local showKills = not collected and (quantumProgress and hasRewardAttempts
         or not raidGuarantee and trackedRoute and rollForMount and trackingCompatible
         and (rewardProgress and rewardProgress.event == "MOUSEOVER" or not guaranteed and chanceEligible)
-        and not collected and not selected.availability
+        and not selected.availability
         and (hasRewardAttempts or rewardProgress ~= nil
-            or not official or atlas.killStatistics[selected.id] ~= nil)
-    local showProgress = (not collected or quantumProgress ~= nil) and displayedProbability ~= nil and (raidGuarantee ~= nil or routeGuarantee ~= nil or showChance)
+            or not official or atlas.killStatistics[selected.id] ~= nil))
+    local showProgress = not collected and displayedProbability ~= nil and (raidGuarantee ~= nil or routeGuarantee ~= nil or showChance)
     local showIslandAttempts = not collected and (choice.islandExpedition == true or choice.islandSalvage ~= nil)
         and atlas.islandExpeditionProgress ~= nil
     local guaranteeMethod = summary.sourceGuarantee and summary.sourceGuarantee.method
@@ -3067,7 +3422,7 @@ function atlas.refreshDetails(cardOnly)
     if not page:IsShown() then return end
     local waypoint = placeArea.waypoint
     local showingWaypoint = ui.tooltipOwnerIn(waypoint) == waypoint
-    catalog:redraw()
+    if cardOnly ~= true then catalog:redraw() end
     if not selected or catalog.loading and catalog.wantsPlan then
         sourceLocation, card.load = nil, nil
         card:Hide()
@@ -3097,17 +3452,17 @@ function atlas.refreshDetails(cardOnly)
     local owner = ui.tooltipOwnerIn(card)
     if owner and (owner == sourceButton.hitbox or owner == sourceProgress or owner == summary.respawn
         or owner == oddsArea or owner == chanceTrack or owner == killsHelp
-        or owner == loreArea or owner == summary.kind.blackMarket or owner.atlasSummaryValue)
+        or owner == loreArea or owner == summary.kind.blackMarket or owner == summary.kind.auction or owner.atlasSummaryValue)
         and owner:IsVisible() then
         if owner:IsMouseOver() then owner:GetScript("OnEnter")(owner)
         else GameTooltip:Hide() end
     end
 end
 
-local function selectMount(mount, queryChanged)
+local function selectMount(mount, queryChanged, selectionOnly)
     if selected ~= mount or queryChanged then
-        ui.hideTooltipIn(card, summary.kind.blackMarket)
-        locationIndex = 1
+        ui.hideTooltipIn(card, summary.kind.blackMarket, summary.kind.auction)
+        locationIndex = 0
         if searchQuery.key ~= "" and mount and mount.locations then
             for i, loc in ipairs(atlas.mountLocations(mount, UnitGUID("player"), true)) do
                 if atlas.matchesSearch(atlas.searchKey(loc.boss .. " " .. loc.place), searchQuery) then
@@ -3123,11 +3478,20 @@ local function selectMount(mount, queryChanged)
     if not mount or catalog.items[catalog.selectedIndex] ~= mount then
         catalog.selectedIndex = mount and catalog:indexOf(mount)
     end
+    if frame:IsShown() and page:IsShown() then
+        -- A row click changes the highlights and the off-screen selection arrow only.
+        catalog:redraw(not selectionOnly)
+        if selectionOnly then
+            for _, row in ipairs(catalog.rows) do
+                if row.item and row.selected ~= (row.item == mount) then catalog:markSelected(row, row.item == mount) end
+            end
+        end
+    end
     atlas.refreshDetails(true)
 end
 
 function catalog:onClick(mount)
-    if not atlas.mountModifiedClick(mount) then selectMount(mount) end
+    if not atlas.mountModifiedClick(mount) then selectMount(mount, nil, true) end
 end
 function catalog:updateFavorite(row)
     row.favorite:SetShown(not shared and self.favorites ~= nil and row.item ~= nil and self.favorites[row.item.id] == true)
@@ -3144,7 +3508,8 @@ function atlas.onMountFavoritesChanged()
     catalog.favoriteCheckPending = true
     C_Timer.After(.1, function()
         catalog.favoriteCheckPending = nil
-        if catalog.favoritesDirty and not shared and not catalog.loading and catalog:IsVisible() and catalog:syncFavorites() then
+        if catalog.favoritesDirty and not search.pending and not shared and not catalog.loading
+            and catalog:IsVisible() and catalog:syncFavorites() then
             refresh()
         end
     end)
@@ -3167,6 +3532,12 @@ local function colorCatalogRow(row)
         r, g, b = r * .94 + .06, g * .94 + .06, b * .94 + .06
     end
     for _, texture in ipairs(row.bg) do texture:SetVertexColor(r, g, b) end
+end
+function catalog:markSelected(row, active)
+    row.selected = active
+    colorCatalogRow(row)
+    row.line:SetShown(active)
+    for _, texture in ipairs(row.selection) do texture:SetShown(active) end
 end
 function catalog:refreshRowHistory(row)
     local mount = row.item
@@ -3231,7 +3602,6 @@ function catalog:makePlanMarker(row)
 end
 
 function catalog:render(row, mount)
-    local active = mount == selected
     local r, g, b = atlas.qualityColor(atlas.mountDisplayQuality(mount.id))
     row.icon:SetTexture(mount.icon or 134400)
     if r then
@@ -3241,8 +3611,7 @@ function catalog:render(row, mount)
         row.iconBorder:SetColorTexture(unpack(ui.rule))
         row.name:SetTextColor(unpack(ui.paper))
     end
-    row.selected = active
-    colorCatalogRow(row)
+    self:markSelected(row, mount == selected)
     local owned = atlas.collection and atlas.collection.byID[mount.id] == true
     local planID = not shared and not owned and atlas.activePlanID() or nil
     local planned = planID and atlas.isPlanned(mount, planID)
@@ -3259,10 +3628,7 @@ function catalog:render(row, mount)
     row.status:SetTextColor(unpack(owned and ui.mint or unique and ui.gold or ui.muted))
     row.name:SetHeight(status == "" and 40 or 22)
     row.name:SetMaxLines(status == "" and 2 or 1)
-    row.line:SetShown(active)
-    for _, texture in ipairs(row.selection) do texture:SetShown(active) end
     row.name:SetText(atlas.displayMountName(mount))
-    if row.refreshModelPreview then row.refreshModelPreview() end
     if GameTooltip:IsOwned(row) then self:refreshRowHistory(row) end
 end
 for _, row in ipairs(catalog.rows) do
@@ -3316,23 +3682,51 @@ function catalog:matchesCollection(id)
     return owned == (activeFilter == 2 or activeFilter == 4)
 end
 
+function search:cancelPending()
+    if not self.pending then return end
+    self.pending:Cancel()
+    self.pending = nil
+end
+local function searchResultsChanged()
+    catalog.needsRefresh = true
+    -- Let the pending input include any names the index just resolved.
+    if not search.pending and page:IsVisible() then refresh() end
+end
+page:HookScript("OnHide", function()
+    search:cancelPending()
+    atlas.setCatalogSearchActive(nil)
+    if searchQuery.key ~= "" and not searchQuery.mountIDs then catalog.needsRefresh = true end
+end)
+
 refresh = function(preferredMount)
+    search:cancelPending()
     catalog.calendar:setActive(catalog.activeEventMounts ~= nil)
+    local favoritesOnly = catalog:isFavoritesOnly()
+    catalog:updateFavoritesFilter(favoritesOnly, shared ~= nil)
     local text = search:GetText()
-    if searchQuery.text ~= text then searchQuery = atlas.searchQuery(text) end
+    if searchQuery.text ~= text then
+        local query = atlas.searchQuery(text)
+        -- The index targets the query object, including a pending match after a case-only edit.
+        if not searchQuery.mountIDs and query.key == searchQuery.key and query.layout == searchQuery.layout then
+            searchQuery.text = text
+        else
+            searchQuery = query
+        end
+    end
     local key = searchQuery.key .. "\n" .. (searchQuery.layout or "")
     hint:SetShown(text == "" and not search:HasFocus())
     clear:SetShown(text ~= "" or expansionFilter ~= nil)
-    hint:SetText(expansionFilter and expansionFilter.name or "Имя, босс или место")
+    hint:SetText(expansionFilter and expansionFilter.name or "Поиск по каталогу")
     catalog.loadingLabel:SetShown(catalog.loading)
     local sortMode, reversed = catalog:sortMode(), catalog:sortReversed()
     catalog:updateSortArrow(sortMode, reversed)
     if catalog.loading then
+        atlas.setCatalogSearchActive(nil)
         found:SetText("")
         collectionStatus:Hide()
-        collectionBadge.count:SetText("—")
-        collectionBadge.fill:Hide()
+        collectionBadge:setProgress()
         showEmpty(false)
+        if favoritesOnly then return selectMount(nil) end
         if not preferredMount and not selected and not shared and not catalog.wantsPlan and not catalog.activeEventMounts and activeFilter == 1
             and searchQuery.key == "" and not (sourceFilter or sourceSubtype or frequency or expansionFilter) and atlas.mounts[1] then
             preferredMount = atlas.resolveJournalMount(atlas.mounts[1].id)
@@ -3341,6 +3735,7 @@ refresh = function(preferredMount)
         selectMount(preferredMount or selected)
         return
     end
+    if page:IsVisible() then atlas.setCatalogSearchActive(searchQuery, searchResultsChanged) end
     local collection = atlas.collection
     if sourceMenu.journalRevision ~= atlas.journalSourceRevision then
         sourceMenu.journalRevision, sourceMenu.categories = atlas.journalSourceRevision, nil
@@ -3348,8 +3743,10 @@ refresh = function(preferredMount)
     end
     local queryChanged = lastKey ~= key or catalog.lastSearchMountIDs ~= searchQuery.mountIDs
     if not shared and (catalog.favoritesDirty or catalog.favoriteCollection ~= collection) then catalog:syncFavorites() end
-    local ordered = atlas.sortedCatalogMounts(sortMode, reversed, not shared and catalog.favorites)
+    local favorites = not shared and catalog.favorites
+    local ordered = atlas.sortedCatalogMounts(sortMode, reversed, favorites)
     local filtersChanged = queryChanged or catalog.lastSortMode ~= sortMode or catalog.lastReversed ~= reversed
+        or catalog.lastFavoritesOnly ~= favoritesOnly
         or catalog.lastEventMounts ~= catalog.activeEventMounts
         or lastFilter ~= activeFilter or lastSourceFilter ~= sourceFilter
         or lastSourceSubtype ~= sourceSubtype or lastFrequency ~= frequency or lastExpansion ~= expansionFilter
@@ -3366,10 +3763,7 @@ refresh = function(preferredMount)
         elseif collection then
             collected, total = collection.collected, collection.total
         end
-        collectionBadge.count:SetText(collection and (not shared or not shared.status)
-            and (collected .. " |cff9eaeb0/ " .. total .. "|r") or "—")
-        collectionBadge.fill:SetShown(collected > 0 and total > 0)
-        collectionBadge.fill:SetWidth(math.max(.01, 110 * (total > 0 and math.min(1, collected / total) or 0)))
+        collectionBadge:setProgress(not (shared and shared.status) and collected or nil, total)
     end
     for i, button in ipairs(filters) do button:setActive(i == activeFilter) end
     collectionStatus:SetText(shared and shared.status or "")
@@ -3388,12 +3782,13 @@ refresh = function(preferredMount)
     local matches, wanted, keep = ordered, preferredMount or selected, false
     if wanted == catalog.loadingPreview and not preferredMount and not catalog.revealAfterLoading then wanted = nil end
     catalog.loadingPreview = nil
-    if not shared and activeFilter == 1 and allSources and searchQuery.key == "" and not catalog.activeEventMounts then
+    if not shared and not favoritesOnly and activeFilter == 1 and allSources and searchQuery.key == "" and not catalog.activeEventMounts then
         keep = wanted and atlas.mountByID(wanted.id) == wanted
     else
         matches = {}
         for _, mount in ipairs(ordered) do
-            if catalog:matchesCollection(mount.id)
+            if (not favoritesOnly or favorites and favorites[mount.id])
+                and catalog:matchesCollection(mount.id)
                 and (not catalog.activeEventMounts or catalog.activeEventMounts[mount.id] == mount.spell and mount.spell ~= nil)
                 and (not sourceSubtype or (sourceSubtype == "rare" and mount.locations and mount.kind ~= "Исследование")
                 or (sourceSubtype == "raid" and (mount.isRaid or mount.kind == "Рейд")))
@@ -3407,6 +3802,7 @@ refresh = function(preferredMount)
         end
     end
     catalog.needsRefresh = nil
+    catalog.lastFavoritesOnly = favoritesOnly
     catalog.lastEventMounts = catalog.activeEventMounts
     catalog.lastSearchMountIDs = searchQuery.mountIDs
     catalog.lastSortMode, catalog.lastReversed = sortMode, reversed
@@ -3424,25 +3820,46 @@ refresh = function(preferredMount)
     end
 end
 
-local function searchChanged() refresh() end
-local function setCatalogSearch(value, mountIDs)
-    search:SetScript("OnTextChanged", nil)
-    search:SetText(value)
+local function searchChanged(self, userInput)
+    local text = self:GetText()
+    if not userInput or text == "" or text:find("|H", 1, true) or not page:IsVisible() then
+        refresh()
+        return
+    end
+    self:cancelPending()
+    -- Editing a reward label releases its explicit list, even if the next keystroke restores the label.
+    if searchQuery.mountIDs and text ~= searchQuery.text then searchQuery = atlas.searchQuery(text) end
+    clear:Show()
+    self.pending = C_Timer.NewTimer(.1, function()
+        self.pending = nil
+        if page:IsVisible() then refresh() end
+    end)
+end
+function search:setFilter(value, mountIDs)
+    self:cancelPending()
+    self:SetScript("OnTextChanged", nil)
+    self:SetText(value)
     searchQuery = atlas.searchQuery(value)
     searchQuery.mountIDs = mountIDs
-    search:SetScript("OnTextChanged", searchChanged)
+    self:SetScript("OnTextChanged", searchChanged)
 end
 
+-- External links can target a journal that is already open behind another panel.
+function atlas.showWindow()
+    if frame:IsShown() then frame:Raise() else frame:Show() end
+end
 local function openCatalogMount(mount, route, itemFilter)
     cardTabs.requestedRoute, cardTabs.requestedMount = route or mount and mount.planRoute, mount and mount.id
     if cardTabs.requestedRoute then mount = atlas.resolveJournalMount(mount.id) or mount end
     if shared then returnToCollection() end
     catalog.activeEventMounts, catalog.beforeEventMount = nil, nil
+    catalog.favoritesOnly = false
     activeFilter = 1
     sourceSubtype, frequency = nil, nil
     sourceFilter = nil
     expansionFilter = nil
-    setCatalogSearch(itemFilter and itemFilter.name or "", itemFilter and itemFilter.mounts)
+    search:setFilter(itemFilter and itemFilter.name or "", itemFilter and itemFilter.mounts)
+    if frame:IsShown() then frame:Raise() end
     showPage(false, mount)
     if mount then
         if catalog.loading then catalog.revealAfterLoading = mount else catalog:reveal(mount) end
@@ -3461,9 +3878,10 @@ end
 
 local function openExpansion(expansion)
     catalog.activeEventMounts = nil
+    catalog.favoritesOnly = false
     expansionFilter = expansion
     activeFilter, sourceSubtype, frequency, sourceFilter = expansion.event and 1 or 3, nil, nil, nil
-    setCatalogSearch("")
+    search:setFilter("")
     showPage(false)
 end
 local function refreshJournal(mount)
@@ -3524,7 +3942,7 @@ local function fitWindow()
 end
 local function normalizeWindowScale(value)
     if type(value) ~= "number" or value ~= value then return 100 end
-    return math.max(minimumWindowScale, math.min(maximumWindowScale, math.floor(value / 5 + .5) * 5))
+    return math.max(minimumWindowScale, math.min(maximumWindowScale, math.floor(value + .5)))
 end
 function atlas.windowScale()
     local account = MountAtlasAccountDB
@@ -3559,6 +3977,7 @@ frame:RegisterEvent("DISPLAY_SIZE_CHANGED")
 frame:RegisterEvent("UI_SCALE_CHANGED")
 frame:RegisterEvent("QUEST_LOG_UPDATE")
 frame:RegisterEvent("QUEST_TURNED_IN")
+frame:RegisterEvent("BAG_UPDATE_DELAYED")
 frame:RegisterEvent("NEW_TOY_ADDED")
 frame:SetScript("OnEvent", function(self, event, button)
     if event == "GLOBAL_MOUSE_UP" then
@@ -3566,8 +3985,11 @@ frame:SetScript("OnEvent", function(self, event, button)
     elseif event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then fitWindow()
     elseif event == "NEW_TOY_ADDED" then
         if card:IsVisible() and cardDetails.questRoutes then atlas.refreshDetails(true) end
+    elseif event == "BAG_UPDATE_DELAYED" then
+        catalog:refreshPlanCondition()
     elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_TURNED_IN" then
         if not card:IsVisible() or not selected then return end
+        catalog:refreshPlanCondition()
         cardDetails:queueCollectionProgress()
         local note = atlas.acquisitionNotes[selected.id]
         if note and note.worldQuest then cardDetails:refreshReward() end
@@ -3584,9 +4006,14 @@ frame:SetScript("OnEvent", function(self, event, button)
         elseif detailArea:IsVisible() and detailArea.questSource then detailArea:updateQuest(true) end
     end
 end)
-search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
+local function finishSearch(self)
+    if self.pending then refresh() end
+    self:ClearFocus()
+end
+search:SetScript("OnEscapePressed", finishSearch)
+search:SetScript("OnEnterPressed", finishSearch)
 frame:SetScript("OnShow", function()
+    frame:Raise()
     fitWindow()
     setFooter()
     refreshJournal()
@@ -3603,14 +4030,15 @@ function atlas.toggleSettings()
     planTab:setActive(false)
     settingsTab:setActive(true)
     settings:Show()
-    frame:Show()
+    atlas.showWindow()
     setFooter()
 end
 local ownCatalog
 
 local function setSharedControls(show)
     planTab.caption:SetText(show and "Вернуться" or "Планнер")
-    ui.setIcon(planTab.glyph, show and "Reset" or "Route")
+    ui.setIcon(planTab.glyph, show and "Reset" or "TabCompass")
+    planTab.glyphDetail:SetShown(not show)
     settingsTab:SetShown(not show)
     settingsTab.divider:SetShown(not show)
     for id, button in ipairs(filters) do button:SetShown(show == (id > 3)) end
@@ -3629,7 +4057,7 @@ returnToCollection = function()
     sourceFilter, expansionFilter, selected = ownCatalog.sourceFilter, ownCatalog.expansionFilter, ownCatalog.selected
     catalog.activeEventMounts = ownCatalog.eventsOnly and select(3, atlas.activeAtlasEvents()) or nil
     catalog.beforeEventMount = ownCatalog.beforeEventMount
-    setCatalogSearch(ownCatalog.search, ownCatalog.searchMountIDs)
+    search:setFilter(ownCatalog.search, ownCatalog.searchMountIDs)
     local previous = ownCatalog
     ownCatalog = nil
     showPage(false)
@@ -3644,11 +4072,13 @@ returnToCollection = function()
     else
         catalog:resetScroll()
     end
+    if page:IsVisible() then catalog:redraw(false, true) end
     atlas.refreshDetails(true)
 end
 
 function atlas.showSharedCatalog(owner)
     if not shared then
+        if search.pending then refresh() end
         ownCatalog = {
             eventsOnly = catalog.activeEventMounts ~= nil, beforeEventMount = catalog.beforeEventMount,
             activeFilter = activeFilter, sourceSubtype = sourceSubtype, frequency = frequency,
@@ -3667,10 +4097,10 @@ function atlas.showSharedCatalog(owner)
     activeFilter, sourceSubtype, frequency, sourceFilter, expansionFilter = 1, nil, nil, nil, nil
     selected = nil
     catalog:resetScroll()
-    setCatalogSearch("")
+    search:setFilter("")
     setSharedControls(true)
     showPage(false)
-    frame:Show()
+    atlas.showWindow()
     return shared
 end
 
@@ -3699,7 +4129,7 @@ function atlas.centerWindow()
     frame:stopWindowDrag()
     frame:ClearAllPoints()
     frame:SetPoint("CENTER", UIParent, "CENTER")
-    frame:Show()
+    atlas.showWindow()
 end
 do
     local function handleSlash(message)

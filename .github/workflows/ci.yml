@@ -65,6 +65,8 @@ jobs:
       - name: Test lifecycle, imports, collection sharing, Trading Post and journal sources
         run: |
           lua5.1 tools/test_lifecycle.lua
+          lua5.1 tools/test_appearance_profiles.lua
+          lua5.1 tools/test_expedition_visibility.lua
           lua5.1 tools/test_rarity_import.lua
           lua5.1 tools/test_plan_sharing.lua
           lua5.1 tools/test_collection_sharing.lua

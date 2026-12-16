@@ -98,22 +98,38 @@ for _, expansion in ipairs(atlas.expansions or {}) do
     for _, alias in ipairs(expansion.aliases or {}) do indexExpansionName(alias, expansion.id) end
 end
 
+local function searchID(word)
+    local raw = word:match("^#?(%d+)$")
+    if raw then return tonumber(raw) end
+    local kind, id = word:match("^([a-z]+):(%d+)$")
+    if kind then return tonumber(id), kind end
+end
+
 local function catalogTerms(key)
     if not key or key == "" then return end
     local terms = {}
     for word in key:gmatch("%S+") do
-        local categories = {}
-        -- Count UTF-8 characters, so short Russian and English input behaves alike.
-        local _, length = word:gsub("[^\128-\191]", "")
-        local allowPrefix = length >= 3 or key ~= word
-        if allowPrefix or expansionNames[word] then
-            for indexed, ids in pairs(expansionWords) do
-                if indexed == word or (allowPrefix and indexed:sub(1, #word) == word) then
-                    for id in pairs(ids) do categories[id] = true end
+        local id, kind = searchID(word)
+        if id then
+            -- A number can be a whole word in a mount name (Rocket Shredder 9001).
+            local numberWord = word:match("^%d+$") and not key:find("[:#]") and key:find("[^%d%s]")
+                and "%f[^%s%z]" .. word .. "%f[%s%z]"
+            -- Reject unrelated IDs before scanning long localized names.
+            table.insert(terms, 1, { id = id, kind = kind, numberWord = numberWord, raw = word })
+        else
+            local categories = {}
+            -- Count UTF-8 characters, so short Russian and English input behaves alike.
+            local _, length = word:gsub("[^\128-\191]", "")
+            local allowPrefix = length >= 3 or key ~= word
+            if allowPrefix or expansionNames[word] then
+                for indexed, ids in pairs(expansionWords) do
+                    if indexed == word or (allowPrefix and indexed:sub(1, #word) == word) then
+                        for expansion in pairs(ids) do categories[expansion] = true end
+                    end
                 end
             end
+            terms[#terms + 1] = { word = word, categories = next(categories) and categories }
         end
-        terms[#terms + 1] = { word = word, categories = next(categories) and categories }
     end
     return terms
 end
@@ -126,18 +142,26 @@ for key, value in pairs({ ["{"] = "х", ["}"] = "ъ", [":"] = "ж", ['"'] = "э"
     ["<"] = "б", [">"] = "ю", ["~"] = "ё", ["/"] = ".", ["?"] = "," }) do keyboard[key] = value end
 
 function atlas.searchQuery(text)
-    local query = { text = text, key = atlas.searchKey(text):gsub("%s+", " ") }
-    local _, letters = text:gsub("[A-Za-z]", "")
+    local input = atlas.catalogSearchText and atlas.catalogSearchText(text) or text
+    local query = { text = text, key = atlas.searchKey(input):gsub("%s+", " ") }
     -- Keep single-letter, numeric and already-Cyrillic queries literal. The
     -- alternate is a keyboard layout, not a transliteration or typo correction.
-    if letters >= 2 and not text:find("[\208\209][\128-\191]") then
-        local alternative = atlas.searchKey((query.key:gsub(".", keyboard)))
-        if alternative ~= query.key then query.layout = alternative end
+    if not query.key:find("[\208\209][\128-\191]") and query.key:find("[a-z]") then
+        local letters = 0
+        local alternative = query.key:gsub("%S+", function(word)
+            if searchID(word) then return word end
+            local _, count = word:gsub("[a-z]", "")
+            letters = letters + count
+            return (word:gsub(".", keyboard))
+        end)
+        if letters >= 2 and alternative ~= query.key then query.layout = atlas.searchKey(alternative) end
     end
     query.expansion = expansionNames[query.key] or expansionNames[query.layout]
     if not query.expansion then
         query.terms = catalogTerms(query.key)
         query.layoutTerms = catalogTerms(query.layout)
+        query.plain = query.terms and #query.terms == 1 and not query.terms[1].id
+            and not query.terms[1].categories and not (query.layoutTerms and query.layoutTerms[1].categories)
     end
     return query
 end
@@ -146,9 +170,29 @@ function atlas.matchesSearch(key, query)
     return key:find(query.key, 1, true) ~= nil
         or (query.layout ~= nil and key:find(query.layout, 1, true) ~= nil)
 end
-local function matchesCatalogTerms(key, category, terms)
+
+function atlas.hasCatalogReference(row, id, kind)
+    local value = row[id]
+    return value and (not kind or value == kind or type(value) == "table" and value[kind])
+end
+
+local function numberInTitle(name, term)
+    return name and name:find(term.raw, 1, true) and name:find(term.numberWord)
+end
+
+local function matchesCatalogTerms(mount, category, terms)
+    local extra = mount.catalogSearch
     for _, term in ipairs(terms) do
-        if not (term.categories and term.categories[category]) and not key:find(term.word, 1, true) then return false end
+        if term.id then
+            -- IDs never match text, prices, coordinates or part of a longer ID.
+            if not ((not term.kind or term.kind == "mount") and mount.id == term.id
+                or (not term.kind or term.kind == "spell") and mount.spell == term.id
+                or extra and atlas.hasCatalogReference(extra, term.id, term.kind)
+                or term.numberWord and (numberInTitle(mount.journalName or mount.name, term)
+                    or numberInTitle(mount.english, term))) then return false end
+        elseif not (term.categories and term.categories[category]) and not mount.key:find(term.word, 1, true) then
+            return false
+        end
     end
     return true
 end
@@ -156,10 +200,15 @@ end
 function atlas.matchesMountSearch(mount, query)
     if query.mountIDs then return query.mountIDs[mount.id] == true end
     if query.key == "" then return true end
+    if query.plain then return atlas.matchesSearch(mount.key, query) end
     local category = atlas.collectionCategory(mount)
-    if query.expansion then return category == query.expansion end
-    return matchesCatalogTerms(mount.key, category, query.terms)
-        or (query.layoutTerms ~= nil and matchesCatalogTerms(mount.key, category, query.layoutTerms))
+    if query.expansion then
+        -- A localized mount name can also be the name of an expansion (Midnight).
+        return category == query.expansion or (mount.catalogSearch and mount.catalogSearch.title
+            or atlas.searchKey(mount.journalName or mount.name or "")) == query.key
+    end
+    return matchesCatalogTerms(mount, category, query.terms)
+        or (query.layoutTerms ~= nil and matchesCatalogTerms(mount, category, query.layoutTerms))
 end
 for _, mount in ipairs(atlas.mounts) do
     mount.countKey = mount.art or tostring(mount.id)

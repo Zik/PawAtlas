@@ -20,7 +20,7 @@ local function same(left, right)
 end
 
 local function change(result, id, kind, before, after, key)
-    equal(#result.changes, result.updated, "one row per updated mount")
+    equal(#result.changes, result.updated, "one row per updated reward")
     for _, row in ipairs(result.changes) do
         if row.id == id then
             for _, value in ipairs(row.values) do
@@ -52,7 +52,7 @@ function CreateFrame()
     return { SetScript = function(self, _, handler) stageEvent = function(...) handler(self, ...) end end,
         RegisterEvent = function() end, RegisterUnitEvent = function() end }
 end
-C_Timer = { After = function(_, callback) timers[#timers + 1] = callback end }
+C_Timer = { After = function(delay, callback) timers[#timers + 1] = { delay = delay, callback = callback } end }
 C_DateAndTime = { GetSecondsUntilDailyReset = function() return 3600 end }
 C_Item = { GetItemCount = function(id, bank, uses, reagentBank, accountBank)
     if bank and not uses and reagentBank and accountBank then return availableItems[id] end
@@ -69,7 +69,11 @@ C_MountJournal = { GetMountInfoByID = function(id)
     return "Mount " .. id, cageSpells[id] or reportedSpells[id] or eggSpells[id] or islandSpells[id] or 100 + id
 end }
 
-local function nextTimer() table.remove(timers, 1)() end
+local function nextTimer()
+    local timer = table.remove(timers, 1)
+    timer.callback()
+    return timer.delay
+end
 local function drain()
     while #timers > 0 do nextTimer() end
 end
@@ -92,7 +96,7 @@ local atlas = {
     RegisterEvent = function(_, event, handler) trackingEvents[event] = handler end,
 }
 local cageMounts, catalog = {}, {}
-for _, file in ipairs({ "Data/Rares.lua", "Data/JournalData.lua", "Data/LootSources.lua" }) do
+for _, file in ipairs({ "Data/Rares.lua", "Data/JournalData.lua", "Data/ReferenceNames.lua", "Data/LootSources.lua" }) do
     assert(loadfile(file))("PawAtlas", catalog)
 end
 for _, mount in ipairs(catalog.rares) do
@@ -118,7 +122,7 @@ for id in pairs(reportedSpells) do
     atlas.lootItems[id] = catalog.lootItems[id]
     atlas.attemptStages[id] = definitions
 end
-for _, id in ipairs({ 488, 624, 765 }) do
+for _, id in ipairs({ 488, 624, 765, 1438 }) do
     atlas.mounts[#atlas.mounts + 1] = { id = id, journalOnly = true }
     atlas.attemptStages[id] = catalog.attemptStages[id]
 end
@@ -137,7 +141,7 @@ for _, id in ipairs({ 538, 539, 540 }) do
     atlas.mounts[#atlas.mounts + 1] = mount
     atlas.attemptStages[id] = catalog.attemptStages[id]
 end
-local eventSpells = { [769] = 191314, [781] = 201098, [1735] = 408651, [2328] = 472479 }
+local eventSpells = { [769] = 191314, [781] = 201098, [1735] = 408651, [2328] = 472479, [3172] = 1321944 }
 local eventMounts = {}
 for id in pairs(eventSpells) do
     local mount = { id = id, journalOnly = true, journalSourceRaw = "World Event: Event" }
@@ -149,6 +153,14 @@ local ascendedID, ascendedKey = 1426, "mount:1426"
 local ascended = { id = ascendedID, name = "Ascended Skymane", npcs = { 170832, 170833, 170834, 170835, 170836 } }
 atlas.mounts[#atlas.mounts + 1] = ascended
 atlas.attemptStages[ascendedID], atlas.lootItems[ascendedID] = catalog.attemptStages[ascendedID], catalog.lootItems[ascendedID]
+atlas.attemptSpells = catalog.attemptSpells
+local dreamSpells = { [1808] = 423871, [1810] = 423877, [1815] = 424476, [1816] = 424479,
+    [1817] = 424482, [1833] = 426955, [1835] = 427043 }
+for id, spell in pairs(dreamSpells) do
+    local definitions = catalog.attemptStages[id]
+    atlas.mounts[#atlas.mounts + 1] = { id = id, journalOnly = true, journalName = definitions.reward.name, spell = spell }
+    atlas.attemptStages[id] = definitions
+end
 for id = 20, 100 do atlas.mounts[#atlas.mounts + 1] = { id = id } end
 local azure, northWind = { id = 246, journalOnly = true }, { id = 395, journalOnly = true }
 atlas.dropSourceInfo = catalog.dropSourceInfo
@@ -644,6 +656,7 @@ C_MountJournal.GetMountInfoByID = function(id)
 end
 
 local bagCounts = { [128670] = 1, [205368] = 1, [205374] = 1, [54537] = 3, [173989] = 0 }
+bagCounts[116762] = 0
 local getItemCount = C_Item.GetItemCount
 C_Item.GetItemCount = function(id, bank, uses, reagentBank, accountBank)
     if not bank and bagCounts[id] then return bagCounts[id] end
@@ -659,6 +672,9 @@ local function checkEventAttempts(id, count)
     equal(cumulative, count == 0 and 0 or 1 - (1 - perAttempt) ^ count, "event cumulative probability " .. id)
 end
 for id in pairs(eventMounts) do checkEventAttempts(id, 0) end
+local present = atlas.rewardAttemptProgress(eventMounts[3172])
+equal(present.perAttempt, .01, "one percent per Stolen Present opened")
+equal(present.rateEstimated, true, "the gift drop rate is an estimate")
 equal(atlas.rewardAttemptProgress(eventMounts[1735]).rateEstimated, true, "researcher gifts have an averaged rate")
 
 local function openContainer(item)
@@ -717,6 +733,10 @@ do
             __index = { type = "MOUNT", method = "USE", itemId = reward.item, spellId = spell },
         })
     end
+    -- Rarity also counts expedition completions, and its salvage lists can be shorter.
+    sources[1169].items = { 173996, 173997, 173990, 173992 }
+    sources[1176].items = { 173992, 173950, 173949, 173993 }
+    sources[1211].items = { 173997, 173990, 173988, 173992, 173989, 173993, 173950 }
     sources.duplicate = { type = "MOUNT", method = "USE", itemId = 166467, spellId = 288721, attempts = 24 }
     sources.wrongItem = { type = "MOUNT", method = "USE", itemId = 166466, spellId = 288721, attempts = 100 }
     Rarity.db.profile.groups = { mounts = sources }
@@ -781,6 +801,36 @@ openContainer(205368)
 checkEventAttempts(1735, 1)
 openContainer(128670)
 checkEventAttempts(769, 1)
+do
+    local previous = Rarity.db.profile.groups
+    Rarity.db.profile.groups = { mounts = { greench = { type = "MOUNT", method = "NPC",
+        itemId = 287092, spellId = 1321944, npcs = { 54499 }, attempts = 8 } } }
+    equal(run().updated, 0, "Greench kills are not gift openings")
+    stageEvent("QUEST_TURNED_IN", 7043)
+    bagCounts[116762] = 2
+    stageEvent("BAG_UPDATE_DELAYED")
+    checkEventAttempts(3172, 0)
+    openContainer(116762)
+    checkEventAttempts(3172, 1)
+    openContainer(116762)
+    checkEventAttempts(3172, 2)
+    checkEventAttempts(769, 1)
+    local gift = { type = "MOUNT", method = "USE", itemId = 287092, spellId = 1321944, items = { 116762 }, attempts = 8 }
+    local wrong = copy(gift)
+    wrong.items, wrong.attempts, wrong.found, wrong.realAttempts = { 123456 }, 99, true, 12
+    local egg = { type = "ITEM", method = "USE", itemId = 184159, items = { 181732, 123456 },
+        attempts = 15, found = true, realAttempts = 6 }
+    Rarity.db.profile.groups = { mounts = { wrong }, items = { egg } }
+    local rejected = run()
+    equal(rejected.updated, 0, "other containers cannot supply attempts or awards for a mount or prerequisite")
+    equal(rejected.skipped, 2, "wrong mount and prerequisite containers are both skipped")
+    Rarity.db.profile.groups.mounts[2] = gift
+    change(run(), 3172, "stage", 2, 8, "mount:3172")
+    checkEventAttempts(3172, 8)
+    equal(MountAtlasAccountDB.rarityImport.entries[3172], nil, "no duplicate mount counter for gift openings")
+    equal(atlas.acquisitionAttempts("mount:3172"), nil, "a different container cannot establish a gift award")
+    Rarity.db.profile.groups = previous
+end
 openContainer(54537)
 openContainer(54537)
 checkEventAttempts(2328, 1)
@@ -805,6 +855,7 @@ checkEventAttempts(1735, 8)
 openContainer(205374)
 checkEventAttempts(1735, 9)
 shalewing.attempts = 9
+shalewing.items = { "205367", 205368, 205369, 205370, 205372, 205374 }
 change(run(), 1735, "coverage", 9, 9, atlas.attemptStages[1735].reward.key)
 checkEventAttempts(1735, 9)
 
@@ -860,6 +911,97 @@ cache.attempts = 5 -- Rarity may also observe this opening after PawAtlas.
 cacheAttempts(3, 5, "22.62%")
 change(run(), ascendedID, "coverage", 5, 5, ascendedKey)
 equal(#cacheMessages, 3, "each opening writes its own PawAtlas message once")
+
+do
+    local sources = {}
+    for id, spell in pairs(dreamSpells) do
+        sources[id] = { type = "MOUNT", method = "SPECIAL", spellId = spell,
+            itemId = atlas.attemptStages[id].reward.item, attempts = 10 }
+    end
+    Rarity.db.profile = { groups = { mounts = sources } }
+    equal(run().updated, 7, "all seven Dreamseed Cache histories remain importable")
+    local key = "mount:1815"
+    local function attempts()
+        return atlas.withImportedAttempts({ id = key }, atlas.rawStageAttempts(key))
+    end
+    local previousSlots = GetNumLootItems
+    GetNumLootItems = function() return 1 end
+    local function openDreamseed()
+        lootSource = nil
+        stageEvent("UNIT_SPELLCAST_SENT", "player", "Dreamseed Cache", "Cast-dream", 3365)
+        stageEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-dream", 3365)
+        stageEvent("LOOT_READY", false)
+        stageEvent("LOOT_OPENED", false, false)
+        assert(atlas.hasPendingNodeLoot(), "visible loot without a GUID needs to settle")
+    end
+    openDreamseed()
+    sources[1815].attempts = 11 -- Rarity counts at LOOT_READY.
+    local function confirmPending()
+        assert(atlas.startRarityImport())
+        drain()
+        change(atlas.rarityImportProgress().preview, 1815, "stage", 10, 11, key)
+        local waiting
+        assert(atlas.confirmRarityImport(function(state) waiting = state.waiting end))
+        assert(waiting, "confirmation immediately reports the pending loot window")
+        local state = atlas.rarityImportProgress()
+        assert(nextTimer() > 0 and state.running and state.waiting, "confirmation waits without polling every frame")
+        equal(attempts(), 10, "no import while the local attempt is pending")
+        return state
+    end
+    local cancelled = confirmPending()
+    atlas.cancelRarityImport()
+    drain()
+    assert(not cancelled.waiting, "cancelling clears the loot prompt")
+    equal(atlas.rarityImportProgress(), nil, "a delayed confirmation cannot reopen a cancelled dialog")
+    local timedOut = confirmPending()
+    for i = 1, 100 do
+        if #timers == 0 then break end
+        nextTimer()
+    end
+    equal(timedOut.result.status, "error", "a lost LOOT_CLOSED cannot lock the importer")
+    assert(not timedOut.waiting and not timedOut.running, "the timeout clears the loot prompt")
+    equal(attempts(), 10, "a timeout leaves the previous history untouched")
+
+    confirmPending()
+    stageEvent("LOOT_CLOSED")
+    drain()
+    local revised = atlas.rarityImportProgress()
+    assert(revised.changed and not revised.result, "the settled attempt requires a new approval")
+    change(revised.preview, 1815, "coverage", 11, 11, key)
+    assert(atlas.confirmRarityImport())
+    drain()
+    equal(atlas.rarityImportProgress().result.updated, 1, "the revised coverage can be saved")
+    equal(atlas.rawStageAttempts(key), 1, "the native cache opening remains recorded")
+    equal(attempts(), 11, "the pending opening and Rarity history count only once")
+
+    sources[1815].attempts = 12
+    assert(atlas.startRarityImport())
+    drain()
+    local pauses, waiting = 0, false
+    assert(atlas.confirmRarityImport(function(state)
+        waiting = state.waiting
+        if waiting then pauses = pauses + 1 end
+    end))
+    for i = 1, 2 do
+        openDreamseed() -- The window can open while the confirmation builds the journal index.
+        nextTimer()
+        assert(nextTimer() > 0 and waiting, "an opening during confirmation pauses the next index step")
+        equal(pauses, i, "show the loot prompt once per pause")
+        if i == 2 then Rarity.db.profile = copy(Rarity.db.profile) end
+        lootSource = "GameObject-0-1-2-3-408107-000005"
+        stageEvent("LOOT_SLOT_CHANGED", 1)
+        stageEvent("LOOT_CLOSED")
+        nextTimer()
+        assert(not waiting, "the next progress update restores the import status")
+    end
+    drain()
+    revised = atlas.rarityImportProgress()
+    assert(revised.changed and not revised.result, "a new profile with identical counters still needs approval")
+    change(revised.preview, 1815, "stage", 11, 12, key)
+    equal(attempts(), 11, "neither the rejected source nor the changed profile adds a local attempt")
+    atlas.cancelRarityImport()
+    GetNumLootItems, lootSource = previousSlots, nil
+end
 
 do
     local spells = { [1199] = 288438, [1203] = 288503, [1205] = 288505 }
@@ -1291,16 +1433,20 @@ do
         items[name] = invalid
     end
     local result = run()
-    equal(result.updated, #owners, "one compatible reins counter covers every pool member")
+    equal(result.updated, 1, "the shared reins appear once across all eligible mounts")
+    equal(result.count, 1, "the reins count as one imported reward")
     equal(result.skipped, 8, "incompatible groups, encounter, creature, method and modes are skipped")
-    local value = change(result, 69, "stage", 0, 12, reins.key)
+    local value = change(result, reins.key, "stage", 0, 12, reins.key)
+    equal(#result.changes[1].values, 1, "duplicate Rarity records do not repeat the reins metric")
     equal(value.item, reins.item, "the preview labels the reins")
     equal(value.role, "item", "the preview marks the shared item stage")
     local entries = MountAtlasAccountDB.rarityImport.entries
     assert(same(entries, { [reins.key] = { total = 12, source = 12, deltaByGUID = {}, mountIDs = owners } }),
         "all cards share one imported counter and no mount-specific acquisition")
     assert(not next(MountAtlasAccountDB.acquisitionAttempts or {}), "finding reins cannot identify the mount")
-    equal(run().updated, 0, "a repeated reins import is idempotent")
+    local repeated = run()
+    equal(repeated.updated, 0, "a repeated reins import is idempotent")
+    equal(repeated.unchanged, 1, "the unchanged reins count once")
 
     local function attempts()
         return atlas.withImportedAttempts({ id = reins.key }, atlas.rawStageAttempts(reins.key))
@@ -1309,7 +1455,9 @@ do
     atlas.recordImportedStatistic(reins.key, player, 1)
     equal(attempts(), 13, "eligible kills after an imported find still count")
     source.attempts = 13
-    equal(run().updated, #owners, "Rarity can cover the same local kill")
+    local covered = run()
+    equal(covered.updated, 1, "Rarity can cover the same local kill")
+    change(covered, reins.key, "coverage", 13, 13, reins.key)
     equal(attempts(), 13, "the same Deios kill is counted once")
     Rarity.db.profile = { groups = { items = { older = items.copy } } }
     equal(run().updated, 0, "a smaller profile cannot reset the lifetime total")
@@ -1321,9 +1469,32 @@ do
     equal(atlas.quantumCourserAttemptProgress(mount).attempts, 15, "the shared counter adds the two chest openings")
     items.copy.attempts = 14
     local raised = run()
-    change(raised, owners[1], "stage", 15, 16, reins.key)
+    change(raised, reins.key, "stage", 15, 16, reins.key)
     equal(atlas.quantumCourserAttemptProgress(mount).attempts, 16, "both openings survive a higher boss import")
     equal(run().updated, 0, "reimporting the boss neither duplicates nor replaces the chest history")
+
+    local id = owners[1]
+    Rarity.db.profile.groups.mounts = { { type = "MOUNT", method = "NPC", spellId = reins.mounts[id], attempts = 4 } }
+    items.copy.attempts = 15
+    local mixed = run()
+    equal(mixed.updated, 2, "an independent mount drop and the reins both appear")
+    change(mixed, id, "reward", 0, 4)
+    local shared = change(mixed, reins.key, "stage", 16, 17, reins.key)
+    local saved = MountAtlasAccountDB.rarityImport
+    saved.changes = {
+        { id = id, values = { shared, mixed.changes[1].values[1] } },
+        { id = owners[2], values = { shared } },
+        { id = owners[3], values = { shared } },
+    }
+    saved.updated, saved.count = 3, 3
+    local before = copy(saved)
+    local summary = atlas.rarityImportSummary()
+    equal(summary.updated, 2, "old summaries group only the shared item")
+    equal(summary.count, 2, "the saved summary totals agree with its list")
+    assert(summary.changes == atlas.rarityImportSummary().changes, "refreshing settings keeps the same summary open")
+    change(summary, id, "reward", 0, 4)
+    change(summary, reins.key, "stage", 16, 17, reins.key)
+    assert(same(before, saved), "displaying an old summary does not rewrite it")
 end
 
 print("PawAtlas Rarity import passed: account history, faction history, time rifts, idempotence, profile changes, skips, reset, cages, eggs, collections, events, chest attempts and Quantum Courser reins")

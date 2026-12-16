@@ -328,6 +328,33 @@ function atlas.removeImportedCharacterDelta(guid)
     end
 end
 
+-- Older summaries attached the same reins change to every eligible mount.
+-- Keep any independent mount changes and leave the saved history untouched.
+local previousChanges, previousSummary
+local function summaryChanges(changes)
+    local reins = atlas.quantumCourser
+    if not reins or not changes then return changes end
+    -- The settings dialog tracks the last completed import by table identity.
+    if changes == previousChanges then return previousSummary end
+    local rows, shared = {}, nil
+    for _, row in ipairs(changes) do
+        if reins.mounts[row.id] then
+            local kept = {}
+            for _, value in ipairs(row.values) do
+                if value.key == reins.key then
+                    shared = shared or value
+                else kept[#kept + 1] = value end
+            end
+            if #kept > 0 then rows[#rows + 1] = { id = row.id, name = row.name, values = kept } end
+        else
+            rows[#rows + 1] = row
+        end
+    end
+    if shared then rows[#rows + 1] = { id = reins.key, values = { shared } } end
+    previousChanges, previousSummary = changes, shared and rows or changes
+    return previousSummary
+end
+
 function atlas.rarityImportSummary()
     local db = importData()
     if not db then return { count = 0, skipped = 0, unattributed = 0 } end
@@ -353,10 +380,15 @@ function atlas.rarityImportSummary()
         local _, source = riftImport(db, id)
         if not seen[id] and source > 0 then count = count + 1 end
     end
-    return { status = db.status, count = db.count or count, skipped = db.skipped or 0,
+    local changes = summaryChanges(db.changes)
+    local updated, total = db.updated, db.count or count
+    if changes ~= db.changes then
+        updated, total = #changes, #changes + (db.unchanged or 0)
+    end
+    return { status = db.status, count = total, skipped = db.skipped or 0,
         unattributed = db.unattributed or 0, time = db.time,
-        profile = db.profile, updated = db.updated, unchanged = db.unchanged, skipReasons = db.skipReasons,
-        skipEntries = db.skipEntries, changes = db.changes }
+        profile = db.profile, updated = updated, unchanged = db.unchanged, skipReasons = db.skipReasons,
+        skipEntries = db.skipEntries, changes = changes }
 end
 
 local function isBossLootCounter(key)
@@ -453,12 +485,24 @@ local function needsMultiple(definition)
     return required and required > 1 or false
 end
 
+local function matchesVariant(source, definition, variant)
+    if (variant.method or definition.method) ~= source.method then return false end
+    -- Older profiles omit the container list. When present, it identifies
+    -- which openings produced the attempts and the recorded success.
+    local items = variant.items or definition.items
+    if source.method == "USE" and items and source.items ~= nil then
+        local expected = idList(items)
+        return expected ~= nil and idList(source.items) == expected
+    end
+    return true
+end
+
 local function matchesRewardCounter(source, definition)
     if type(definition) ~= "table" or definition.historical or definition.rarityIncompatible
         or definition.unverifiedEligibility or not number(source.itemId)
         or definition.item ~= source.itemId then return false end
     for _, variant in ipairs(definition.variants or { definition }) do
-        if not variant.historical and (variant.method or definition.method) == source.method then return true end
+        if not variant.historical and matchesVariant(source, definition, variant) then return true end
     end
     return false
 end
@@ -708,7 +752,7 @@ local function collectCandidates(groups, known, bySpell, byItem, stagesByItem, s
                 if not incompatibleCounter(key) and not isBossLootCounter(key)
                     and (source.type == "MOUNT" or (entry.role == "item" and source.type == "ITEM")) then
                     for _, variant in ipairs(entry.definition.variants or { entry.definition }) do
-                        if (variant.method or entry.definition.method) == source.method then
+                        if matchesVariant(source, entry.definition, variant) then
                             if incoming then stageCandidates[key] = math.max(stageCandidates[key] or 0, incoming) end
                             if success and not entry.multiple then
                                 foundAttempts[key] = { attempts = success, item = itemID,
@@ -765,7 +809,7 @@ end
 
 local function stageDetails(id, key)
     local reins = atlas.quantumCourser
-    if reins and key == reins.key and reins.mounts[id] then return reins.item, "item" end
+    if reins and key == reins.key then return reins.item, "item" end
     local definitions = atlas.attemptStages and atlas.attemptStages[id]
     if not definitions then return end
     for _, role in ipairs({ "reward", "item" }) do
@@ -971,8 +1015,10 @@ local function prepareImport(checkpoint)
         end
         local ids = sortedIDs(plan.stageOwners[key])
         if replacement then replacement.mountIDs, replacements[key] = ids, replacement end
-        for _, id in ipairs(ids) do
-            local kind = previous ~= total and "stage" or "coverage"
+        -- All cards still own the counter, but the report concerns one item.
+        local reportIDs = reins and key == reins.key and { key } or ids
+        local kind = previous ~= total and "stage" or "coverage"
+        for _, id in ipairs(reportIDs) do
             recordChange(imported, id, replacement ~= nil, kind, before, after, key)
         end
     end
@@ -1014,7 +1060,10 @@ local function prepareImport(checkpoint)
             result.unchanged = result.unchanged + 1
         end
     end
-    table.sort(result.changes, function(a, b) return a.id < b.id end)
+    table.sort(result.changes, function(a, b)
+        if type(a.id) ~= type(b.id) then return type(a.id) == "number" end
+        return a.id < b.id
+    end)
     result.updated = #result.changes
     result.count = result.updated + result.unchanged
     if result.count > 0 then result.status = "imported" end
@@ -1060,6 +1109,7 @@ local function commitImport(plan)
     db.status, db.count = result.status, result.count
     db.skipReasons, db.skipEntries = result.skipReasons, result.skipEntries
     db.changes = result.changes
+    previousChanges, previousSummary = result.changes, result.changes
     account.rarityImport = db
     return result
 end
@@ -1074,12 +1124,13 @@ local importState, approval
 function atlas.rarityImportProgress() return importState end
 
 function atlas.cancelRarityImport()
-    if importState then importState.running = false end
+    if importState then importState.running, importState.waiting = false, false end
     importState, approval = nil, nil
 end
 
 function atlas.clearRarityImport()
     atlas.cancelRarityImport()
+    previousChanges, previousSummary = nil, nil
     if type(MountAtlasAccountDB) == "table" then
         local entries = importedEntries()
         local acquisitions = MountAtlasAccountDB.acquisitionAttempts
@@ -1149,8 +1200,28 @@ local function runImport(onProgress, confirmation)
             if not ok then state.callbackError = err end
         end
     end
+    local waits = 0
     local function resume()
         if importState ~= state or not state.running then return end
+        -- Rarity can count at LOOT_READY while the local name fallback still
+        -- awaits LOOT_CLOSED. Check every resume, including mid-index opens.
+        -- The final resume reads the active profile and all local counters.
+        if confirmation and atlas.hasPendingNodeLoot and atlas.hasPendingNodeLoot() then
+            if waits >= 60 then
+                -- A lost close event must neither commit stale data nor lock the dialog.
+                state.running, state.waiting, state.result = false, false, emptyResult("error")
+                notify()
+                return
+            end
+            waits = waits + 1
+            if not state.waiting then
+                state.waiting = true
+                notify()
+            end
+            C_Timer.After(.5, resume)
+            return
+        end
+        state.waiting = false
         local ok, result, observations = coroutine.resume(worker)
         if not ok then
             state.running = false

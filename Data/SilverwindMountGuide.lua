@@ -9,8 +9,8 @@ local _, atlas = ...
 -- Mallet, vesper and chest quest flags: AllTheThings, Bastion / Achievements / Shard Labor.
 -- https://github.com/DFortun81/AllTheThings/blob/bacba6209940b0e08a60cda699313d22450830cc/.contrib/.db/standard/02%20-%20Outdoor%20Zones/13%20Shadowlands/Bastion/Achievements.lua
 local places = {
-    [1533] = { "Бастион", "Bastion" },
-    [1666] = { "Смертельная тризна", "The Necrotic Wake" },
+    [1533] = atlas.sourceUiMaps[1533],
+    [1666] = atlas.sourceUiMaps[1666],
     [1693] = { "Шпили Перерождения: Сады Отдохновения", "Spires of Ascension: Gardens of Repose" },
     [1694] = { "Шпили Перерождения: Источник Преданности", "Spires of Ascension: Font of Fealty" },
 }
@@ -25,13 +25,15 @@ local function addPoint(map, x, y, name, englishName, npc)
     return #points
 end
 
+local shardNames = { "Осколок кристалла анимы", "Anima Crystal Shard" }
 local function shard(map, x, y, quest, object, title, englishTitle, hint, englishHint)
+    atlas.referenceNames.object[object] = shardNames
     local index = addPoint(map, x, y, title, englishTitle)
     sections[#sections + 1] = {
         key = "shard:" .. quest, point = index, title = title, englishTitle = englishTitle,
         hint = hint, englishHint = englishHint,
-        text = ("{object:%d:Осколок кристалла анимы} {point:%d}. %s"):format(object, index, hint),
-        englishText = ("{object:%d:Anima Crystal Shard} {point:%d}. %s"):format(object, index, englishHint),
+        text = ("{object:%d} {point:%d}. %s"):format(object, index, hint),
+        englishText = ("{object:%d} {point:%d}. %s"):format(object, index, englishHint),
         completionFlag = { id = quest, account = true },
     }
 end
@@ -98,8 +100,8 @@ shard(1533, 0.5068, 0.5614, 61254, 355551,
     "Land on the narrow beam that sticks up above the wooden roof.")
 shard(1533, 0.3484, 0.6578, 61257, 355552,
     "Уступ за Эпистасией", "Ledge behind Epistasia",
-    "На верхней площадке стоит {npcID:162523:Эпистасия}. Спустись на маленький уступ за её спиной.",
-    "Find {npcID:162523:Epistasia} on the upper platform. Drop to the small ledge behind her.")
+    "На верхней площадке стоит {npcID:162523}. Спустись на маленький уступ за её спиной.",
+    "Find {npcID:162523} on the upper platform. Drop to the small ledge behind her.")
 shard(1533, 0.5167, 0.4802, 61258, 355553,
     "Нижняя кромка Обители Героев", "Hero’s Rest lower rim",
     "Осмотри нижнюю кромку площадки Обители Героев со стороны лестницы.",
@@ -110,8 +112,8 @@ shard(1533, 0.4708, 0.4923, 61260, 355555,
     "On the middle tier, look on the ground underneath the overhanging platform.")
 shard(1533, 0.4139, 0.4663, 61261, 355556,
     "Над пещерой Дионы", "Above Dionae’s cave",
-    "Спустись сбоку на выступ прямо над входом в пещеру, где живёт {npcID:163460:Диона}.",
-    "Approach from the side and drop onto the ledge directly above the cave of {npcID:163460:Dionae}.")
+    "Спустись сбоку на выступ прямо над входом в пещеру, где живёт {npcID:163460}.",
+    "Approach from the side and drop onto the ledge directly above the cave of {npcID:163460}.")
 shard(1533, 0.4004, 0.5912, 61263, 355558,
     "Столб под обрывом", "Pillar below the bluff",
     "Спустись с края утёса на вершину отдельно стоящего столба.",
@@ -214,8 +216,8 @@ shard(1533, 0.2615, 0.2262, 61294, 355588,
     "Circle the stack and look in the gap behind the barrels.")
 shard(1533, 0.2437, 0.1821, 61295, 355594,
     "Полка за Каллиопой", "Shelf behind Kalliope",
-    "У книжной полки стоит {npcID:156889:Настоятельница Каллиопа}. Загляни на полку за её спиной.",
-    "Look for {npcID:156889:Rector Kalliope} and check the bookshelf behind her.")
+    "У книжной полки стоит {npcID:156889}. Загляни на полку за её спиной.",
+    "Look for {npcID:156889} and check the bookshelf behind her.")
 shard(1666, 0.5250, 0.8860, 61296, 355595,
     "Упавший колокол", "Fallen bell",
     "После первого босса поднимись по ступеням. Справа на площадке лежит большой упавший колокол. Обойди его.",
@@ -243,20 +245,20 @@ local gift = addPoint(1533, .361, .266, "Дар Серебряного Ветр�
 
 sections[#sections + 1] = {
     key = "mallet", title = "Забери молот у автоматурга", englishTitle = "Claim the crystal mallet",
-    text = ("После сбора всех 50 осколков отправляйся в амфитеатр Вечных Гимнов. На верхней площадке тебя ждёт {npc:%d}. Поговори с ним и забери {item:180858:Кристальный молот глашатая}."):format(smith),
-    englishText = ("Once you have all 50 shards, go to the Seat of Eternal Hymns. Speak to {npc:%d} on the upper platform and claim the {item:180858:Crystal Mallet of Heralds}."):format(smith),
+    text = ("После сбора всех 50 осколков отправляйся в амфитеатр Вечных Гимнов. На верхней площадке тебя ждёт {npc:%d}. Поговори с ним и забери {item:180858}."):format(smith),
+    englishText = ("Once you have all 50 shards, go to the Seat of Eternal Hymns. Speak to {npc:%d} on the upper platform and claim the {item:180858}."):format(smith),
     completionFlag = { id = 61229 },
 }
 sections[#sections + 1] = {
     key = "vesper", title = "Ударь в колокол", englishTitle = "Ring the vesper",
-    text = ("К северо-западу от Приюта Мудрецов найди {object:355435:Колокол Серебряного Ветра} {point:%d}. Возьми с собой {item:180858:Кристальный молот глашатая} и нажми на колокол."):format(bell),
-    englishText = ("Go to the Shrine of the Silver Wind, northwest of Sagehaven. With the {item:180858:Crystal Mallet of Heralds} in your bags, click the {object:355435:Vesper of the Silver Wind} {point:%d}."):format(bell),
+    text = ("К северо-западу от Приюта Мудрецов найди {object:355435} {point:%d}. Возьми с собой {item:180858} и нажми на колокол."):format(bell),
+    englishText = ("Go to the Shrine of the Silver Wind, northwest of Sagehaven. With the {item:180858} in your bags, click the {object:355435} {point:%d}."):format(bell),
     completionFlag = { id = 61191 },
 }
 sections[#sections + 1] = {
     key = "gift", title = "Открой дар лариона", englishTitle = "Open the larion’s gift",
-    text = ("После звона обернись. Ларион принесёт сундук {object:355449:Дар Серебряного Ветра} {point:%d}. Открой его и забери награду {item:180772:Ларион Серебряного Ветра}."):format(gift),
-    englishText = ("Turn around after ringing the vesper. The larion brings a chest, the {object:355449:Gift of the Silver Wind} {point:%d}. Open it to claim the {item:180772:Silverwind Larion}."):format(gift),
+    text = ("После звона обернись. Ларион принесёт сундук {object:355449} {point:%d}. Открой его и забери награду {item:180772}."):format(gift),
+    englishText = ("Turn around after ringing the vesper. The larion brings a chest, the {object:355449} {point:%d}. Open it to claim the {item:180772}."):format(gift),
     completionFlag = { id = 61183 },
 }
 
@@ -282,8 +284,8 @@ atlas.mountGuides[1404] = {
     collection = {
         key = "collection:intro",
         title = "Осколки анимы", englishTitle = "Anima Crystal Shards",
-        introText = "Персонажем 60-го уровня или выше найди {object:353835:Осколок кристалла анимы} в каждой из 50 точек для достижения {achievement:14339:Осколки былой славы}. Находки общие для отряда. Искать можно в любом порядке. Собрав все 50, вернись в Бастион за маунтом.",
-        englishIntroText = "On a level 60 or higher character, find an {object:353835:Anima Crystal Shard} at each of the 50 locations for {achievement:14339:Shard Labor}. Your Warband shares the finds, so you can collect them in any order. Once you have all 50, return to Bastion for the mount.",
+        introText = "Персонажем 60-го уровня или выше найди {object:353835} в каждой из 50 точек для достижения {achievement:14339}. Находки общие для отряда. Искать можно в любом порядке. Собрав все 50, вернись в Бастион за маунтом.",
+        englishIntroText = "On a level 60 or higher character, find an {object:353835} at each of the 50 locations for {achievement:14339}. Your Warband shares the finds, so you can collect them in any order. Once you have all 50, return to Bastion for the mount.",
         groups = {
             { key = "collection:bastion", first = 1, last = 45, title = "Бастион", englishTitle = "Bastion" },
             { key = "collection:necrotic-wake", first = 46, last = 47, title = "Смертельная тризна", englishTitle = "The Necrotic Wake" },

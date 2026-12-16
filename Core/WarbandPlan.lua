@@ -493,7 +493,7 @@ function atlas.canAddMountToPlan(mount, choices)
     if anniversary and anniversary.eventOnly then return false end
     for _, choice in ipairs(choices or atlas.mountSourceChoices(mount)) do
         local route = choice.classification
-        if route.state == "current" and route.key and not route.requirement
+        if route.state == "current" and route.key and not route.requirement and not route.planBlocked
             and route.key ~= "promotion" and route.subtype ~= "Внутриигровой магазин" then return true end
     end
     return false
@@ -835,6 +835,12 @@ local function opportunityGroups(mount, guid)
     end
     if frequency ~= "daily" and frequency ~= "weekly" then return end
     if mount.encounter then return end
+    -- The quest limits today's gift. Opening a stored gift is a separate roll.
+    if frequency == "daily" and mount.dailyRewardQuests then
+        local quest = mount.dailyRewardQuests[atlas.characterFaction(guid)]
+        if not quest then return nil, frequency, true end
+        return { { key = "quest:" .. quest.id .. ":daily", lootQuestID = quest.id, npcs = {} } }, frequency
+    end
     local definition, npcs = opportunitySource(mount)
     local requiredCovenant = definition and (definition.requiredCovenantID or definition.requiresCovenant)
     if definition and definition.method == "SPECIAL" and definition.key then

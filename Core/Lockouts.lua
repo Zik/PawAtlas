@@ -323,17 +323,34 @@ local function raidMode(map, difficulty)
     if redirected then return "difficulty:" .. redirected, nil, redirected, { redirected } end
 end
 
+-- Antorus was renumbered without changing the four independent weekly resets.
+-- Keep persisted loot keys stable while live rows and new snapshots use DB2 IDs.
+local antorusPreviousLocks = {
+    [14] = { [352] = 1 }, [15] = { [353] = 2 }, [16] = { [354] = 3 }, [17] = { [355] = 4 },
+}
+local function previousAntorusLock(map, difficulty, lockID)
+    if map ~= 1712 then return end
+    local ids = antorusPreviousLocks[difficulty]
+    return ids and ids[lockID]
+end
+
 function atlas.raidLootLockKey(map, difficulty)
     if not number(map) or map <= 0 or not number(difficulty) or difficulty <= 0 then return end
-    local group, lockID = raidMode(map, difficulty)
-    if lockID ~= nil then return raidKey(map, group) end
+    local group, lockID, lockDifficultyID = raidMode(map, difficulty)
+    if lockID ~= nil then
+        local previous = previousAntorusLock(map, lockDifficultyID, lockID)
+        return raidKey(map, previous and "lock:" .. previous or group)
+    end
 end
 
 local function restoreMode(row, status)
     local modes = type(status) == "table" and type(status.difficultyStates) == "table" and status.difficultyStates or {}
+    local previous = previousAntorusLock(row.map, row.lockDifficultyID, row.lockID)
     for _, saved in ipairs(modes) do
         if saved.map == row.map and saved.encounter == row.encounter then
+            local savedMode = saved.lockDifficultyID or saved.difficultyID
             local sameLock = row.lockID ~= nil and saved.lockID == row.lockID
+                or previous and saved.lockID == previous and (savedMode == nil or savedMode == row.lockDifficultyID)
             local oldMode = saved.lockID == nil and saved.lockDifficultyID == row.lockDifficultyID
             local oldKill = saved.lockID == nil and saved.state == "boss"
             if oldKill then

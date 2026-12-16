@@ -125,6 +125,14 @@ local preview = assert(atlas.previewPlanImport(" \n" .. input .. "\n"))
 assert(preview.name == "Общий план" and table.concat(preview.ids, ",") == "2,3")
 assert(preview.names[1] == "Mount 2" and preview.names[2] == "Mount 3")
 assert(preview.collected == 1 and preview.skipped == 5)
+do
+    local reasons, total = preview.skipReasons, 0
+    assert(reasons.duplicate == 2 and reasons.unknown == 1 and reasons.excluded == 1 and reasons.unavailable == 1)
+    for _, value in pairs(reasons) do total = total + value end
+    assert(total == preview.skipped, "every skip has one reason, distinct from already collected mounts")
+    local collected = assert(atlas.previewPlanImport(payload("4")))
+    assert(collected.collected == 1 and collected.skipped == 0 and not next(collected.skipReasons))
+end
 assert(db.planProfiles == nil and personalBytes() == personalBefore)
 
 do
@@ -374,11 +382,12 @@ do
     local originalCreateFrame, originalCreateColor, originalUI, originalL = CreateFrame, CreateColor, atlas.ui, atlas.L
     local originalPreview = atlas.previewPlanImport
     local edits, labels, buttons, previewCalls = {}, {}, {}, 0
-    local previewList
+    local previewList, skipIcon
     local methods = {}
     for _, method in ipairs({ "SetToplevel", "EnableMouse", "Raise", "SetPoint", "ClearAllPoints",
         "SetMultiLine", "SetAutoFocus", "SetTextColor", "SetMaxLetters", "SetMaxLines", "SetJustifyH", "SetJustifyV", "HighlightText",
-        "SetAlpha", "setActive", "SetVertexColor", "SetColorTexture", "SetAllPoints", "SetTexture",
+        "SetAlpha", "setActive", "SetVertexColor", "SetColorTexture", "SetAllPoints",
+        "SetFromAlpha", "SetToAlpha", "SetDuration", "SetSmoothing", "Play", "Stop",
         "SetTexCoord", "AddMaskTexture", "SetDrawLayer", "SetGradient" }) do methods[method] = function() end end
     function methods:GetParent() return self.parent end
     function methods:SetFrameLevel(value) self.level = value end
@@ -409,6 +418,12 @@ do
     function methods:GetVerticalScroll() return self.scroll or 0 end
     function methods:SetVerticalScroll(value) self.scroll = value end
     function methods:GetText() return self.text or "" end
+    function methods:GetStringWidth() return 100 end
+    function methods:SetTexture(value)
+        if value == "Interface\\Common\\Help-i" then skipIcon = self end
+    end
+    function methods:CreateAnimationGroup() return self end
+    function methods:CreateAnimation() return self end
     function methods:SetText(value)
         self.text = value
         if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self, false) end
@@ -423,10 +438,16 @@ do
     end
     function methods:CreateTexture() return widget("Texture", self) end
     function methods:CreateMaskTexture() return self:CreateTexture() end
+    local tooltip = widget("GameTooltip")
+    tooltip:Hide()
+    function tooltip:SetOwner(owner) self.owner, self.lines = owner, {} end
+    function tooltip:IsOwned(owner) return self.owner == owner end
+    function tooltip:AddDoubleLine(label, value) self.lines[#self.lines + 1] = label .. "=" .. value end
     CreateFrame = function(kind, _, parent) return widget(kind, parent) end
     CreateColor = function(...) return { ... } end
     atlas.ui = {
         gold = {}, paper = {}, muted = {}, setFont = function() end, fieldSurface = function() end,
+        tooltipTitle = function(text) tooltip.title = text end,
         crossButton = function(parent, _, _, _, _, click)
             buttons.close = widget("Button", parent)
             buttons.close.click = click
@@ -487,7 +508,7 @@ do
         previewCalls = previewCalls + 1
         return originalPreview(value)
     end
-    assert(loadfile("UI/PlanSharing.lua"))("PawAtlas", atlas)
+    setfenv(assert(loadfile("UI/PlanSharing.lua")), setmetatable({ GameTooltip = tooltip }, { __index = _G }))("PawAtlas", atlas)
     local window = widget("Frame")
     local parent = widget("Frame", window)
     local changed, summary, ready = 0
@@ -513,13 +534,24 @@ do
         assert(#previewList.items == 0, "an empty import cannot show the exported targets")
     end
     openImport()
-    input:SetText(payload("3", "Предложенное"))
+    local skipRow = skipIcon:GetParent()
+    assert(not skipRow:IsVisible())
+    input:SetText(payload("3,3,4,4,5,6,999", "Предложенное"))
     for _ = 1, 5 do notify() end
     assert(#timers == 1 and not buttons["Импортировать"].enabled and summary:GetText() == "",
         "identical layout notifications must preserve the pending validation timer")
     runTimer()
     assert(previewCalls == 1 and buttons["Импортировать"].enabled and ready:GetText() == "1"
         and previewList.items[1] == 3 and previewList.rows[1].name:GetText() == "Three")
+    assert(skipRow:IsVisible() and skipIcon.x + skipIcon.width <= skipRow.width - 60
+        and skipIcon.y + skipIcon.height <= skipRow.height, "the info icon stays within the label column")
+    skipRow:GetScript("OnEnter")(skipRow)
+    assert(tooltip:IsShown() and tooltip.title == "Пропущено: 5" and #tooltip.lines == 4)
+    assert(tooltip.lines[1] == "Повторы в коде=2" and tooltip.lines[2] == "Нет в журнале транспорта=1"
+        and tooltip.lines[3] == "Исключены из каталога=1" and tooltip.lines[4] == "Нет подходящего источника для плана=1")
+    skipRow:GetScript("OnLeave")(skipRow)
+    assert(not tooltip:IsShown())
+    skipRow:GetScript("OnEnter")(skipRow)
     rename("Мой импорт")
     local validSummary = ready:GetText()
     for _ = 1, 5 do notify() end
@@ -528,6 +560,7 @@ do
         "identical notifications must preserve a valid preview and a manually edited name")
 
     input:SetText(payload("3", "Устаревшее"))
+    assert(not skipRow:IsVisible() and not tooltip:IsShown(), "new input immediately clears stale skip details")
     input:SetText(export)
     assert(#timers == 2 and #previewList.items == 0 and not buttons["Импортировать"].enabled)
     table.remove(timers, 1)()
@@ -581,12 +614,23 @@ do
     runTimer()
     assert(#timers == 0 and buttons["Импортировать"].enabled and ready:GetText() == "1",
         "a pending import revalidates when its source becomes available")
+    assert(not skipRow:IsVisible(), "nothing skipped")
+    input:SetText(payload("999,999"))
+    runTimer()
+    skipRow:GetScript("OnEnter")(skipRow)
+    assert(skipRow:IsVisible() and tooltip.title == "Пропущено: 2" and #tooltip.lines == 2
+        and tooltip.lines[1] == "Повторы в коде=1" and tooltip.lines[2] == "Нет в журнале транспорта=1"
+        and not buttons["Импортировать"].enabled, "show only nonzero reasons even if no target can be imported")
     input:SetText("invalid")
     runTimer()
     assert(#previewList.items == 0 and not buttons["Импортировать"].enabled
-        and summary:GetText() == "Не удалось прочитать план")
+        and summary:GetText() == "Не удалось прочитать план" and not tooltip:IsShown() and not skipRow:IsVisible())
+    input:SetText(payload("3,3"))
+    runTimer()
+    skipRow:GetScript("OnEnter")(skipRow)
+    assert(tooltip:IsShown() and #tooltip.lines == 1)
     buttons.close.click()
-    assert(not dialog:IsShown())
+    assert(not dialog:IsShown() and not tooltip:IsShown())
 
     local planName, confirmName = edits[4], buttons["Создать план"]
     local profile = { id = previousActive, name = entries[previousActive].name }
@@ -781,7 +825,7 @@ do
         MountAtlasAccountDB = { characters = {} },
     }, { __index = _G })
     environment._G = environment
-    for _, path in ipairs({ "Data/Rares.lua", "Data/JournalData.lua", "Data/LootSources.lua",
+    for _, path in ipairs({ "Data/Rares.lua", "Data/JournalData.lua", "Data/ReferenceNames.lua", "Data/LootSources.lua",
         "Core/Tracking.lua", "Core/WarbandPlan.lua", "Core/Sources.lua" }) do
         setfenv(assert(loadfile(path)), environment)("PawAtlas", testAtlas)
     end
@@ -795,6 +839,16 @@ do
     assert(testAtlas.characterFaction() == nil, "unavailable live faction must not reuse a possibly stale identity")
     testAtlas.currentAttemptCharacter()
     assert(characters["Player-faction"].faction == "Alliance", "unavailable API does not erase saved faction")
+    local winter = { id = 3172, dailyRewardQuests = { Alliance = { id = 7043 }, Horde = { id = 6983 } } }
+    local missing, unknown = testAtlas.planOpportunityProgress(winter)
+    assert(not missing and unknown, "no guessed daily if the player's faction is unavailable")
+    for side, id in pairs({ Horde = 6983, Alliance = 7043 }) do
+        faction, completed = side, { [id] = true }
+        local progress = testAtlas.planOpportunityProgress(winter)
+        assert(progress.totalAttempts == 1 and progress.completedAttempts == 1 and progress.expires == now + 500)
+        completed = {}
+        assert(testAtlas.planOpportunityProgress(winter).availableAttempts == 1, "the next daily offers another gift")
+    end
     faction = "Horde"
     for _, mount in ipairs(testAtlas.rares) do
         if mount.id == 2751 or mount.id == 2827 then
@@ -1098,11 +1152,11 @@ end
 
 do
     local deathroc, aquilon, ratstallion = { id = 1410 }, { id = 1493 }, { id = 804 }
-    local ascended = { id = 1426 }
+    local ascended, gravewing = { id = 1426 }, { id = 803 }
     local now, reset, covenant, reads = 1000, 1500, 1, 0
     local completed = { [64529] = true, [60933] = true }
     local characters = { Current = {}, Kyrian = {}, Venthyr = {}, Legacy = {} }
-    local testAtlas = { mounts = { deathroc, aquilon, ratstallion, ascended }, addTranslations = function() end,
+    local testAtlas = { mounts = { deathroc, aquilon, ratstallion, ascended, gravewing }, addTranslations = function() end,
         refreshBossLockouts = function() end }
     local environment = setmetatable({
         UnitGUID = function() return "Current" end,
@@ -1111,7 +1165,7 @@ do
         C_Covenants = { GetActiveCovenantID = function() return covenant end },
         C_DateAndTime = { GetSecondsUntilDailyReset = function() return reset - now end },
         C_QuestLog = { IsQuestFlaggedCompleted = function(id)
-            assert(id == 61720 or id == 64338 or id == 60977, "planner must read the personal loot flag")
+            assert(id == 61720 or id == 64338 or id == 60977 or id == 64313, "planner must read the personal loot flag")
             reads = reads + 1
             return completed[id] == true
         end },
@@ -1131,6 +1185,7 @@ do
         "an offline snapshot without the personal loot flag ID needs an update")
     assert(state(ascended) == "available", "the old council flag must not confirm current cache loot")
     assert(state(deathroc) == "available" and state(aquilon) == "available")
+    assert(state(gravewing) == "unknown", "a Kyrian cannot loot the Gravewing Crystal")
     testAtlas.capturePlanSnapshot(true)
     assert(characters.Current.planStatus["1426"].state == "available", "capture replaces the old council snapshot")
     completed[60977] = true
@@ -1153,6 +1208,9 @@ do
     frame.onEvent(frame, "COVENANT_CHOSEN")
     runTimer()
     assert(state(deathroc) == "available" and state(aquilon) == "unknown", "only Aquilon requires Kyrian")
+    assert(state(gravewing) == "available")
+    completed[64313] = true
+    assert(state(gravewing) == "attempt", "the Venthyr roll uses the Stonecrusher loot flag, not quest 64530")
     characters.Venthyr.planStatus = characters.Current.planStatus
     characters.Current.planStatus = {}
     before = reads

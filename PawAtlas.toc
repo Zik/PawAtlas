@@ -9,7 +9,7 @@
 ## Category: Collections
 ## Category-ruRU: Коллекции отряда
 ## IconTexture: Interface\AddOns\PawAtlas\Media\Brand\MountAtlasHeader.tga
-## Version: 0.3.77
+## Version: 0.3.78
 ## SavedVariablesPerCharacter: MountAtlasDB
 ## SavedVariables: MountAtlasAccountDB
 Libs/LibStub/LibStub.lua
@@ -30,6 +30,7 @@ Locales/enUS_Settings.lua
 Data/Rares.lua
 Data/Respawns.lua
 Data/JournalData.lua
+Data/ReferenceNames.lua
 Data/Expansions.lua
 Data/QuestSources.lua
 Data/SecretMountGuides.lua
@@ -55,8 +56,15 @@ Data/CloudSerpentMountGuides.lua
 Data/UndermineMountGuides.lua
 Data/PuzzleMountGuides.lua
 Data/RecentMountGuides.lua
+Data/MidnightTreasureMountGuides.lua
+Data/AtalUtekMountGuides.lua
+Data/ChallengeMountGuides.lua
+Data/RegionalAchievementMountGuides.lua
+Data/ExplorationMountGuides.lua
 Data/Mounts.lua
 Core/JournalIndex.lua
+Core/SearchReferences.lua
+Core/CatalogSearch.lua
 Core/Lockouts.lua
 Core/Tracking.lua
 Core/AttemptStages.lua
@@ -75,6 +83,7 @@ UI/Theme.lua
 UI/Fonts.lua
 UI/Notifications.lua
 UI/ExpeditionTracker.lua
+UI/AppearanceProfiles.lua
 UI/Settings.lua
 UI/ScrollingList.lua
 UI/CollectionSharing.lua
@@ -84,6 +93,7 @@ UI/DifficultyBadge.lua
 UI/PlannerSources.lua
 UI/PlannerRoster.lua
 UI/Planner.lua
+UI/Inventory.lua
 UI/CardDetails.lua
 UI/MountGuide.lua
 UI/EmptyState.lua

@@ -15,7 +15,7 @@ end
 -- Acquisition item names differ from journal names. Index static localized
 -- aliases once, including prerequisites and opened containers; searching must
 -- not depend on visiting an item first or issue item requests per keystroke.
-local function itemSearchWords(id, spell)
+local function sourceSearchWords(id, spell, source)
     local words, seen = {}, {}
     local function add(value)
         if type(value) == "string" and value ~= "" and not seen[value] then
@@ -27,6 +27,24 @@ local function itemSearchWords(id, spell)
         add(value.name); add(value.englishName)
         for _, name in ipairs(value.searchNames or {}) do add(name) end
         for _, variant in ipairs(value.variants or {}) do entry(variant) end
+    end
+    -- Keep both locales searchable without resolving hyperlinks across the full journal.
+    for kind, rawID in source:gmatch("{(%a+):(%d+)}") do
+        local ref = tonumber(rawID)
+        if kind == "npcID" then kind = "npc" end
+        local names = atlas.referenceNames and atlas.referenceNames[kind]
+        local pair = names and names[ref]
+        if kind == "zone" then pair = atlas.sourceUiMaps and atlas.sourceUiMaps[ref]
+        elseif kind == "npc" then
+            pair = pair or atlas.sourceNpcNames and atlas.sourceNpcNames[ref]
+            entry(atlas.questGiverNames and atlas.questGiverNames[ref])
+        elseif kind == "quest" then
+            local reward = atlas.questMountRewards and atlas.questMountRewards[id]
+            for _, quest in ipairs(reward and reward.quests or {}) do
+                if quest.id == ref then entry(quest) end
+            end
+        end
+        if pair then add(pair[1]); add(pair[2]) end
     end
     entry(atlas.lootItems[id])
     entry((atlas.vendorTokenOffers or {})[id])
@@ -629,6 +647,7 @@ local function indexJournalMount(mount, id, name, spell, category, rawSource)
     mount.sourceRequirements = detail and detail.kind == kind and detail.requirements or nil
     mount.finalRewardItem = detail and detail.kind == kind and detail.finalRewardItem or nil
     mount.weeklyRewardQuests = detail and detail.kind == kind and detail.weeklyRewardQuests or nil
+    mount.dailyRewardQuests = detail and detail.kind == kind and detail.dailyRewardQuests or nil
     mount.journalSource = unavailable and "Недоступно для получения" or display(mount.journalSourceOverride or rawSource)
     mount.isRaid = raidSource(mount, source)
     mount.sourcePlaceKind = nil
@@ -677,9 +696,10 @@ local function indexJournalMount(mount, id, name, spell, category, rawSource)
     end
     local uniqueName = availability and availability.unique and availability.name or ""
     mount.key = atlas.searchKey(table.concat({ baseKeys[id] or "", name, mount.english, uniqueName, kind, source, table.concat(alternatives, " "),
-        itemSearchWords(id, mount.spell), forgeMap and forgeMap[1] or "", forgeMap and forgeMap[2] or "" }, " "))
+        sourceSearchWords(id, mount.spell, source), forgeMap and forgeMap[1] or "", forgeMap and forgeMap[2] or "" }, " "))
 
     -- An empty source is valid. Nil means the extra info needs to be retried.
+    mount.catalogSearch = nil
     mount.indexed = rawSource ~= nil
 end
 
@@ -1178,6 +1198,30 @@ function atlas.isActiveKeystoneInstance(instanceMap, challengeMapID)
     return false
 end
 
+local function publishSourceChanges()
+    if atlas.collection then
+        local batch = journalBatch(atlas.collection)
+        batch.changed, batch.sourcesChanged = true, true
+        notifyJournalChanged(publishJournal(batch))
+    elseif atlas.refreshDetails then
+        atlas.refreshDetails(true)
+    end
+end
+
+local function updateLegacyPurchases()
+    local changed
+    for id, archive in pairs(atlas.legacyPurchaseArchives or {}) do
+        local mount = known[id]
+        if mount and mount.indexed and mount.spell == archive.spell
+            and atlas.legacySourceDetails(mount) ~= mount.availability then
+            local category = journalValue(select(6, C_MountJournal.GetMountInfoByID(id)))
+            indexJournalMount(mount, id, mount.journalName, mount.spell, category, mount.journalSourceRaw)
+            changed = true
+        end
+    end
+    if changed then publishSourceChanges() end
+end
+
 local function updateKeystoneMaps()
     if not keystoneMaps then return end
     local previous = keystoneMaps
@@ -1198,13 +1242,7 @@ local function updateKeystoneMaps()
             end
         end
     end
-    if atlas.collection then
-        local batch = journalBatch(atlas.collection)
-        batch.changed, batch.sourcesChanged = true, true
-        notifyJournalChanged(publishJournal(batch))
-    elseif atlas.refreshDetails then
-        atlas.refreshDetails(true)
-    end
+    publishSourceChanges()
 end
 
 local journalEvents = CreateFrame("Frame")
@@ -1214,6 +1252,7 @@ journalEvents:RegisterEvent("MOUNT_JOURNAL_SEARCH_UPDATED")
 journalEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
 journalEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
 journalEvents:RegisterEvent("CHALLENGE_MODE_MAPS_UPDATE")
+journalEvents:RegisterEvent("BAG_UPDATE_DELAYED")
 journalEvents:SetScript("OnEvent", function(_, event, value, reloadingUI)
     if event == "CHALLENGE_MODE_MAPS_UPDATE" then
         updateKeystoneMaps()
@@ -1221,6 +1260,7 @@ journalEvents:SetScript("OnEvent", function(_, event, value, reloadingUI)
     end
     -- Keep the journal dormant until a consumer requests data.
     if not atlas.collection and not draft then return end
+    if event == "BAG_UPDATE_DELAYED" then return updateLegacyPurchases() end
     value = journalValue(value)
     local reset = event == "PLAYER_ENTERING_WORLD" and (value == true or journalValue(reloadingUI) == true)
     if event == "COMPANION_UNLEARNED" then

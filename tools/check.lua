@@ -74,11 +74,28 @@ for _, art in ipairs({ "Media/Brand/EventCalendar.tga", "Media/Illustrations/Fle
     assert(tracked[art] and #read(art) > 18, "Missing catalog artwork: " .. art)
 end
 
+-- Font paths are built at runtime. Check the files and their notices in the ZIP too.
+for _, name in ipairs({
+    "EUI Highway.ttf", "EUI Highway Black.ttf", "EUI Highway Caps.ttf", "BlueHighwayMix-OFL-and-CC0.txt",
+    "EUI Geometric.ttf", "AdventorMix-OFL-and-GUST.txt", "EUI Grotesk Bold.ttf", "Arimo-OFL.txt",
+    "FiraSans Medium.ttf", "FiraSans-OFL.txt", "README.txt",
+}) do
+    local path = "Media/Fonts/" .. name
+    assert(tracked[path] and #read(path) > 0, "Missing font or license: " .. path)
+end
+
 -- These controls reference their textures from Lua rather than through the TOC.
 for _, name in ipairs({
     "FlatButtons.tga", "PlannerButtons.tga", "EventClock.tga", "EventClockGlow.tga",
     "EventClockRays.tga", "SpawnWindow.tga", "HeldItemBag.tga", "HeldItemBagOpen.tga",
-    "GuideScroll.tga", "GuideScrollGlow.tga", "GuideScrollMotion.tga",
+    "GuideScroll.tga", "GuideScrollGlow.tga", "GuideScrollMotion.tga", "CollectionHeader.tga",
+    "Settings/row-mask.tga", "Settings/on.tga", "Settings/off.tga", "Settings/knob.tga",
+    "Settings/active.tga", "Settings/inactive.tga", "Settings/locked.tga", "Settings/unlocked.tga",
+    "Settings/profiles.tga", "Settings/chevron.tga", "Settings/speaker.tga", "Settings/trash.tga",
+    "Settings/save.tga", "Settings/apply.tga", "Settings/code.tga", "Settings/import.tga",
+    "Settings/message.tga", "Settings/review.tga", "Settings/summary.tga", "Settings/details.tga",
+    "Settings/navigation.tga",
+    "TabBook.tga", "TabBookmark.tga", "TabCompass.tga", "TabNeedle.tga", "Loot.tga",
 }) do
     local path = "Media/Controls/" .. name
     assert(tracked[path], "Untracked button texture: " .. path)

@@ -112,6 +112,127 @@ local function beledarWindow()
     return false, 10800 - elapsed
 end
 
+-- HandyNotes: Dragonflight, common.lua and zones/*.lua. Only the continent
+-- hunt pin times the zone. Individual hunts can finish and move within it.
+local huntZones = { [7342] = 2023, [7343] = 2022, [7344] = 2025, [7345] = 2024 }
+-- Retail AreaPOI (wago.tools/db2/AreaPOI): both hub variants per zone,
+-- excluding Waking Dream portals. Storm pins all share the same name.
+local dreamsurgeZones = {
+    [7553] = 2025, [7554] = 2024, [7555] = 2023, [7556] = 2022,
+    [7602] = 2025, [7603] = 2022, [7604] = 2023, [7605] = 2024,
+}
+local stormElements = { "air", "earth", "fire", "water" }
+local function dragonPOITime(api, id)
+    local seconds = api.GetAreaPOISecondsLeft and api.GetAreaPOISecondsLeft(id)
+    if number(seconds) and seconds <= 7200 then return seconds end
+end
+
+local function dragonPOIs(getList, map)
+    local ids = getList and getList(map)
+    if readable(ids) and type(ids) == "table" then return ids end
+    return {}
+end
+
+local function dreamsurgeZone(api, now, remaining, hover)
+    -- Only a hovered hourglass can reuse a confirmed hub. The badge drops
+    -- this snapshot on POI updates, and waypoint selection always scans.
+    local reset = remaining and number(now) and now > 0 and now + remaining
+    if hover then
+        if hover.zone and reset and hover.reset == reset and now < hover.recheck and api.GetAreaPOIForMap then
+            return hover.zone
+        end
+        hover.zone = nil
+    end
+    local zone
+    for _, map in ipairs({ 1978, 2022, 2023, 2024, 2025 }) do
+        for _, id in ipairs(dragonPOIs(api.GetAreaPOIForMap, map)) do
+            local active = number(id) and dreamsurgeZones[id]
+            if active then
+                if zone and zone ~= active then return end
+                zone = active
+            end
+        end
+    end
+    if hover and zone and reset then
+        hover.zone, hover.reset, hover.recheck = zone, reset, now + 15
+    end
+    return zone
+end
+
+function atlas.dragonRotationInfo(key, hover)
+    local api = C_AreaPoiInfo
+    if not api then
+        if hover then hover.zone = nil end
+        return
+    end
+    if key == "grandHunt" then
+        local hunt
+        for _, id in ipairs(dragonPOIs(api.GetEventsForMap, 1978)) do
+            local map = number(id) and huntZones[id]
+            if map then
+                local remaining = dragonPOITime(api, id)
+                if remaining ~= 0 then
+                    if hunt and hunt.map ~= map then return end
+                    hunt = { map = map, remaining = remaining }
+                end
+            end
+        end
+        if hunt then return { hunt } end
+        for map = 2022, 2025 do
+            for _, id in ipairs(dragonPOIs(api.GetEventsForMap, map)) do
+                if number(id) and (id == 7053 or id >= 7089 and id <= 7099) then
+                    if hunt and hunt.map ~= map then return end
+                    hunt = { map = map }
+                end
+            end
+        end
+        if hunt then return { hunt } end
+    elseif key == "dreamsurge" then
+        -- The hub rotates weekly. Major portals open at :00 and :30.
+        -- worldofwarcraft.blizzard.com/en-us/news/23987385, warcraft.wiki.gg/wiki/Dreamsurge
+        local remaining = resetRemaining(C_DateAndTime and C_DateAndTime.GetSecondsUntilWeeklyReset, week + 3600)
+        local now = GetServerTime and GetServerTime()
+        local zone = dreamsurgeZone(api, now, remaining, hover)
+        if not zone then return end
+        local portal = number(now) and now > 0 and 1800 - now % 1800 or nil
+        if not remaining or portal and portal >= remaining then portal = nil end
+        return { { map = zone, remaining = remaining, portal = portal } }
+    elseif key == "primalStorm" then
+        local storms, seen = {}, {}
+        for _, map in ipairs({ 2022, 2023, 2024, 2025, 2085 }) do
+            for _, id in ipairs(dragonPOIs(api.GetAreaPOIForMap, map)) do
+                if number(id) and (id >= 7221 and id <= 7260 or id >= 7298 and id <= 7301) then
+                    -- Thaldraszus shows a second pin for the same storm in the Primalist Future.
+                    local pin = id >= 7298 and id - 7298 + 7241 or id
+                    local remaining = dragonPOITime(api, id)
+                    if not seen[pin] and remaining ~= 0 then
+                        local element = stormElements[(pin - 7221) % 4 + 1]
+                        storms[#storms + 1] = { map = map, element = element, remaining = remaining }
+                        seen[pin] = true
+                    end
+                end
+            end
+        end
+        if #storms > 0 then return storms end
+    end
+end
+
+-- Naigtal opened first on 16/17 June 2026. The portal swaps every weekly
+-- reset, even when the character has already cleared the zone's world quests.
+-- worldofwarcraft.blizzard.com/en-us/news/24271372
+function atlas.showdownRotation()
+    local region = GetCurrentRegion and GetCurrentRegion()
+    if region ~= 1 and region ~= 3 then return end
+    local reset = resetRemaining(C_DateAndTime and C_DateAndTime.GetSecondsUntilWeeklyReset, week + 3600)
+    local now = GetServerTime and GetServerTime()
+    if not reset or not number(now) or now == 0 then return end
+    -- Monday before the first swap groups the next US and EU resets together.
+    local cycle = math.floor((now + reset - 1782086400) / week) -- 22 June UTC
+    if cycle < 0 then return end
+    if cycle % 2 == 0 then return 2600, 2599, reset end
+    return 2599, 2600, reset
+end
+
 local function kraulokWindow()
     local rule = atlas.eventReminderSources[1250]
     local quest = rule.worldQuest
@@ -204,12 +325,174 @@ function atlas.shadehoundHuntWindow(source)
     return true
 end
 
+-- warfrontLoot uses the Horde collectors. Read the attacking side's own
+-- Building/Active state for the phase and its deadline, independent of loot.
+-- https://github.com/StevenSeegal/WarfrontRareTracker/blob/HEAD/WarfrontRareTracker.lua
+local allianceFront = { [11] = 116, [118] = 117 }
+local function warfrontState(getState, id, now)
+    local ok, state, _, change, start = pcall(getState, id)
+    if not ok or not number(state) or state < 1 or state > 4 or state % 1 ~= 0 then return end
+    if number(now) and now > 0 then
+        if number(start) and start > now then return end
+        if number(change) and change > 0 then
+            if change <= now then return end
+            return state, change - now
+        end
+    end
+    return state
+end
+
+function atlas.warfrontRotationInfo(front)
+    local getState = C_ContributionCollector and C_ContributionCollector.GetState
+    if not getState or not allianceFront[front] then return end
+    local now = GetServerTime and GetServerTime()
+    local state, remaining = warfrontState(getState, front, now)
+    if not state then return end
+    local owner = state <= 2 and "Alliance" or "Horde"
+    if owner == "Horde" then
+        state, remaining = warfrontState(getState, allianceFront[front], now)
+        if not state then return { owner = owner } end
+        if state > 2 then return end -- Both collectors claim control during a swap.
+    end
+    return { owner = owner, phase = state == 1 and "contribution" or "assault", remaining = remaining }
+end
+
 function atlas.sourceWindowStatus(key)
     if key == "glimmerogg" then return atlas.glimmeroggWindow() end
     if key == "beledar" then return beledarWindow() end
     if key == "kraulok" then return kraulokWindow() end
     if assaultMap[key] then return assaultWindow(key, assaultMap[key]) end
 end
+
+-- Retail AreaPOI (wago.tools/db2/AreaPOI). Different pins at the same
+-- location mean different phases. A short phase is not the event period.
+local activityPins = {
+    communityFeast = { map = 2024, [7218] = "cooking", [7219] = "soon", [7220] = "served" },
+    stormarion = { map = 2405, [8419] = "gather", [8421] = "prepare", [8422] = "defend" },
+    stormsFury = { map = 2025, [7407] = "active" },
+}
+
+function atlas.activityRotationInfo(key)
+    local pins = activityPins[key]
+    if not pins then return end
+    local api, current = C_AreaPoiInfo
+    if key == "stormsFury" then
+        local task = C_TaskQuest
+        local active = task and task.IsActive and task.IsActive(74378)
+        if readable(active) and active == true then
+            local left = task.GetQuestTimeLeftSeconds and task.GetQuestTimeLeftSeconds(74378)
+            if not number(left) or left > 0 then
+                return { phase = "active", remaining = number(left) and left or nil }
+            end
+        end
+    end
+    if api then
+        for _, name in ipairs({ "GetEventsForMap", "GetAreaPOIForMap" }) do
+            for _, id in ipairs(dragonPOIs(api[name], pins.map)) do
+                if number(id) and pins[id] then
+                    local left = api.GetAreaPOISecondsLeft and api.GetAreaPOISecondsLeft(id)
+                    if not number(left) or left > 0 then
+                        if current and current.phase ~= pins[id] then return end
+                        current = { phase = pins[id], remaining = number(left) and left or nil }
+                    end
+                end
+            end
+        end
+    end
+    if current then return current end
+    -- A future entry is not an active event. Do not extrapolate a region's
+    -- next start from the period alone when the server omits its schedule.
+    local now = GetServerTime and GetServerTime()
+    local getSchedule = C_EventScheduler and C_EventScheduler.GetScheduledEvents
+    if not getSchedule or not number(now) or now == 0 then return end
+    local events, upcoming = getSchedule()
+    if not readable(events) or type(events) ~= "table" then return end
+    for _, event in ipairs(events) do
+        local id = readable(event) and type(event) == "table" and event.areaPoiID
+        if number(id) and pins[id] and number(event.startTime) and number(event.endTime)
+            and event.startTime < event.endTime and event.endTime > now then
+            if event.startTime <= now then
+                if current and current.phase ~= pins[id] then return end
+                current = { phase = pins[id], remaining = event.endTime - now }
+            elseif not upcoming or event.startTime - now < upcoming.remaining then
+                upcoming = { phase = pins[id], remaining = event.startTime - now, upcoming = true }
+            end
+        end
+    end
+    return current or upcoming
+end
+
+local function islandPin(map, name, position, remaining)
+    local pin = { map = map, remaining = remaining }
+    if readable(name) and type(name) == "string" and name ~= "" and not name:find("[|\r\n]") then pin.name = name end
+    if readable(position) and type(position) == "table" and number(position.x) and number(position.y)
+        and position.x > 0 and position.x < 1 and position.y > 0 and position.y < 1 then
+        pin.x, pin.y = position.x, position.y
+    end
+    return pin
+end
+
+-- Retail Vignette, Temple Patrol (wago.tools/db2/Vignette). Only nearby
+-- patrols may be visible. The vignette has no expiry or next location.
+local function templePatrols()
+    local api = C_VignetteInfo
+    if not (api and api.GetVignettes and api.GetVignetteInfo and api.GetVignettePosition) then return end
+    local guids = api.GetVignettes()
+    if not readable(guids) or type(guids) ~= "table" then return end
+    local pins, seen = {}, {}
+    for _, guid in ipairs(guids) do
+        if readable(guid) and type(guid) == "string" and not seen[guid] then
+            seen[guid] = true
+            local info = api.GetVignetteInfo(guid)
+            local id = readable(info) and type(info) == "table" and info.vignetteID
+            if number(id) and (id == 7565 or id >= 7636 and id <= 7647)
+                and readable(info.isDead) and not info.isDead
+                and (readable(info.onWorldMap) and info.onWorldMap or readable(info.onMinimap) and info.onMinimap) then
+                local position = api.GetVignettePosition(guid, 2509)
+                local pin = islandPin(2509, info.name, position)
+                if pin.x then pins[#pins + 1] = pin end
+            end
+        end
+    end
+    if #pins > 0 then return pins end
+end
+
+-- Retail AreaPOI 8936–8940 (Curse Surge), map 2512.
+-- https://www.curseforge.com/wow/addons/curse-surges-timer/files/8750087
+function atlas.islandRotationInfo(key)
+    if key == "atalWatch" then return templePatrols() end
+    if key ~= "spiralIsle" then return end
+    local api, scheduler = C_AreaPoiInfo, C_EventScheduler
+    local events = scheduler and scheduler.GetScheduledEvents and scheduler.GetScheduledEvents()
+    local now = GetServerTime and GetServerTime()
+    local current, remaining
+    if readable(events) and type(events) == "table" and number(now) and now > 0 then
+        for _, event in ipairs(events) do
+            local id = readable(event) and type(event) == "table" and event.areaPoiID
+            if number(id) and id >= 8936 and id <= 8940 and number(event.startTime) and number(event.endTime)
+                and event.startTime <= now and now < event.endTime then
+                if current and current ~= id then return end
+                current, remaining = id, event.endTime - now
+            end
+        end
+    end
+    local pin
+    if api and api.GetAreaPOIInfo then
+        for id = current or 8936, current or 8940 do
+            local info = api.GetAreaPOIInfo(2512, id)
+            if readable(info) and type(info) == "table" and (current or readable(info.isCurrentEvent) and info.isCurrentEvent) then
+                local left = remaining or (api.GetAreaPOISecondsLeft and api.GetAreaPOISecondsLeft(id))
+                if not number(left) or left > 0 then
+                    if pin then return end
+                    pin = islandPin(2512, info.name, info.position, number(left) and left or nil)
+                end
+            end
+        end
+    end
+    if pin then return { pin } end
+    if current then return { { map = 2512, remaining = remaining } } end
+end
+
 local function guideLabel(value)
     if readable(value) and type(value) == "string" and value ~= "" and not value:find("[|\r\n]") then
         return value
@@ -308,6 +591,16 @@ function atlas.sourceQuestReference(id, fallback)
         local level = title and journal.GetQuestDifficultyLevel and journal.GetQuestDifficultyLevel(id)
         return ("|cffffff00|Hquest:%d:%d|h[%s]|h|r"):format(id, number(level) and level or 0, label)
     end
+end
+
+function atlas.questPlaceholder(id)
+    return atlas.L("Задание") .. " #" .. id
+end
+
+function atlas.guideQuestName(id, missing)
+    local link = atlas.sourceQuestReference(id)
+    if not link and missing then missing[id] = true end
+    return link and link:match("|h%[(.-)%]|h") or atlas.questPlaceholder(id)
 end
 
 local function itemNameInLocale(name, english, russian)
@@ -542,12 +835,11 @@ function atlas.mountCraftReagentText(itemID)
         for i = 2, #slot do
             local id = slot[i]
             local item = atlas.protoformReagentNames[id] or atlas.craftReagentInfo and atlas.craftReagentInfo[id]
-            local name = item and atlas.itemDisplayName(item) or atlas.itemReferenceName(id)
             local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)
             if not (readable(icon) and (type(icon) == "string" and icon ~= "" or number(icon) and icon > 0)) then
                 icon = "Interface\\Icons\\" .. (item and item.icon or "INV_Misc_QuestionMark")
             end
-            local link = atlas.sourceItemLinks(("{item:%d:%s}"):format(id, name))
+            local link = atlas.sourceItemReference(id)
             choices[#choices + 1] = link:gsub("|h.-|h", ("|h|T%s:0:0|t|h"):format(icon), 1)
         end
         lines[#lines + 1] = slot[1] .. " " .. table.concat(choices, "/")
@@ -562,20 +854,39 @@ function atlas.mountCraftReagentText(itemID)
     return atlas.L("Реагенты") .. ": " .. table.concat(lines, " + ")
 end
 
-local inlineQuestPattern = "{quest:(%d+):([^{}]+)}"
+local function referenceName(kind, id)
+    local names = atlas.referenceNames and atlas.referenceNames[kind]
+    local row = names and names[id] or kind == "npc" and atlas.sourceNpcNames and atlas.sourceNpcNames[id]
+    return row and row[atlas.getLocale() == "ruRU" and 1 or 2]
+end
+
+local inlineQuestPattern = "{quest:(%d+):?([^{}]*)}"
 local inlineMissionPattern = "{mission:(%d+):([^{}]+)}"
-local inlineJournalPattern = "{journal:(%d+):([^{}]+)}"
+local inlineJournalPattern = "{journal:(%d+):?([^{}]*)}"
 function atlas.sourceInlineLinks(text)
     text = atlas.sourceItemLinks(text)
-    text = text:gsub("{faction:(%d+):([^{}]+)}", "|cff70c7ff|Hpawatlasfaction:%1|h[%2]|h|r")
-    text = text:gsub("{quest:(%d+)}", function(rawID)
-        return atlas.sourceQuestReference(tonumber(rawID), RETRIEVING_DATA or "…")
+    text = atlas.covenantLabels(text)
+    text = text:gsub("{currency:(%d+):?([^{}]*)}", function(id, fallback)
+        fallback = guideLabel(fallback) or referenceName("currency", tonumber(id)) or RETRIEVING_DATA or "…"
+        local info = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(tonumber(id))
+        local name = itemNameInLocale(info and info.name, nil, fallback) or fallback
+        local icon = info and info.iconFileID
+        local texture = icon and ("|T%s:16:16|t "):format(icon) or ""
+        return atlas.qualityText(("|Hcurrency:%s|h%s[%s]|h"):format(id, texture, name), info and info.quality)
+    end)
+    text = text:gsub("{faction:(%d+):?([^{}]*)}", function(rawID, caption)
+        local id = tonumber(rawID)
+        local info = C_Reputation and C_Reputation.GetFactionDataByID and C_Reputation.GetFactionDataByID(id)
+        local name = guideLabel(caption) or guideLabel(readable(info) and info and info.name) or referenceName("faction", id)
+        return ("|cff70c7ff|Hpawatlasfaction:%s|h[%s]|h|r"):format(rawID, name or RETRIEVING_DATA or "…")
     end)
     text = text:gsub(inlineQuestPattern, function(rawID, fallback)
-        return atlas.sourceQuestReference(tonumber(rawID), fallback) or fallback
+        return atlas.sourceQuestReference(tonumber(rawID), guideLabel(fallback) or atlas.questPlaceholder(rawID)) or fallback
     end)
     text = text:gsub(inlineJournalPattern, function(rawID, fallback)
-        return atlas.sourceJournalInstanceLink and atlas.sourceJournalInstanceLink(rawID, fallback) or fallback
+        local id = tonumber(rawID)
+        local name = guideLabel(fallback) or referenceName("journal", id) or RETRIEVING_DATA or "…"
+        return atlas.sourceJournalInstanceLink and atlas.sourceJournalInstanceLink(id, name, fallback == "") or name
     end)
     return (text:gsub(inlineMissionPattern, function(rawID, name)
         local id = tonumber(rawID)
@@ -819,6 +1130,7 @@ local function lookupGuideNpcName(id)
     local name = guideLabel(line.leftText)
     if name and name ~= UNKNOWN and name ~= UNKNOWNOBJECT and name ~= RETRIEVING_DATA then
         guideNpcNames[id], guideNpcRetryAt[id] = name, nil
+        if atlas.catalogNpcNameLoaded then atlas.catalogNpcNameLoaded(id, name) end
         return name
     end
 end
@@ -871,9 +1183,9 @@ end
 local function guideNpcFallback(id, name, englishName)
     local record = (atlas.questGiverNames or {})[id]
     if atlas.getLocale() == "ruRU" then
-        return name or record and record.name
+        return name or record and record.name or referenceName("npc", id)
     end
-    return englishName or record and record.englishName
+    return englishName or record and record.englishName or referenceName("npc", id)
 end
 
 function atlas.eventCreatureName(id)
@@ -896,6 +1208,7 @@ end
 
 function atlas.pointTargetLabel(point, fallback)
     if not point then return fallback end
+    if point.questID then return atlas.guideQuestName(point.questID) end
     local english = atlas.getLocale() ~= "ruRU"
     local target = fallback or english and point.englishBoss or point.boss or point.name
     if not point.npc or point.entrance then return target end
@@ -985,7 +1298,7 @@ function atlas.sourceSpellReference(id, fallback, mountName)
         return (link:gsub("(|h)%[.-%]|h", function(start) return start .. "[" .. mountName .. "]|h" end, 1))
     end
     local spellName = guideSpellName(id, fallback, true)
-    local label = mountName or guideLabel(spellName) or RETRIEVING_DATA
+    local label = mountName or guideLabel(spellName) or RETRIEVING_DATA or "…"
     if label then return ("|cff71d5ff|Hspell:%d|h[%s]|h|r"):format(id, label) end
 end
 
@@ -1011,14 +1324,36 @@ local function guideAchievementReference(id, fallback)
     if link then return link end
     local actualID, name
     if GetAchievementInfo then actualID, name = GetAchievementInfo(id) end
-    local label = number(actualID) and actualID == id and guideLabel(name) or fallback or RETRIEVING_DATA
+    local label = number(actualID) and actualID == id and guideLabel(name) or fallback or RETRIEVING_DATA or "…"
     if label then return ("|cffffff00|Hachievement:%d|h[%s]|h|r"):format(id, label) end
+end
+
+-- Stories can share the same asset. Count each criterion and resolve named tips by client criteriaID.
+function atlas.delveStoryProgress(id)
+    if not number(id) or id == 0 or not GetAchievementNumCriteria or not GetAchievementCriteriaInfo then return end
+    local ok, total = pcall(GetAchievementNumCriteria, id)
+    if not ok or not number(total) or total < 1 then return end
+    local progress = { completed = 0, lines = {}, names = {} }
+    for i = 1, total do
+        local valid, name, _, done, _, _, _, _, _, _, criterion = pcall(GetAchievementCriteriaInfo, id, i)
+        if not valid or not guideLabel(name) or name == RETRIEVING_DATA
+            or not readable(done) or type(done) ~= "boolean" then return end
+        if done then progress.completed = progress.completed + 1 end
+        progress.lines[i] = objectiveLine(name, done)
+        if number(criterion) and criterion > 0 then progress.names[criterion] = name end
+    end
+    return progress
 end
 
 local guideReferences = {
     achievement = guideAchievementReference, mount = guideMountReference, spell = atlas.sourceSpellReference,
     spellName = guideSpellName, zone = guideZoneReference,
+    story = function(id, criterion)
+        local progress = atlas.delveStoryProgress(id)
+        return progress and progress.names[tonumber(criterion)]
+    end,
     object = function(id, name)
+        name = name or referenceName("object", id)
         if name then return ("|cff65dbba|Hpawatlasobject:%d|h[%s]|h|r"):format(id, name) end
     end,
 }
@@ -1043,13 +1378,6 @@ local function guideLinks(mountID, text, points)
     end)
     text = text:gsub("{gold:(%d+)}", function(amount)
         return ("|Hpawatlascoin:%d|h%s |TInterface\\MoneyFrame\\UI-GoldIcon:14:14|t|h"):format(tonumber(amount) * 10000, amount)
-    end)
-    text = text:gsub("{currency:(%d+):([^{}]+)}", function(id, fallback)
-        local info = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(tonumber(id))
-        local name = itemNameInLocale(info and info.name, nil, fallback) or fallback
-        local icon = info and info.iconFileID
-        local texture = icon and ("|T%s:16:16|t "):format(icon) or ""
-        return atlas.qualityText(("|Hcurrency:%s|h%s[%s]|h"):format(id, texture, name), info and info.quality)
     end)
     -- Keep one marker when the author already placed it after the NPC name.
     text = text:gsub("({npc:(%d+):?[^{}]*})([^{}\n.!?;]-) +{point:%2}", function(token, index, words)
@@ -1102,6 +1430,10 @@ function atlas.sourceMountGuide(mount, choice)
     if choice and choice.quantumCourser then return end
     local guide = atlas.mountGuides and atlas.mountGuides[mount.id]
     if not guide or guide.spell ~= mount.spell then return end
+    if guide.byFaction then
+        local faction = UnitFactionGroup and UnitFactionGroup("player")
+        if readable(faction) then guide = guide.byFaction[faction] or guide end
+    end
     if guide.byCovenant then return guide.byCovenant[choice and choice.covenantVariant] end
     return guide
 end
@@ -1118,33 +1450,41 @@ function atlas.sourceGuideText(mount, text, points)
     return atlas.cardItemIcons(guideLinks(mount.id, text, points))
 end
 
+local function guideSectionSource(section)
+    local russian, english = section.text or section.introText, section.englishText or section.englishIntroText
+    return atlas.getLocale() == "ruRU" and russian or english or russian
+end
+
 function atlas.mountGuideSectionText(mount, section)
-    local text = atlas.getLocale() == "ruRU" and section.text or section.englishText
-    return atlas.sourceGuideText(mount, text, atlas.mountGuidePoints(mount))
+    return atlas.sourceGuideText(mount, guideSectionSource(section), atlas.mountGuidePoints(mount))
 end
 
 function atlas.forEachMountGuideReference(section, points, visit)
-    local russian = atlas.getLocale() == "ruRU"
-    local text = not russian and section.englishText or section.text
+    local text = type(section) == "string" and section or guideSectionSource(section)
     if type(text) ~= "string" then return end
-    local function add(kind, id, point)
+    local function add(kind, id, point, alias)
         id = tonumber(id)
-        if number(id) and id > 0 then visit(kind, id, point) end
+        if number(id) and id > 0 then visit(kind, id, point, alias ~= "" and alias or nil) end
     end
-    for kind, ids in text:gmatch("{(%a+):([%d,]+)[:}]") do
+    for kind, ids, alias in text:gmatch("{(%a+):([%d,]+):?([^{}]*)}") do
         kind = kind:lower()
         if kind == "npc" then
             local point = points and points[tonumber(ids)]
-            if point then add("npc", point.npc, point) end
+            if point then add("npc", point.npc, point, alias) end
         elseif kind == "npcids" then
-            for id in ids:gmatch("%d+") do add("npc", id) end
+            for id in ids:gmatch("%d+") do add("npc", id, nil, alias) end
         else
             if kind == "npcid" then kind = "npc"
+            elseif kind == "story" then kind, alias = "achievement", nil
             elseif kind == "spellname" then kind = "spell" end
-            add(kind, ids)
+            add(kind, ids, nil, alias)
         end
     end
-    for kind, id in text:gmatch("|H(%a+):(%d+)[:|]") do add(kind:lower(), id) end
+    for kind, id, pos in text:gmatch("|H(%a+):(%d+)()[:|]") do
+        local label = text:match("^[^|]*|h(.-)|h", pos)
+        if label then label = label:gsub("|T.-|t", ""):match("^%s*%[?(.-)%]?%s*$") end
+        add(kind:lower(), id, nil, label)
+    end
 end
 
 local function prefetchSpell(id)
@@ -1223,6 +1563,11 @@ local function stepGuidePrefetch(state)
         collectPrefetchReferences(state, progress, true)
         return true
     end
+    if state.introduction then
+        collectPrefetchReferences(state, state.introduction)
+        state.introduction = nil
+        return true
+    end
     local section = state.guide and state.guide.sections[state.sectionIndex]
     if section then
         state.sectionIndex = state.sectionIndex + 1
@@ -1262,7 +1607,7 @@ function atlas.prefetchMountGuide(mount, progressView, choice)
         and active.guide == guide and active.progress == progress then return end
     prefetchGuide = { id = mount.id, spell = mount.spell, locale = locale, guide = guide, progress = progress,
         points = guide and (guide.points or atlas.acquisitionNotes and atlas.mountGuidePoints(mount)),
-        progressIndex = 1, sectionIndex = 1, referenceIndex = 1,
+        introduction = guide and guide.collection, progressIndex = 1, sectionIndex = 1, referenceIndex = 1,
         references = {}, seen = {}, npcRetries = {}, tick = 0 }
     queueGuidePrefetch()
 end
@@ -1272,10 +1617,13 @@ function atlas.heldItemForMount(id)
     if stage and atlas.heldItemNotes[stage.item] then return stage end
 end
 
-local function inBags(item)
+local function inBags(item, required)
+    if not (C_Item and C_Item.GetItemCount) then return false end
     local ok, count = pcall(C_Item.GetItemCount, item, false, false, false, false)
-    return ok and number(count) and count > 0
+    return ok and number(count) and count >= (required or 1)
 end
+
+atlas.hasBagItem = inBags
 
 local function bagContainerRoute(mount, choice)
     local route = choice and choice.classification
@@ -1546,9 +1894,20 @@ local function covenantData(id)
         local ok, value = pcall(C_Covenants.GetCovenantData, id)
         if ok and readable(value) and type(value) == "table" then data = value end
     end
-    local name = atlas.L(fallback.name)
+    local name = guideLabel(data and data.name) or atlas.L(fallback.name)
     local kit = data and readable(data.textureKit) and validCovenantKits[data.textureKit] and data.textureKit or fallback.kit
     return { id = id, name = name, texture = "Interface\\Icons\\UI_Sigil_" .. kit }
+end
+
+-- Preserve inflection and keep the sigil and name on the same line.
+function atlas.covenantLabels(text)
+    if not text:find("{covenant:", 1, true) then return text end
+    return (text:gsub("{covenant:(%d+):?([^{}]*)}", function(id, label)
+        local data = covenantData(tonumber(id))
+        if not data then return label end
+        local name = (guideLabel(label) or data.name):gsub(" ", "\194\160")
+        return ("|T%s:0:0|t\194\160%s"):format(data.texture, name)
+    end))
 end
 
 -- The map can hide assaults before the campaign unlock or after turn-in.
@@ -1579,6 +1938,91 @@ function atlas.mawAssault()
     return attacker, remaining
 end
 
+-- AreaPOI 12.1.5.70961. Zone, reward and continent pins can describe
+-- the same harvest. Pins also appear on neighbouring maps.
+-- https://wago.tools/db2/AreaPOI?build=12.1.5.70961&filter[Name_lang]=Abundance
+-- https://wago.tools/db2/AreaPOI?build=12.1.5.70961&filter[Name_lang]=Ritual%20Site
+local midnightPOIs = {
+    abundance = {
+        [8415] = 2437, [8525] = 2437, [8671] = 2437,
+        [8416] = 2395, [8528] = 2395, [8672] = 2395,
+        [8417] = 2405, [8526] = 2405, [8675] = 2405,
+        [8418] = 2413, [8527] = 2413, [8676] = 2413,
+    },
+    ritualSite = { [8614] = 2437, [8615] = 2395 },
+    voidAssault = { [8697] = 2395, [8698] = 2437 },
+}
+
+-- Each invasion has its own weekly world quest on Siren Isle.
+local sirenInvasions = { [84850] = "naga", [84851] = "pirates", [84852] = "vrykul" }
+function atlas.midnightRotationInfo(key)
+    local current
+    if key == "sirenIsle" then
+        local api = C_TaskQuest
+        if not (api and api.IsActive) then return end
+        for id, faction in pairs(sirenInvasions) do
+            local active = api.IsActive(id)
+            if readable(active) and active then
+                if current then return end
+                local left = api.GetQuestTimeLeftSeconds and api.GetQuestTimeLeftSeconds(id)
+                if number(left) and left == 0 then return end
+                current = { map = 2369, faction = faction, remaining = number(left) and left or nil }
+            end
+        end
+    else
+        local pois, api = midnightPOIs[key], C_AreaPoiInfo
+        if not pois then return end
+        local scheduled, now
+        if key == "abundance" and C_EventScheduler and C_EventScheduler.GetScheduledEvents then
+            scheduled, now = C_EventScheduler.GetScheduledEvents(), GetServerTime and GetServerTime()
+        end
+        local timers, visible = {}, {}
+        if readable(scheduled) and type(scheduled) == "table" and number(now) and now > 0 then
+            for _, event in ipairs(scheduled) do
+                if readable(event) and type(event) == "table" and number(event.areaPoiID) and pois[event.areaPoiID]
+                    and number(event.startTime) and number(event.endTime) and event.startTime <= now and now < event.endTime then
+                    timers[event.areaPoiID] = event.endTime - now
+                end
+            end
+        end
+        local getPins = api and (key == "abundance" and api.GetEventsForMap or api.GetAreaPOIForMap)
+        local maps = key == "abundance" and { 2395, 2437, 2405, 2413, 2537 } or { 2395, 2437, 2537 }
+        if getPins then
+            for _, map in ipairs(maps) do
+                local ids = getPins(map)
+                if readable(ids) and type(ids) == "table" then
+                    for _, id in ipairs(ids) do
+                        if number(id) and pois[id] then visible[id] = map end
+                    end
+                end
+            end
+        end
+        for id, map in pairs(pois) do
+            local left = timers[id] or (api and api.GetAreaPOISecondsLeft and api.GetAreaPOISecondsLeft(id))
+            -- A pin can linger after expiry. Only an untimed pin may use the weekly reset.
+            local timed = number(left)
+            if (timed and left > 0) or (not timed and visible[id]) then
+                local active = timed or key == "ritualSite" or key == "voidAssault"
+                if not active and api and api.GetAreaPOIInfo then
+                    local info = api.GetAreaPOIInfo(visible[id], id)
+                    active = readable(info) and type(info) == "table" and readable(info.isCurrentEvent) and info.isCurrentEvent
+                end
+                if active then
+                    if current and current.map ~= map then return end
+                    current = current or { map = map }
+                    if timed and (not current.remaining or left < current.remaining) then current.remaining = left end
+                end
+            end
+        end
+    end
+    if current then
+        if key ~= "abundance" and not current.remaining then
+            current.remaining = resetRemaining(C_DateAndTime and C_DateAndTime.GetSecondsUntilWeeklyReset, week + 3600)
+        end
+        return { current }
+    end
+end
+
 function atlas.covenantSourceID(name)
     return covenantIDs[covenantKits[key(name)]]
 end
@@ -1591,6 +2035,43 @@ function atlas.covenantRenownSource(covenant, renown)
     local source = ("%s: %s"):format(atlas.L("Ковенант"), atlas.covenantName(covenant))
     if renown then source = source .. ("\n%s: %d"):format(atlas.L("Известность"), renown) end
     return source
+end
+
+function atlas.legacyRotationInfo(key)
+    if key == "echero" then
+        -- Legion archaeology offers each of 13 quests for two weeks.
+        -- https://www.wowhead.com/item=131734/spirit-of-echero#comments
+        local region = GetCurrentRegion and GetCurrentRegion()
+        if not number(region) or region ~= 1 and region ~= 3 then return end
+        local reset = resetRemaining(C_DateAndTime and C_DateAndTime.GetSecondsUntilWeeklyReset, week + 3600)
+        local now = GetServerTime and GetServerTime()
+        if not reset or not number(now) or now == 0 then return end
+        -- Monday 10 Aug UTC groups the next resets of the 4/5 Aug 2026 US/EU opening week.
+        local phase = math.floor((now + reset - 1786320000) / week) % 26
+        local active = phase < 2
+        return { active = active, remaining = reset + ((active and 1 or 25) - phase) * week }
+    elseif key == "kosumoth" then
+        -- Sources.lua requests the world quest rewards for the card. Only the
+        -- two actual items distinguish the rotations, never the quest timer.
+        -- https://warcraft.wiki.gg/wiki/Kosumoth_the_Hungering
+        local note = atlas.acquisitionNotes and atlas.acquisitionNotes[838]
+        local reward = note and atlas.activeWorldQuestItem(note, 140261)
+        if not reward then return end
+        local left = C_TaskQuest.GetQuestTimeLeftSeconds and C_TaskQuest.GetQuestTimeLeftSeconds(note.worldQuest)
+        if number(left) and left == 0 then return end
+        return { active = reward == note.worldQuestItem, reward = reward, remaining = number(left) and left or nil }
+    elseif key == "fishingDerby" then
+        -- The event runs on Saturday by realm time, independently of daily reset
+        -- and the character's hour-long buff. https://warcraft.wiki.gg/wiki/Hallowfall_Fishing_Derby
+        local date = C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime and C_DateAndTime.GetCurrentCalendarTime()
+        if not readable(date) or type(date) ~= "table"
+            or not number(date.weekday) or date.weekday < 1 or date.weekday > 7
+            or not number(date.hour) or date.hour > 23 or not number(date.minute) or date.minute > 59 then return end
+        local active = date.weekday == 7
+        local now = GetServerTime and GetServerTime()
+        local elapsed = date.hour * 3600 + date.minute * 60 + (number(now) and now % 60 or 0)
+        return { active = active, remaining = (active and 1 or 7 - date.weekday) * day - elapsed }
+    end
 end
 
 local function covenantRenownLevel(covenant)
@@ -1795,6 +2276,8 @@ function atlas.displayName(value, role)
             i = close + 2
         elseif token == "|c" and text:sub(i + 2, i + 9):match("^%x%x%x%x%x%x%x%x$") then i = i + 10
         elseif token == "|r" or token == "|h" or token == "|t" or token == "|a" or token == "|n" or token == "||" then i = i + 2
+        -- A leading guide reference will be replaced by its localized name later.
+        elseif text:sub(i, i) == "{" and text:find("^{%a+:%d+[^{}]*}", i) then return text
         elseif titleLetters[token] then
             return text:sub(1, i - 1) .. titleLetters[token] .. text:sub(i + 2)
         elseif titleLetters[text:sub(i, i)] then
@@ -1917,6 +2400,21 @@ local function achievementTitle(value)
     return atlas.getLocale() == "enUS" and ('"' .. value .. '"') or ("«" .. value .. "»")
 end
 
+-- A retired currency can unlock a purchase only on the character holding it.
+-- Keep the original route intact so a bag change can restore it.
+atlas.legacyPurchaseArchives = {}
+for id, detail in pairs(atlas.legacySources or {}) do
+    local routes = detail.state == "conditional" and detail.routes
+    local route = routes and #routes == 1 and routes[1]
+    if route and route.kind == "vendor" and route.reagent and route.required then
+        atlas.legacyPurchaseArchives[id] = {
+            spell = detail.spell, state = "unavailable", source = "Недоступно для получения",
+            historyKey = detail.historyKey, period = detail.period, englishPeriod = detail.englishPeriod,
+            conditions = detail.conditions, englishConditions = detail.englishConditions,
+        }
+    end
+end
+
 function atlas.legacySourceDetails(mount)
     if type(mount) ~= "table" then return end
     local unique = atlas.uniqueMounts and atlas.uniqueMounts[mount.id]
@@ -1931,6 +2429,11 @@ function atlas.legacySourceDetails(mount)
     if not number(spell) then return end
     if unique and spell == unique.spell then return unique end
     if type(detail) == "table" and spell == detail.spell then
+        local archive = atlas.legacyPurchaseArchives[mount.id]
+        if archive then
+            local route = detail.routes[1]
+            if not inBags(route.reagent, route.required) then return archive end
+        end
         local chest = detail.seasonalKeystone and atlas.challengeLootContainers and atlas.challengeLootContainers[mount.id]
         if chest and atlas.isActiveKeystoneInstance and atlas.isActiveKeystoneInstance(chest.instanceMap, chest.challengeMapID) then return end
         return detail
@@ -2185,6 +2688,22 @@ local function matchesQuestName(quest, name)
     return false
 end
 
+local function matchesRenownQuest(mount, value)
+    local id = tonumber(value:match("^{quest:(%d+)}$") or value:match("|Hquest:(%d+)"))
+    local name = not id and key(value)
+    local reward = atlas.questMountRewards[mount.id]
+    for _, quest in ipairs(reward and reward.quests or {}) do
+        if id == quest.id or name and matchesQuestName(quest, name) then return true end
+    end
+    local chain = atlas.questAcquisitionChains[mount.id]
+    if chain and chain.stageTitle then
+        if name then return matchesQuestName(chain.stageTitle, name) end
+        for _, step in ipairs(chain.quests) do
+            if id == step then return true end
+        end
+    end
+end
+
 local function rewardQuest(mount, spell, title)
     local reward = atlas.questMountRewards and atlas.questMountRewards[mount.id]
     if not reward or reward.spell ~= spell then return end
@@ -2242,12 +2761,9 @@ function atlas.decorateSource(mount)
         for line in source:gmatch("[^\n]+") do
             local label, value = line:match("^([^:]+):%s*(.+)$")
             if label == "Задание" or label == "Квест" or label == "Quest" then
-                for _, quest in ipairs(questRenown.quest) do
-                    if key(value) == key(quest) then
-                        source = atlas.appendMajorRenown(source, questRenown)
-                        questRenownFaction = questRenown.faction
-                        break
-                    end
+                if matchesRenownQuest(mount, value) then
+                    source = atlas.appendMajorRenown(source, questRenown)
+                    questRenownFaction = questRenown.faction
                 end
                 break
             end

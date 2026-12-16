@@ -311,6 +311,11 @@ end
 local function makePopup()
     local frame = atlas.createExpeditionWindow("MountAtlasBrokerTargets", selectBrokerTarget)
     frame:SetFrameStrata("FULLSCREEN_DIALOG")
+    local function inUse(self)
+        if self.resizing or self.dragging or self:IsMouseOver() then return true end
+        local owner = self.owner
+        return owner and (not owner.IsVisible or owner:IsVisible()) and owner:IsMouseOver()
+    end
     function frame:position()
         self:ClearAllPoints()
         local owner = self.owner
@@ -340,8 +345,13 @@ local function makePopup()
         end
     end
     frame:SetScript("OnEvent", function(self)
-        if self.resizing or self.dragging then return end
-        if not self:IsMouseOver() and not (self.owner and self.owner:IsMouseOver()) then self:Hide() end
+        if not inUse(self) then self:Hide() end
+    end)
+    -- Allow crossing the gap between the broker button and the plan in either direction.
+    frame:SetScript("OnUpdate", function(self, elapsed)
+        if inUse(self) then self.away = 0; return end
+        self.away = self.away + elapsed
+        if self.away >= .6 then self:Hide() end
     end)
     frame:HookScript("OnHide", function(self)
         self:UnregisterEvent("GLOBAL_MOUSE_DOWN")
@@ -369,6 +379,7 @@ function atlas.openBrokerTargetMenu(owner)
         popup.owner = owner
         if GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
     end
+    popup.away = 0
     popup:position()
     popup:Show()
     popup:RegisterEvent("GLOBAL_MOUSE_DOWN")

@@ -24,17 +24,6 @@ local function settings()
     return MountAtlasAccountDB.settings
 end
 
-function ui.accountCheckbox(parent, x, y, width, label, key, onChanged)
-    local button = ui.place(CreateFrame("CheckButton", nil, parent, "UICheckButtonTemplate"), parent, x, y, 32, 32)
-    button.caption = ui.text(parent, x + 42, y, width - 42, 32, 17, label)
-    button:SetHitRectInsets(0, 32 - width, 0, 0)
-    button:SetScript("OnClick", function(self)
-        settings()[key] = self:GetChecked() == true
-        if onChanged then onChanged() end
-    end)
-    return button
-end
-
 local function sounds()
     local list = {}
     for _, sound in ipairs(nativeSounds) do list[#list + 1] = sound end
@@ -171,222 +160,6 @@ local function makeChatMessageEditor(parent, y, widgetName, key, defaultFormat, 
     end
 end
 
-local function makeCollectionNotificationSettings(parent)
-    local refreshSoundControls
-    local function updateSoundControls() refreshSoundControls() end
-    local reward = ui.accountCheckbox(parent, 0, 16, 279, "Всплывающее уведомление", "rewardToast", updateSoundControls)
-    local screenshot = ui.accountCheckbox(parent, 444, 16, 262, "Скриншот при получении", "rewardScreenshot")
-    ui.action(parent, 285, 17, 110, 30, "Предпросмотр", nil, function() atlas.previewMountNotification() end)
-    local lock, lockIcon
-    local function refreshLock()
-        ui.setIcon(lockIcon, positionUnlocked and "Unlock" or "Lock")
-    end
-    lock = ui.place(CreateFrame("Button", nil, parent), parent, 401, 16, 32, 32)
-    lock:SetScript("OnClick", function()
-        atlas.setNotificationPositionUnlocked(not positionUnlocked)
-        refreshLock()
-    end)
-    lockIcon = ui.icon(lock, 0, 0, 32, "Lock")
-    lock:SetScript("OnMouseDown", function() lockIcon:SetVertexColor(.8, .8, .8) end)
-    lock:SetScript("OnMouseUp", function() lockIcon:SetVertexColor(1, 1, 1) end)
-    lock:SetScript("OnLeave", function() lockIcon:SetVertexColor(1, 1, 1) end)
-    lock:HookScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP"); ui.tooltipTitle(L("Фиксация")); GameTooltip:Show()
-    end)
-    lock:HookScript("OnLeave", function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
-    lock:HookScript("OnHide", function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
-    ui.text(parent, 0, 63, 210, 32, 14, "Размер уведомления", ui.muted)
-    local scaleValue = ui.text(parent, 644, 63, 62, 32, 14, "", ui.gold)
-    scaleValue:SetJustifyH("RIGHT")
-    local scale = ui.place(CreateFrame("Slider", "MountAtlasNotificationScale", parent), parent, 220, 69, 400, 20)
-    scale:SetOrientation("HORIZONTAL")
-    scale:SetMinMaxValues(50, 150)
-    scale:SetValueStep(5)
-    scale:SetObeyStepOnDrag(true)
-    ui.fill(scale, 0, 9, 400, 3, ui.rule)
-    -- The midpoint marks the original size, independently of the moving thumb.
-    ui.fill(scale, 199, 5, 2, 11, ui.gold)
-    local scaleThumb = scale:CreateTexture(nil, "OVERLAY")
-    scaleThumb:SetColorTexture(unpack(ui.gold))
-    scaleThumb:SetSize(5, 16)
-    scale:SetThumbTexture(scaleThumb)
-    local refreshingScale = false
-    scale:SetScript("OnValueChanged", function(_, value)
-        scaleValue:SetText(string.format("%d%%", math.floor(value + .5)))
-        if not refreshingScale then atlas.setNotificationScale(value / 100) end
-    end)
-    ui.fill(parent, 0, 111, 706, 1, ui.rule)
-    local soundToggle = ui.accountCheckbox(parent, 0, 126, 282, "Звук уведомления", "rewardSoundEnabled", updateSoundControls)
-    local volumeArea = ui.place(CreateFrame("Frame", nil, parent), parent, 334, 126, 372, 32)
-    volumeArea:EnableMouse(true)
-    local volumeLabel = ui.text(volumeArea, 0, 0, 106, 32, 14, "Громкость", ui.muted)
-    local volumeValue = ui.text(volumeArea, 310, 0, 62, 32, 14, "", ui.gold)
-    volumeValue:SetJustifyH("RIGHT")
-    local volume = ui.place(CreateFrame("Slider", "MountAtlasNotificationVolume", volumeArea), volumeArea, 110, 6, 188, 20)
-    volume:SetOrientation("HORIZONTAL")
-    volume:SetMinMaxValues(0, 100)
-    volume:SetValueStep(5)
-    volume:SetObeyStepOnDrag(true)
-    ui.fill(volume, 0, 9, 188, 3, ui.rule)
-    local thumb = volume:CreateTexture(nil, "OVERLAY")
-    thumb:SetColorTexture(unpack(ui.gold))
-    thumb:SetSize(5, 16)
-    volume:SetThumbTexture(thumb)
-    volume:SetScript("OnValueChanged", function(_, value)
-        settings().rewardVolume = math.max(0, math.min(100, value)) / 100
-        volumeValue:SetText(string.format("%d%%", math.floor(value + .5)))
-    end)
-    volumeArea:SetScript("OnEnter", function(self)
-        if not supportsVolume(selectedSound()) then
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            ui.tooltipTitle(L("Для этого звука используется громкость эффектов игры"))
-            GameTooltip:Show()
-        end
-    end)
-    volumeArea:SetScript("OnLeave", function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
-    volumeArea:SetScript("OnHide", function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
-    local menu
-    local pickerY, menuGap = 183, 5
-    local picker = ui.action(parent, 0, pickerY, 654, 40, nil, nil, function() menu:SetShown(not menu:IsShown()) end)
-    local selected = ui.text(picker, 14, 0, 600, 40, 16, "")
-    selected:SetMaxLines(1)
-    selected:SetWordWrap(false)
-    ui.dropdownArrow(picker, 626, 9, 22)
-    local play = ui.place(CreateFrame("Button", nil, parent), parent, 666, pickerY + 4, 32, 32)
-    play:SetNormalAtlas("charactercreate-customize-playbutton")
-    play:SetPushedAtlas("charactercreate-customize-playbutton-down")
-    play:SetScript("OnClick", atlas.playRewardSound)
-    play:SetScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP"); ui.tooltipTitle(L("Прослушать")); GameTooltip:Show()
-    end)
-    play:SetScript("OnLeave", hideTooltip)
-    play:SetScript("OnHide", hideTooltip)
-    local dismiss = ui.button(parent, 0, 0, 706, 363, function() menu:Hide() end)
-    dismiss:ClearHighlightTexture()
-    dismiss:SetFrameLevel(parent:GetFrameLevel() + 10)
-    dismiss:Hide()
-    picker:SetFrameLevel(dismiss:GetFrameLevel() + 1)
-    menu = ui.place(CreateFrame("Frame", nil, parent), parent, 0, pickerY - menuGap - 176, 654, 176)
-    menu:EnableMouse(true)
-    menu:SetFrameLevel(picker:GetFrameLevel() + 1)
-    ui.dropdownSurface(menu)
-    local choices = ui.scrollingList(menu, 8, 8, 638, 32, 5)
-    for _, row in ipairs(choices.rows) do
-        row.label = ui.text(row, 10, 0, 606, 30, 15, "")
-        row.label:SetMaxLines(1)
-        row.label:SetWordWrap(false)
-    end
-    function choices:render(row, sound)
-        row.label:SetText(sound.name)
-        row.label:SetTextColor(unpack(sound.id == selectedSound().id and ui.gold or ui.paper))
-    end
-    function choices:onClick(sound)
-        settings().rewardSound = sound.id
-        selected:SetText(sound.name)
-        menu:Hide()
-        refreshSoundControls()
-    end
-    menu:SetScript("OnShow", function()
-        choices.items = sounds()
-        local height = math.min(5, #choices.items) * 32 + 16
-        menu:ClearAllPoints()
-        ui.place(menu, parent, 0, pickerY - menuGap - height, 654, height)
-        choices:SetHeight(height - 16)
-        picker:setActive(true)
-        choices:redraw()
-        local selectedID = selectedSound().id
-        for _, sound in ipairs(choices.items) do
-            if sound.id == selectedID then choices:reveal(sound); break end
-        end
-        dismiss:Show()
-    end)
-    local function resetSoundPicker()
-        dismiss:Hide()
-        picker:setActive(false)
-    end
-    menu:SetScript("OnHide", resetSoundPicker)
-    parent:HookScript("OnHide", function()
-        menu:Hide()
-        resetSoundPicker()
-        atlas.setNotificationPositionUnlocked(false)
-    end)
-    menu:Hide()
-    refreshSoundControls = function()
-        local enabled = settings().rewardToast ~= false
-        soundToggle:SetEnabled(enabled)
-        soundToggle:SetAlpha(enabled and 1 or .4)
-        soundToggle.caption:SetAlpha(enabled and 1 or .4)
-        local soundEnabled = enabled and settings().rewardSoundEnabled ~= false
-        picker:SetEnabled(soundEnabled)
-        picker:SetAlpha(soundEnabled and 1 or .4)
-        play:SetEnabled(soundEnabled)
-        play:SetAlpha(soundEnabled and 1 or .4)
-        local volumeEnabled = soundEnabled and supportsVolume(selectedSound())
-        if volumeEnabled then volume:Enable() else volume:Disable() end
-        volume:EnableMouse(volumeEnabled == true)
-        volumeArea:SetAlpha(volumeEnabled and 1 or .4)
-        hideTooltip(volumeArea)
-        if not soundEnabled then menu:Hide(); hideTooltip(play) end
-    end
-    local function refresh()
-        local values = settings()
-        screenshot:SetChecked(values.rewardScreenshot == true)
-        reward:SetChecked(values.rewardToast ~= false)
-        soundToggle:SetChecked(values.rewardSoundEnabled ~= false)
-        selected:SetText(selectedSound().name)
-        volume:SetValue(soundVolume() * 100)
-        volumeValue:SetText(string.format("%d%%", math.floor(soundVolume() * 100 + .5)))
-        refreshingScale = true
-        scale:SetValue(notificationScale() * 100)
-        scaleValue:SetText(string.format("%d%%", math.floor(notificationScale() * 100 + .5)))
-        refreshingScale = false
-        refreshLock()
-        refreshSoundControls()
-    end
-    parent:SetScript("OnShow", refresh)
-    return refresh
-end
-
-function atlas.makeNotificationSettings(parent)
-    local chatPage = ui.place(CreateFrame("Frame", nil, parent), parent, 0, 115, 706, 363)
-    local collectionPage = ui.place(CreateFrame("Frame", nil, parent), parent, 0, 115, 706, 363)
-    local attempts = ui.accountCheckbox(chatPage, 0, 8, 706, "Сообщения о попытках", "chatMessages")
-    local acquisitions = ui.accountCheckbox(chatPage, 0, 183, 706, "Сообщения о получении маунтов и предметов", "mountCollectionChat")
-    ui.fill(chatPage, 0, 173, 706, 1, ui.rule)
-    local refreshAttemptEditor = makeChatMessageEditor(chatPage, 42, "MountAtlasChatFormat", "chatMessageFormat",
-        atlas.defaultChatMessageFormat, function(template)
-            return atlas.formatAttemptMessage(L("Тлеющий осколок"), 25, 1 - .999 ^ 25, .001, 224025, template)
-        end)
-    local refreshAcquisitionEditor = makeChatMessageEditor(chatPage, 217, "MountAtlasCollectionChatFormat",
-        "mountCollectionMessageFormat", atlas.defaultMountCollectionMessageFormat, function(template)
-            local mount = atlas.mounts and atlas.mounts[1]
-            local name = mount and atlas.displayMountName(mount) or L("Маунт")
-            return atlas.formatMountCollectionMessage(name, 25, 1 - .999 ^ 25, .001, template)
-        end)
-    local refreshCollection = makeCollectionNotificationSettings(collectionPage)
-    ui.fill(parent, 0, 110, 706, 1, ui.rule)
-    local chatTab, collectionTab
-    local function selectTab(chat)
-        chatPage:SetShown(chat)
-        collectionPage:SetShown(not chat)
-        chatTab:setActive(chat)
-        collectionTab:setActive(not chat)
-    end
-    chatTab = ui.tab(parent, 0, 78, 146, 32, "Чат", nil, function() selectTab(true) end, .6)
-    collectionTab = ui.tab(parent, 154, 78, 240, 32, "", nil, function() selectTab(false) end, .6)
-    collectionTab.caption.atlasGameText = true
-    collectionTab.caption:SetText(atlas.getLocale() == "enUS" and "Pop-up notification" or "Всплывающее уведомление")
-    selectTab(true)
-    return function()
-        local values = settings()
-        attempts:SetChecked(values.chatMessages ~= false)
-        acquisitions:SetChecked(values.mountCollectionChat ~= false)
-        refreshAttemptEditor()
-        refreshAcquisitionEditor()
-        refreshCollection()
-    end
-end
-
 -- Only actual loot and learning events can announce a reward.
 local pending, seen, toast = {}, {}, nil
 local nextReward
@@ -443,13 +216,22 @@ local function stopMoving(frame)
     applyToastPosition(frame)
 end
 
-function atlas.setNotificationScale(value)
-    if type(value) ~= "number" or value ~= value then return end
-    if toast then stopMoving(toast) end
-    settings().rewardScale = math.max(.5, math.min(1.5, math.floor(value * 20 + .5) / 20))
-    if toast then applyToastPosition(toast) end
-    if not toast or not toast:IsShown() then atlas.previewMountNotification() end
+local function setNotificationScale(value)
+    if value ~= nil then
+        if type(value) ~= "number" or value ~= value then return end
+        value = math.max(.5, math.min(1.5, math.floor(value * 100 + .5) / 100))
+    end
+    settings().rewardScale = value
+    if toast and toast:IsShown() and not toast.dragging then applyToastPosition(toast) end
 end
+
+atlas.notificationOptions = {
+    defaultSound = nativeSounds[1].id,
+    sounds = sounds, selected = selectedSound, volume = supportsVolume,
+    scale = notificationScale, soundVolume = soundVolume, editor = makeChatMessageEditor,
+    locked = function() return not positionUnlocked end,
+    setScale = setNotificationScale,
+}
 
 local function makeToast()
     local frame = CreateFrame("Frame", "MountAtlasRewardToast", UIParent)
@@ -588,8 +370,9 @@ nextReward = function()
     local reward = table.remove(pending, 1)
     if not reward then return end
     local values = settings()
-    if values.rewardToast ~= false and values.rewardSoundEnabled ~= false then atlas.playRewardSound() end
-    if values.rewardToast == false and not reward.preview then screenshotReward(reward); nextReward(); return end
+    local showToast = values.rewardToast ~= false
+    if values.rewardSoundEnabled ~= false and (showToast or not reward.preview) then atlas.playRewardSound() end
+    if not showToast and not reward.preview then screenshotReward(reward); nextReward(); return end
     toast = toast or makeToast()
     applyToastPosition(toast)
     toast.reward = reward

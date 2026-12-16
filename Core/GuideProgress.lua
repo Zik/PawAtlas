@@ -3,7 +3,7 @@ local events = CreateFrame("Frame")
 local pendingSteps, queued
 local requested = {}
 local eventKinds = {
-    QUEST_LOG_UPDATE = "quest", QUEST_TURNED_IN = "quest",
+    QUEST_LOG_UPDATE = "quest", QUEST_TURNED_IN = "quest", BAG_UPDATE_DELAYED = "bag",
     NEW_MOUNT_ADDED = "mount", MOUNT_JOURNAL_SEARCH_UPDATED = "mount",
     ACHIEVEMENT_EARNED = "achievement", RECEIVED_ACHIEVEMENT_LIST = "achievement", UPDATE_FACTION = "standing",
     CRITERIA_UPDATE = "criterion",
@@ -42,10 +42,13 @@ local function saveStep(field, mountID, section, value)
 end
 
 -- Existing true marks remain manual. False is an explicit override, nil releases it.
-function atlas.guideStepMarked(mountID, section)
+function atlas.guideStepMarked(mountID, section, observation)
     local manual = stepValue("guideSteps", mountID, section)
     if type(manual) == "boolean" then return manual, true end
-    return atlas.guideAutoMarksEnabled() and stepValue("guideAutoSteps", mountID, section) == true, false
+    if not atlas.guideAutoMarksEnabled() then return false, false end
+    -- Personal flags and spendable materials must still be present on this character.
+    if section.liveProgress then return atlas.progressGuideSectionCompleted(section, observation) == true, false end
+    return stepValue("guideAutoSteps", mountID, section) == true, false
 end
 
 function atlas.setGuideStepMarked(mountID, section, marked)
@@ -54,7 +57,7 @@ end
 
 local function indexPendingSteps()
     pendingSteps = { quest = {}, mount = {}, achievement = {}, criterion = {}, standing = {},
-        pet = {}, toy = {}, talent = {}, building = {} }
+        pet = {}, toy = {}, talent = {}, building = {}, bag = {} }
     for id, guide in pairs(atlas.mountGuides or {}) do
         for _, section in ipairs(guide.sections or {}) do
             local kind
@@ -63,12 +66,13 @@ local function indexPendingSteps()
             elseif section.completionToy then kind = "toy"
             elseif section.completionGarrisonTalent then kind = "talent"
             elseif section.completionTradingPost then kind = "building"
-            elseif section.completionAchievement then kind = "achievement"
+            elseif section.completionAchievement or section.completionAllAchievements then kind = "achievement"
             elseif section.completionCriterion then kind = "criterion"
             elseif section.completionStanding or section.completionFriendship then kind = "standing"
             elseif section.progressQuest or section.completionFlag or section.completionStep
-                or section.completionAll or section.countComplete then kind = "quest" end
-            if kind and not stepValue("guideAutoSteps", id, section) then
+                or section.completionAll then kind = "quest"
+            elseif section.countComplete then kind = "bag" end
+            if kind and not section.liveProgress and not stepValue("guideAutoSteps", id, section) then
                 local list = pendingSteps[kind]
                 list[#list + 1] = { id = id, section = section }
             end
@@ -83,7 +87,7 @@ local function observeSteps()
         requested[kind] = nil
         if atlas.guideAutoMarksEnabled() then
             local list = pendingSteps[kind]
-            local observation = kind == "quest" and { character = {}, account = {} } or nil
+            local observation = kind == "quest" and { character = {}, account = {} } or kind == "criterion" and {} or nil
             for i = #list, 1, -1 do
                 local entry = list[i]
                 if atlas.progressGuideSectionCompleted(entry.section, observation) == true then
@@ -123,5 +127,6 @@ events:SetScript("OnEvent", function(_, event)
         local kind = eventKinds[event]
         queueObservation(kind)
         if kind == "achievement" then queueObservation("criterion") end
+        if kind == "quest" then queueObservation("bag") end
     end
 end)

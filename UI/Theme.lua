@@ -145,13 +145,28 @@ function ui.hasInlineResourceCount(text)
     return type(text) == "string" and text:find("|H[^|]+|h" .. resourceCount .. nonbreakingSpace) ~= nil
 end
 
--- Native tooltip fonts have narrower glyph coverage than bundled UI fonts.
--- Apply this only to our text, leaving Blizzard's item tooltip and fonts intact.
-local approximateSymbol = "|TInterface\\AddOns\\PawAtlas\\Media\\Controls\\Approximate.tga:0:0|t"
-function ui.safeText(value)
+-- A texture can break away from the next link even across a non-breaking space.
+function ui.needsInlineWrap(text)
+    return type(text) == "string" and (ui.hasInlineResourceCount(text)
+        or text:find("|Hpawatlasquestmark:", 1, true) or text:find("|t" .. nonbreakingSpace, 1, true))
+end
+
+-- Keep the original localized text for lookups. Substitute only on display.
+local bundledSigns = { ["→"] = "->", ["‑"] = "-", [" "] = nonbreakingSpace, ["："] = ":" }
+local safeSigns = {
+    ["·"] = "/", ["›"] = ">", ["‹"] = "<", ["×"] = "x", ["…"] = "...",
+    ["—"] = "-", ["–"] = "-", ["−"] = "-", ["•"] = "-", ["№"] = "#",
+    ["≈"] = "|TInterface\\AddOns\\PawAtlas\\Media\\Controls\\Approximate.tga:0:0|t",
+}
+for sign, replacement in pairs(bundledSigns) do safeSigns[sign] = replacement end
+function ui.safeText(value, bundled)
     if type(value) ~= "string" then return value end
-    return (value:gsub("·", "/"):gsub("≈", approximateSymbol):gsub("›", ">"):gsub("‹", "<")
-        :gsub("×", "x"):gsub("—", "-"):gsub("…", "..."))
+    -- Match complete UTF-8 punctuation sequences, skipping Cyrillic and ASCII.
+    if bundled == true then
+        if not value:find("[\226\239]") then return value end
+        return (value:gsub("[\226\239][\128-\191]+", bundledSigns))
+    end
+    return (value:gsub("[\194\195\226\239][\128-\191]+", safeSigns))
 end
 
 function ui.characterRealmLabel(character)
@@ -203,8 +218,38 @@ function ui.showTooltip(owner)
     GameTooltip:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", left, top)
 end
 
+-- Guide and tooltip fonts have independent sizes. Keep square icons on their text line.
+function ui.scaleInlineIcons(text)
+    return (text:gsub("(|[TA]:?[^:|]+):(%d+):(%d+)([:|])", function(tag, height, width, tail)
+        if height == width then return tag .. ":0:0" .. tail end
+    end))
+end
+
+local tooltipMeasure
+local function tooltipWidth(text)
+    if not tooltipMeasure then
+        tooltipMeasure = UIParent:CreateFontString(nil, "ARTWORK", "GameTooltipText")
+        tooltipMeasure:Hide()
+    end
+    tooltipMeasure:SetText(text)
+    return tooltipMeasure:GetUnboundedStringWidth()
+end
+
 function ui.tooltipLine(text, ...)
-    GameTooltip:AddLine(ui.inlineLinks(ui.safeText(ui.unavailableText(text))), ...)
+    text = ui.inlineLinks(ui.safeText(ui.unavailableText(text)))
+    if type(text) == "string" and text:find("|H", 1, true) and text:find("|[TA]") then
+        text = ui.scaleInlineIcons(text)
+        local r, g, b, wrap = ...
+        if wrap then
+            -- Let the native tooltip wrap only names wider than a whole line.
+            -- Otherwise it can split a link between the texture and its caption.
+            local width = 320
+            text = ui.wrapInlineResources(text, width, tooltipWidth)
+            GameTooltip:AddLine(text, r, g, b, tooltipWidth(text) > width)
+            return
+        end
+    end
+    GameTooltip:AddLine(text, ...)
 end
 
 function ui.characterTooltip(character)
@@ -268,9 +313,9 @@ function ui.tooltipOwnerIn(frame)
     end
 end
 
-function ui.hideTooltipIn(frame, keepOwner)
+function ui.hideTooltipIn(frame, keepOwner, alternateOwner)
     local owner = ui.tooltipOwnerIn(frame)
-    if owner and owner ~= keepOwner then GameTooltip:Hide() end
+    if owner and owner ~= keepOwner and owner ~= alternateOwner then GameTooltip:Hide() end
 end
 
 function ui.coloredMountName(mount)
@@ -375,7 +420,7 @@ end
 function ui.sourceItemMatches(value, item)
     if not item or not value or value == "" then return false end
     local name = sourceFieldText(value)
-    local linked = name:match("^|Hitem:(%d+)[^|]*|h[^|]*|h$")
+    local linked = name:match("^{item:(%d+)}$") or name:match("^|Hitem:(%d+)[^|]*|h[^|]*|h$")
     if linked then return tonumber(linked) == item.item end
     name = atlas.searchKey(name)
     return name ~= "" and (item.name and name == atlas.searchKey(item.name)
@@ -396,7 +441,7 @@ function ui.withoutDisplayedItem(body, item)
 end
 
 local lootTargetLabels = { ["Источник"] = true, ["Добыча"] = true, ["Сокровище"] = true,
-    Source = true, Drop = true, Treasure = true }
+    Source = true, Drop = true, Loot = true, Treasure = true }
 local lootPlaceLabels = { ["Место"] = true, ["Зона"] = true, ["Область"] = true,
     ["Локация"] = true, Location = true, Zone = true, Area = true }
 local function passiveValue(value)
@@ -589,8 +634,8 @@ function ui.sourceHistory(mount)
     return archive == "" and history or (archive .. "\n" .. history)
 end
 
-function ui.questChainLink(id, label)
-    return atlas.sourceQuestReference(id, label)
+function ui.questChainLink(id)
+    return atlas.sourceQuestReference(id, atlas.questPlaceholder(id))
 end
 
 local questChainLabels = { ["Квест"] = true, ["Задание"] = true, ["Локальное задание"] = true,
@@ -610,7 +655,7 @@ function ui.withQuestRewards(body, reward)
     if not reward then return body end
     local start = reward.prerequisites and reward.prerequisites[1]
     if start then
-        local link = atlas.sourceQuestReference(start.id, atlas.dataName(start))
+        local link = ui.questChainLink(start.id)
         if link then
             local steps, names = {}, {}
             for _, quests in ipairs({ reward.prerequisites, reward.quests }) do
@@ -632,7 +677,7 @@ function ui.withQuestRewards(body, reward)
     for id in body:gmatch("|Hquest:(%d+)") do present[tonumber(id)] = true end
     for _, quest in ipairs(reward.quests) do
         if not present[quest.id] then
-            local link = atlas.sourceQuestReference(quest.id, atlas.dataName(quest))
+            local link = ui.questChainLink(quest.id)
             if link then
                 lines[#lines + 1] = atlas.L("Задание") .. ": " .. link
                 present[quest.id] = true
@@ -648,6 +693,31 @@ function ui.withQuestRewards(body, reward)
         lines[#lines + 1] = body
     end
     return table.concat(lines, "\n")
+end
+-- Compare visible lines on hover. The journal and item API may supply the
+-- same condition with different link, texture or colour markup.
+local function tooltipLineKey(line)
+    return (line:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+        :gsub("|T.-|t", ""):gsub("|A.-|a", ""):gsub("|H.-|h(.-)|h", "%1")
+        :gsub("%s+", " "):match("^%s*(.-)%s*$"))
+end
+function ui.extraCardText(panel, text, seen)
+    if not text or text == "" then return end
+    seen = seen or {}
+    if panel and not panel.sourceTruncated and not (panel.sourceFontString and panel.sourceFontString:IsTruncated()) then
+        for line in (panel.sourceText or ""):gmatch("[^\n]+") do seen[tooltipLineKey(line)] = true end
+    end
+    local lines, gap = {}, false
+    for line in (text .. "\n"):gmatch("(.-)\n") do
+        local key = tooltipLineKey(line)
+        if key == "" then
+            gap = #lines > 0
+        elseif not seen[key] then
+            if gap then lines[#lines + 1] = "" end
+            lines[#lines + 1], seen[key], gap = line, true, false
+        end
+    end
+    if #lines > 0 then return table.concat(lines, "\n") end
 end
 function ui.addRouteText(body, text)
     if not text or text == "" then return body end
@@ -673,23 +743,14 @@ function ui.withoutChainQuest(body, chain)
     return table.concat(preserved, "\n"):match("^%s*(.-)%s*$")
 end
 function ui.questChainSummary(chain)
-    local name = atlas.dataName(chain)
-    return ui.questChainLink(chain.finalQuest, name) or name
+    return ui.questChainLink(chain.finalQuest)
 end
 
-local function questHeading(section, missing)
-    local id = section.progressQuest.id
-    local link = atlas.sourceQuestReference(id)
-    if not link and missing then missing[id] = true end
-    return link and link:match("|h%[(.-)%]|h") or atlas.dataName(section.progressQuest)
-        or (atlas.getLocale() == "ruRU" and section.title or section.englishTitle)
-        or atlas.L("Задание") .. " #" .. id
-end
 function ui.questProgressHeading(section, missing)
-    if not section.progressAlternatives then return questHeading(section, missing) end
+    if not section.progressAlternatives then return atlas.guideQuestName(section.progressQuest.id, missing) end
     local titles, seen = {}, {}
     for _, alternative in ipairs(section.progressAlternatives) do
-        local title = questHeading(alternative, missing)
+        local title = atlas.guideQuestName(alternative.progressQuest.id, missing)
         local faction = alternative.progressQuest.faction
         if faction == "Alliance" or faction == "Horde" then
             title = title .. " (" .. atlas.L(faction == "Alliance" and "Альянс" or "Орда") .. ")"
@@ -704,7 +765,7 @@ local questStepStatus = { complete = "Выполнено", active = "В проц
 
 function ui.questChainTooltip(chain, grant, hoveredQuestID, visibleNote, reward)
     local english = atlas.getLocale() == "enUS"
-    local name = english and chain.englishName or chain.name
+    local name = atlas.guideQuestName(chain.finalQuest)
     if not reward then
         local rewardName = english and chain.englishRewardName or chain.rewardName
         reward = atlas.cardItemIcons(atlas.sourceItemReference(chain.reward, rewardName)):gsub("|H[^|]+|h(.-)|h", "%1")
@@ -720,12 +781,11 @@ function ui.questChainTooltip(chain, grant, hoveredQuestID, visibleNote, reward)
     if states then
         local prerequisite = chain.prerequisite
         local group = english and prerequisite.englishGroup or prerequisite.group
-        details[#details + 1] = atlas.L("Требуется") .. ": " .. group .. " · |cffffd200" .. atlas.dataName(prerequisite) .. "|r"
-        local title = atlas.dataName(chain.stageTitle)
+        details[#details + 1] = atlas.L("Требуется") .. ": " .. group .. " · |cffffd200" .. atlas.guideQuestName(prerequisite.id) .. "|r"
         for index, id in ipairs(chain.quests) do
             local status = questStepStatus[states[id]]
             details[#details + 1] = ("%d. |cffffd200%s|r · %s"):format(index,
-                id == chain.finalQuest and name or title, status and atlas.L(status) or "—")
+                id == chain.finalQuest and name or atlas.guideQuestName(id), status and atlas.L(status) or "—")
         end
     end
     details[#details + 1] = ui.rewardText(reward)
@@ -863,13 +923,19 @@ function ui.journalPanel(frame, trimScale)
     ui.windowBorder(frame, nil, nil, trimScale)
 end
 
+-- Consume wheel input on the window background. Child lists handle their own scrolling.
+function ui.captureWindowMouse(frame)
+    frame:EnableMouse(true)
+    frame:EnableMouseWheel(true)
+    frame:SetScript("OnMouseWheel", function() end)
+end
+
 function ui.journalDialog(parent, name, width, height, closeOnOutside)
     local overlay = CreateFrame("Frame", name, parent)
     overlay:SetAllPoints(parent:GetParent())
     overlay:SetFrameLevel(parent:GetFrameLevel() + 60)
     overlay:SetToplevel(true)
-    overlay:EnableMouse(true)
-    overlay:EnableMouseWheel(true)
+    ui.captureWindowMouse(overlay)
     local shade = overlay:CreateTexture(nil, "BACKGROUND")
     shade:SetPoint("TOPLEFT", overlay, "TOPLEFT", 1, -1)
     shade:SetPoint("BOTTOMRIGHT", overlay, "BOTTOMRIGHT", -1, 1)
@@ -886,7 +952,9 @@ function ui.journalDialog(parent, name, width, height, closeOnOutside)
     dialog:SetSize(width, height)
     dialog:EnableMouse(true)
     dialog:SetFrameLevel(overlay:GetFrameLevel() + 1)
-    ui.journalPanel(dialog, .52)
+    ui.journalPanel(dialog, 0)
+    -- OnHide clears pending actions. Do not reopen a stale confirmation with the journal.
+    parent:HookScript("OnHide", function() overlay:Hide() end)
     if UISpecialFrames then table.insert(UISpecialFrames, name) end
     return overlay, dialog
 end
@@ -1110,6 +1178,7 @@ local nativeIcons = {
     Boss = { texture = "Interface\\TargetingFrame\\UI-TargetingFrame-Skull" },
     Rare = { atlas = "VignetteKill", texture = "Interface\\WorldMap\\Skull_64Grey" },
     Vendor = { texture = "Interface\\GossipFrame\\VendorGossipIcon" },
+    Auction = { texture = "Interface\\GossipFrame\\AuctioneerGossipIcon" },
     Shop = { atlas = "UI-HUD-MicroMenu-Shop-Up", texture = "Interface\\Buttons\\UI-MicroButton-BStore-Up" },
     Raid = { atlas = "Raid", texture = "Interface\\Minimap\\Raid" },
     Dungeon = { atlas = "Dungeon", texture = "Interface\\Minimap\\Dungeon" },
@@ -1612,6 +1681,41 @@ function ui.transition(frame, duration, draw, channel)
     draw(0, 0)
 end
 
+function ui.stopToggleBurst(button)
+    ui.stopTransition(button, "toggleBurst")
+    if button.toggleSparks then
+        for _, spark in ipairs(button.toggleSparks) do spark.dot:Hide() end
+    end
+end
+
+function ui.playToggleBurst(button, anchor, delay)
+    if ui.reduceMotion or not button:IsVisible() then return end
+    if not button.toggleSparks then
+        button.toggleSparks = {}
+        for i = 1, 8 do
+            local angle = (i - .5) * math.pi / 4
+            local dot = button:CreateTexture(nil, "OVERLAY", nil, 2)
+            ui.setIcon(dot, "Settings\\active")
+            dot:SetSize(3, 3)
+            button.toggleSparks[i] = { dot = dot, x = math.cos(angle), y = math.sin(angle) }
+        end
+        button:HookScript("OnHide", ui.stopToggleBurst)
+    end
+    local duration = delay + .256
+    ui.transition(button, duration, function(_, t)
+        local burst = (t * duration - delay) / .256
+        local radius = 5 + 7 * burst * (2 - burst)
+        local alpha = math.min(1, burst * 5) * (1 - burst)
+        for _, spark in ipairs(button.toggleSparks) do
+            if burst > 0 and t < 1 then
+                spark.dot:SetPoint("CENTER", anchor, "CENTER", radius * spark.x, radius * spark.y)
+                spark.dot:SetAlpha(alpha)
+                spark.dot:Show()
+            else spark.dot:Hide() end
+        end
+    end, "toggleBurst")
+end
+
 function ui.flatButtonSkin(button, primary, warmFill)
     local skin, slices = {}, {}
     button.flatSkin = skin
@@ -1847,6 +1951,48 @@ function ui.action(parent, x, y, w, h, label, icon, callback, field, warmFill)
     return button
 end
 
+-- Align the icon and caption as one unit. Reserve both lock labels so a click
+-- never moves the button, even when their translated lengths differ.
+function ui.settingsAction(parent, right, y, h, art, title, action, alternate, fixedWidth)
+    local button = ui.action(parent, 0, y, 100, h, nil, nil, action)
+    button:ClearAllPoints()
+    button:SetPoint("TOPRIGHT", parent, "TOPRIGHT", -right, -y)
+    local icon = ui.icon(button, 0, (h-18)/2, 18, art)
+    if art == "VisibilityOn" then icon:SetVertexColor(unpack(ui.gold)) end
+    -- The lock artwork has four transparent pixels on each side at this size.
+    local inset = art == "Settings\\locked" and 4 or art == "VisibilityOn" and 3 or 0
+    local contentWidth = 18 - 2*inset + 6
+    local text = ui.text(button, 0, 0, 0, h, h == 32 and 15 or 14, title)
+    text:SetMaxLines(1)
+    text:SetWordWrap(false)
+    text:ClearAllPoints()
+    text:SetPoint("LEFT", icon, "RIGHT", 6-inset, 0)
+    local path, size, normalWidth, alternateWidth, state
+    function button:fit(second)
+        local font, height = text:GetFont()
+        if path ~= font or size ~= height then
+            path, size = font, height
+            text:SetText(title)
+            normalWidth = math.ceil(text:GetUnboundedStringWidth())
+            alternateWidth = normalWidth
+            if alternate then
+                text:SetText(alternate)
+                alternateWidth = math.ceil(text:GetUnboundedStringWidth())
+            end
+            self:SetWidth(fixedWidth or 24 + contentWidth + math.max(normalWidth, alternateWidth))
+        elseif state == second then return end
+        state = second
+        local w = math.min(second and alternateWidth or normalWidth, self:GetWidth()-contentWidth-12)
+        text:SetText(second and alternate or title)
+        text:SetWidth(w + 1)
+        icon:ClearAllPoints()
+        icon:SetPoint("LEFT", self, "LEFT", math.floor((self:GetWidth()-contentWidth-w)/2+.5)-inset, 0)
+    end
+    button:fit()
+    button:HookScript("OnShow", function() button:fit(state) end)
+    return button, icon
+end
+
 local function journalTabRule(tab, w, h)
     local rule = ui.place(CreateFrame("Frame", nil, tab), tab, 3, h - 1, w - 6, 2)
     rule:EnableMouse(false)
@@ -1873,57 +2019,55 @@ local function journalTabRule(tab, w, h)
     return rule
 end
 
--- The coordinates follow the spine and path in the 32 px Book and Route icons.
+-- Animate the pages and needle independently of the fixed book and compass rim.
 local function journalTabMotion(tab, icon, size)
-    local layer = CreateFrame("Frame", nil, tab)
-    layer:SetAllPoints(tab.glyph)
-    layer:EnableMouse(false)
-    layer:Hide()
-    local scale, parts = size / 32, {}
-    if icon == "Book" then
-        -- Narrow strips let the outer edge lift while the page stays bound at the spine.
-        for i = 1, 8 do
-            local strip = layer:CreateTexture(nil, "ARTWORK")
-            strip:SetColorTexture(1, .71 + .03 * i, .31 + .055 * i)
-            parts[i] = strip
+    local detail = tab:CreateTexture(nil, "ARTWORK", nil, 1)
+    tab.glyphDetail = detail
+    if icon == "TabCompass" then
+        ui.setIcon(detail, "TabNeedle")
+        detail:SetAllPoints(tab.glyph)
+        return function(t)
+            -- One clockwise turn, then ease back from a small overshoot.
+            local p = math.min(1, t / .84)
+            local turn = (2 * math.pi + .14) * p * p * (3 - 2 * p)
+            if t > .84 then turn = .14 * ((1 - t) / .16)^2 end
+            detail:SetRotation(-turn)
         end
-        function layer:draw(t)
-            local angle = math.pi * t
+    end
+    ui.setIcon(detail, "TabBookmark")
+    local scale, parts = size / 32, {}
+    -- Narrow strips let the outer edge lift while the page stays bound at the spine.
+    for i = 1, 8 do
+        local strip = tab:CreateTexture(nil, "ARTWORK", nil, 2)
+        strip:SetColorTexture(1, .71 + .03 * i, .31 + .055 * i)
+        parts[i] = strip
+    end
+    return function(t)
+        -- Turn two pages and reveal the ribbon as the second page lands.
+        local p = math.min(1, math.max(0, (t - .62) / .38))
+        local length = 8.5 * (1 - (1 - p)^2 * math.cos(5 * p))
+        detail:SetAlpha(p > 0 and 1 or 0)
+        detail:SetSize(3.9 * size / 24, math.max(.01, length * size / 24))
+        detail:SetPoint("CENTER", tab.glyph, "CENTER", 5.4 * size / 24, (7.5 - length / 2) * size / 24)
+        if t < .76 then
+            local phase = (t % .38) / .38
+            local angle = math.pi * phase
             local lift, span = math.sin(angle), 11 * math.cos(angle)
+            local alpha = .88 * math.min(1, phase * 7, (1 - phase) * 7)
             local last = 0
             for i, strip in ipairs(parts) do
                 local u = i / #parts
                 local x = span * u + 2 * lift * math.sin(math.pi * u)
                 local rise = 2 * u + lift * (5 * u + 2 * math.sin(math.pi * u))
-                strip:SetPoint("TOPLEFT", self, "TOPLEFT", (16.5 + math.min(last, x)) * scale, (rise - 8.5) * scale)
+                strip:SetPoint("TOPLEFT", tab.glyph, "TOPLEFT", (16.5 + math.min(last, x)) * scale, (rise - 8.5) * scale)
                 strip:SetSize(math.abs(x - last) * scale + .45, 17 * scale)
+                strip:SetAlpha(alpha)
                 last = x
             end
-            self:SetAlpha(.88 * math.min(1, t * 7, (1 - t) * 7))
-        end
-    else
-        local path = { { 7.5, 25, 0 }, { 19.5, 17.5, .39 }, { 11.5, 13.5, .63 }, { 23.5, 7, 1 } }
-        for i = 1, 7 do
-            local spark = layer:CreateTexture(nil, "ARTWORK")
-            spark:SetTexture(controls .. "SoftGlow.tga")
-            spark:SetSize(i == 1 and 9 or 6, i == 1 and 9 or 6)
-            spark:SetVertexColor(1, 1 - .04 * i, 1 - .12 * i)
-            spark:SetAlpha(1 - (i - 1) / 7)
-            parts[i] = spark
-        end
-        function layer:draw(t)
-            for i, spark in ipairs(parts) do
-                local p = math.max(0, math.min(1, t * 1.15 - (i - 1) * .035))
-                local segment = p < path[2][3] and 1 or p < path[3][3] and 2 or 3
-                local a, b = path[segment], path[segment + 1]
-                local u = (p - a[3]) / (b[3] - a[3])
-                spark:SetPoint("CENTER", self, "TOPLEFT", (a[1] + (b[1] - a[1]) * u) * scale,
-                    -(a[2] + (b[2] - a[2]) * u) * scale)
-            end
-            self:SetAlpha(math.min(1, t * 12, (1 - t) * 9))
+        else
+            for _, strip in ipairs(parts) do strip:SetAlpha(0) end
         end
     end
-    return layer
 end
 
 function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCaption, slideGroup)
@@ -1983,7 +2127,7 @@ function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCapt
     end
     tab:setTabWidth(w)
     local active, hovered = false, false
-    local gear, turn = icon == "Settings", 0
+    local gear, hoverAmount = icon == "Settings", 0
     local halo
     if navigation or gear then
         halo = tab:CreateTexture(nil, "BACKGROUND")
@@ -1992,33 +2136,39 @@ function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCapt
         halo:SetPoint("CENTER", tab.glyph)
         halo:SetSize(44, 36)
     end
+    local motion = navigation and journalTabMotion(tab, icon, glyphSize)
+    if motion then motion(1) end
     local function paint()
-        local hover = gear and turn or hovered and 1 or 0
+        local hover = (gear or navigation) and hoverAmount or hovered and 1 or 0
         glow:SetAlpha((active and .36 or .13 * hover) * (glowScale or 1))
         edge:SetAlpha(active and 1 or .35 * hover)
-        if gear then
-            local tint = active and 1 or turn
+        if gear or navigation then
+            local tint = active and 1 or hover
             local muted, gold = ui.muted, ui.gold
-            tab.glyph:SetRotation(-math.pi / 3 * turn)
-            tab.glyph:SetVertexColor(muted[1] + (gold[1] - muted[1]) * tint,
-                muted[2] + (gold[2] - muted[2]) * tint, muted[3] + (gold[3] - muted[3]) * tint)
-            halo:SetAlpha(.22 * tint + .24 * turn)
+            local r = muted[1] + (gold[1] - muted[1]) * tint
+            local g = muted[2] + (gold[2] - muted[2]) * tint
+            local b = muted[3] + (gold[3] - muted[3]) * tint
+            tab.glyph:SetVertexColor(r, g, b)
+            if gear then
+                tab.glyph:SetRotation(-math.pi / 3 * hover)
+                halo:SetAlpha(.22 * tint + .24 * hover)
+            else
+                tab.glyphDetail:SetVertexColor(r, g, b)
+                halo:SetAlpha(active and .24 or .14 * hover)
+            end
         elseif tab.glyph then
             tab.glyph:SetVertexColor(unpack((active or hovered) and ui.gold or ui.muted))
-            if halo then halo:SetAlpha(active and .24 or hovered and .14 or 0) end
         end
         if tab.caption then
             local color = ornate and active and ui.gold or (active or hovered) and ui.paper or ui.muted
             tab.caption:SetTextColor(unpack(color))
         end
     end
-    local motion = navigation and journalTabMotion(tab, icon, glyphSize)
     local function settleGlyph()
         ui.stopTransition(tab, "atlasGlyph")
-        motion:Hide()
+        motion(1)
         paint()
     end
-    if navigation then tab:HookScript("OnHide", settleGlyph) end
     local function resetUnderline()
         ui.stopTransition(tab)
         sliding = nil
@@ -2053,18 +2203,15 @@ function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCapt
             if previous and previous ~= self and previous:IsVisible() then
                 slideUnderline(previous.underline:GetLeft(), previous.underline:GetWidth())
             end
-            motion:Show()
-            ui.transition(self, icon == "Book" and .55 or .78, function(_, t)
+            if ui.reduceMotion then settleGlyph(); return end
+            ui.transition(self, .84, function(_, t)
                 if t == 1 then settleGlyph(); return end
-                motion:draw(t)
+                motion(t)
                 halo:SetAlpha(.24 + .18 * math.sin(math.pi * t))
             end, "atlasGlyph")
         end
     end
-    if slideGroup then
-        tab.underline = edge
-        tab:HookScript("OnHide", resetUnderline)
-    end
+    if slideGroup then tab.underline = edge end
     if slideGroup and not navigation then
         tab:SetScript("OnClick", function(self, ...)
             local previous = slideGroup.current
@@ -2078,19 +2225,22 @@ function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCapt
     else tab:SetScript("OnClick", callback) end
     local function setHover(value)
         hovered = value
-        if not gear then paint(); return end
-        local from, goal = turn, value and 1 or 0
-        ui.transition(tab, value and .36 or .25, function(t)
-            turn = from + (goal - from) * t
+        if not gear and not navigation then paint(); return end
+        local from, goal = hoverAmount, value and 1 or 0
+        if navigation and ui.reduceMotion then hoverAmount = goal; paint(); return end
+        ui.transition(tab, navigation and .18 or value and .36 or .25, function(t)
+            hoverAmount = from + (goal - from) * t
             paint()
-        end, "atlasGlyph")
+        end, navigation and "atlasTabHover" or "atlasGlyph")
     end
     tab:SetScript("OnEnter", function() setHover(true) end)
     tab:SetScript("OnLeave", function() setHover(false) end)
     tab:SetScript("OnHide", function()
-        if gear then ui.stopTransition(tab, "atlasGlyph"); turn = 0 end
-        hovered = false
-        paint()
+        if slideGroup then resetUnderline() end
+        if navigation then ui.stopTransition(tab, "atlasTabHover") end
+        if gear then ui.stopTransition(tab, "atlasGlyph") end
+        hovered, hoverAmount = false, 0
+        if navigation then settleGlyph() else paint() end
     end)
     paint()
     return tab

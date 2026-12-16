@@ -32,134 +32,16 @@ StaticPopupDialogs[projectPopup] = {
     EditBoxOnEscapePressed = function(self) self:GetParent():Hide() end,
 }
 
-local function settingSlider(parent, name, x, y, width, minimum, maximum, step)
-    local slider = ui.place(CreateFrame("Slider", name, parent), parent, x, y, width, 20)
-    slider:SetOrientation("HORIZONTAL")
-    slider:SetMinMaxValues(minimum, maximum)
-    slider:SetValueStep(step)
-    slider:SetObeyStepOnDrag(true)
-    ui.fill(slider, 0, 9, width, 3, { .32, .39, .44 })
-    local thumb = slider:CreateTexture(nil, "OVERLAY")
-    thumb:SetColorTexture(unpack(ui.gold))
-    thumb:SetSize(5, 17)
-    slider:SetThumbTexture(thumb)
-    return slider
-end
-
-local function makeReminderList(parent, x, y, capacity, expansionLogos)
-    local step = 38
-    local list = ui.scrollingList(parent, x, y, 338, step, capacity)
-    local function showRewards(row)
-        local event = row.item
-        if not event then return end
-        if not GameTooltip:IsOwned(row) then GameTooltip:SetOwner(row, "ANCHOR_TOP") end
-        ui.tooltipTitle(event.name, unpack(ui.gold))
-        for _, reward in ipairs(event.rewards) do
-            local icon = ("|T%s:16:16:0:0|t "):format(reward.icon or 134400)
-            local name = ui.inlineName(icon .. atlas.displayName(reward.name))
-            local label = atlas.qualityText(name, atlas.mountDisplayQuality(reward.mount))
-            if reward.achievement then label = L("За достижение — %s", label)
-            elseif reward.currency then label = L("У торговца — %s (%s)", label, atlas.eventVendorCost(reward)) end
-            ui.tooltipLine(label, ui.paper[1], ui.paper[2], ui.paper[3], false)
-        end
-        GameTooltip:Show()
+local function importCountText(changes, count, label)
+    local reins = atlas.quantumCourser
+    for _, change in ipairs(changes or {}) do
+        if reins and change.id == reins.key then return L("Импортировано: %d", count) end
     end
-    local function hideRewards(row)
-        if GameTooltip:IsOwned(row) then GameTooltip:Hide() end
-    end
-    for _, row in ipairs(list.rows) do
-        ui.fill(row, 0, step - 5, 330, 1, ui.rule):SetAlpha(.55)
-        local inset = expansionLogos and 24 or 0
-        if expansionLogos then
-            row.icon = ui.place(row:CreateTexture(nil, "ARTWORK"), row, 0, 1, 62, 31)
-        else
-            row.icon = ui.squareIcon(row, 4, 2, 30)
-        end
-        row.name = ui.text(row, inset + 44, 0, 254 - inset, 33, 15, "")
-        row.name.atlasGameText = true
-        row.name:SetMaxLines(2)
-        row.check = ui.place(CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate"), row, 301, 3, 26, 26)
-        row.check:EnableMouse(false)
-        row.mixed = ui.fill(row.check, 8, 12, 10, 2, ui.gold)
-        row.mixed:SetDrawLayer("OVERLAY")
-        row:SetScript("OnEnter", showRewards)
-        row:SetScript("OnLeave", hideRewards)
-        row:SetScript("OnHide", hideRewards)
-    end
-    function list:render(row, event)
-        row.name:SetText(event.expansionName or event.name)
-        row.name:SetTextColor(unpack(event.muted and ui.muted or ui.paper))
-        row.icon:SetTexture(event.icon or 134400)
-        if event.kind == "timewalking" or event.kind == "timeways" then
-            row.icon:SetTexCoord(0, 1, 0, 1)
-        elseif event.icon == 2176723 then
-            -- A square crop of Kraulok's head within the 128 × 64 portrait.
-            row.icon:SetTexCoord(44 / 128, 108 / 128, 0, 1)
-        elseif event.icon == 235442 or event.icon == 235485 then
-            -- Brewfest and Winter Veil use a shorter banner at the top left.
-            row.icon:SetTexCoord(14 / 128, 78 / 128, 2 / 128, 66 / 128)
-        elseif not event.worldQuest and event.icon then
-            -- Blizzard calendar artwork occupies the first 91 pixels of a 128px tile.
-            row.icon:SetTexCoord(2 / 128, 89 / 128, 2 / 128, 89 / 128)
-        else
-            row.icon:SetTexCoord(.08, .92, .08, .92)
-        end
-        row.check:SetChecked(not event.muted and not event.mixed)
-        row.mixed:SetShown(event.mixed == true)
-        if GameTooltip:IsShown() and GameTooltip:IsOwned(row) then showRewards(row) end
-    end
-    function list:onClick(event)
-        if atlas.setEventReminderGroupMuted then
-            atlas.setEventReminderGroupMuted(event.key, not event.muted and not event.mixed)
-        end
-    end
-    return list
-end
-
-local function integrationLink(parent, label, color, onClick, withIcon)
-    local link = CreateFrame("Button", nil, parent)
-    link:SetHeight(28)
-    local caption = ui.text(link, 0, 0, 0, 28, 14, label, color)
-    caption:SetWordWrap(false)
-    local icon = withIcon and link:CreateTexture(nil, "ARTWORK")
-    if icon then ui.place(icon, link, 0, 5, 18, 18) end
-    local line = link:CreateTexture(nil, "ARTWORK")
-    line:SetPoint("BOTTOMLEFT", link, "BOTTOMLEFT")
-    line:SetPoint("BOTTOMRIGHT", link, "BOTTOMRIGHT")
-    line:SetHeight(1)
-    local selected, hovered = false, false
-    local function paint()
-        local tint = selected and ui.gold or hovered and ui.paper or color
-        caption:SetTextColor(unpack(tint))
-        line:SetColorTexture(unpack(tint))
-        line:SetShown(selected or (hovered and link:IsEnabled()))
-    end
-    function link:setActive(active)
-        selected = active
-        paint()
-    end
-    function link:fit(showIcon)
-        if icon then icon:SetShown(showIcon) end
-        local inset = showIcon and 21 or 0
-        local width = math.ceil(caption:GetUnboundedStringWidth()) + 2
-        caption:ClearAllPoints()
-        ui.place(caption, self, inset, 0, width, 28)
-        self:SetWidth(inset + width)
-    end
-    link:SetHitRectInsets(-3, -3, 0, 0)
-    link:SetScript("OnClick", onClick)
-    link:SetScript("OnEnter", function() hovered = link:IsEnabled(); paint() end)
-    local function leave() hovered = false; paint() end
-    link:SetScript("OnLeave", leave)
-    link:SetScript("OnHide", leave)
-    link:SetScript("OnDisable", leave)
-    link:fit(withIcon)
-    paint()
-    return link, icon
+    return L(label, count)
 end
 
 local function makeImportChangesList(parent, y, capacity, showArrow)
-    ui.text(parent, 24, y, 342, 22, 13, "Маунт", ui.muted)
+    local heading = ui.text(parent, 24, y, 342, 22, 13, "Маунт", ui.muted)
     local function column(frame, x, y, height, label, color)
         local text = ui.text(frame, x, y, 82, height, 14, label, color)
         text:SetJustifyH("RIGHT")
@@ -203,7 +85,7 @@ local function makeImportChangesList(parent, y, capacity, showArrow)
     function list:render(row, entry, index)
         local value = entry.value
         local metric = L(labels[value.kind])
-        if value.item and (value.role == "item" or value.kind == "collection" or value.kind == "stage") then
+        if value.item and not entry.isItem and (value.role == "item" or value.kind == "collection" or value.kind == "stage") then
             local definition = (atlas.attemptStages[entry.id] or {})[value.role or "item"]
             local itemName = C_Item.GetItemInfo(value.item)
             if not itemName and definition and definition.item == value.item then itemName = atlas.dataName(definition) end
@@ -225,27 +107,36 @@ local function makeImportChangesList(parent, y, capacity, showArrow)
         if row:IsVisible() and row:IsMouseOver() then showTooltip(row) end
     end
     function list:setChanges(changes)
-        local mounts = {}
+        local entries, reins = {}, atlas.quantumCourser
+        heading:SetText("Маунт")
         for _, change in ipairs(changes) do
             local id = change.id
-            local name, _, icon = C_MountJournal.GetMountInfoByID(id)
-            local mount = atlas.mountByID(id)
-            mounts[#mounts + 1] = { id = id, name = name or (mount and atlas.displayMountName(mount)) or change.name or L("Маунт") .. " #" .. id,
-                icon = icon or (mount and mount.icon), values = change.values }
+            if reins and id == reins.key then
+                heading:SetText("Награда")
+                local icon = C_Item.GetItemIconByID(reins.item)
+                entries[#entries + 1] = { id = id, name = atlas.dataName(reins), icon = icon or reins.icon,
+                    isItem = true, values = change.values }
+            else
+                local name, _, icon = C_MountJournal.GetMountInfoByID(id)
+                local mount = atlas.mountByID(id)
+                entries[#entries + 1] = { id = id, name = name or (mount and atlas.displayMountName(mount)) or change.name or L("Маунт") .. " #" .. id,
+                    icon = icon or (mount and mount.icon), values = change.values }
+            end
         end
-        table.sort(mounts, function(a, b)
-            if a.name == b.name then return a.id < b.id end
-            return a.name < b.name
+        table.sort(entries, function(a, b)
+            if a.name ~= b.name then return a.name < b.name end
+            if a.isItem ~= b.isItem then return not a.isItem end
+            return a.id < b.id
         end)
         self.items = {}
-        for _, mount in ipairs(mounts) do
-            for _, value in ipairs(mount.values) do
-                self.items[#self.items + 1] = { id = mount.id, name = mount.name, icon = mount.icon, value = value }
+        for _, entry in ipairs(entries) do
+            for _, value in ipairs(entry.values) do
+                self.items[#self.items + 1] = { id = entry.id, name = entry.name, icon = entry.icon, isItem = entry.isItem, value = value }
             end
         end
         self.offset = 0
         self:redraw()
-        return #mounts
+        return #entries
     end
     return list
 end
@@ -259,8 +150,8 @@ local function makeImportSummary(parent)
     ui.fill(dialog, 22, 51, 566, 1, ui.rule)
     local list = makeImportChangesList(dialog, 57, 6)
     function overlay:open(changes)
-        local mountCount = list:setChanges(changes)
-        count:SetText(L("Обновлено маунтов: %d", mountCount))
+        local updated = list:setChanges(changes)
+        count:SetText(importCountText(changes, updated, "Обновлено маунтов: %d"))
         local listHeight = 44 * math.min(#list.items, 6)
         list:SetHeight(listHeight)
         dialog:SetHeight(105 + listHeight)
@@ -329,8 +220,12 @@ local function makeImportPreview(parent, refresh)
             tableFrame:Hide()
             message:SetPoint("TOPLEFT", dialog, "TOPLEFT", 36, -72)
             message:Show()
-            local label = confirming and "Проверка перед импортом…" or "Анализ данных Rarity…"
-            message:SetText(state.total > 0 and string.format("%s  %d / %d", L(label), state.processed, state.total) or label)
+            if state.waiting then
+                message:SetText(L("Закрой окно добычи, чтобы продолжить импорт"))
+            else
+                local label = confirming and "Проверка перед импортом…" or "Анализ данных Rarity…"
+                message:SetText(state.total > 0 and string.format("%s  %d / %d", L(label), state.processed, state.total) or label)
+            end
             notice:SetText("")
         elseif preview then
             updated:SetText(tostring(preview.updated))
@@ -425,728 +320,1063 @@ local function settingTooltip(control, label, description)
     control:HookScript("OnHide", hide)
 end
 
-local function makeEventSettings(section)
-    local reminders = ui.accountCheckbox(section, 0, 87, 706, "Напоминания о событиях", "eventRemindersEnabled")
-    settingTooltip(reminders, "Напоминания о событиях", "Сообщать в чат, когда действует событие, связанное с ещё не полученной наградой. Условия получения проверяются отдельно.")
-    reminders:SetScript("OnClick", function(self)
-        if atlas.setEventRemindersEnabled then atlas.setEventRemindersEnabled(self:GetChecked() == true) end
-    end)
-    ui.fill(section, 352, 131, 1, 330, ui.rule):SetAlpha(.65)
-    ui.text(section, 0, 129, 338, 24, 17, "Праздники", ui.gold)
-    ui.text(section, 0, 353, 338, 24, 17, "Мировые боссы", ui.gold)
-    ui.text(section, 368, 129, 338, 24, 17, "Путешествия во времени", ui.gold)
-    ui.text(section, 368, 353, 338, 24, 17, "Бурные потоки времени", ui.gold)
-    local holidays = makeReminderList(section, 0, 157, 5)
-    local worldBosses = makeReminderList(section, 0, 381, 2)
-    local timewalking = makeReminderList(section, 368, 157, 5, true)
-    local timeways = makeReminderList(section, 368, 381, 1)
-    atlas.refreshEventReminderSettings = function()
-        if not section:IsVisible() then return end
-        reminders:SetChecked(atlas.eventRemindersEnabled and atlas.eventRemindersEnabled() or false)
-        holidays.items, worldBosses.items, timewalking.items, timeways.items = {}, {}, {}, {}
-        for _, event in ipairs(atlas.eventReminderEvents and atlas.eventReminderEvents() or {}) do
-            local list = event.kind == "timewalking" and timewalking or event.kind == "timeways" and timeways
-                or type(event.worldQuest) == "number" and worldBosses or holidays
-            list.items[#list.items + 1] = event
-        end
-        table.sort(timewalking.items, function(a, b) return a.expansionIndex < b.expansionIndex end)
-        holidays:redraw()
-        worldBosses:redraw()
-        timewalking:redraw()
-        timeways:redraw()
+local options = atlas.notificationOptions
+local function prefs() return MountAtlasAccountDB.settings end
+local function flag(key, default)
+    return function()
+        local value = prefs()[key]
+        if value == nil then return default == true end
+        return value == true
     end
-    section:SetScript("OnShow", atlas.refreshEventReminderSettings)
 end
 
-function atlas.makeSettings(parent)
-    local panel = CreateFrame("Frame", "MountAtlasSettings", parent)
-    panel:Hide()
-    ui.place(panel, parent, 12, 83, 1016, 478)
-    panel:EnableMouse(true)
-    ui.fill(panel, 236, 18, 1, 438, ui.rule):SetAlpha(.65)
-    settingsIcon(panel, 15, 21, 27, 0)
-    ui.text(panel, 51, 16, 177, 38, 22, "Настройки", ui.gold)
-    local sections = {}
-    local function selectSection(selected)
-        for _, section in ipairs(sections) do
-            local active = section.frame == selected
-            section.frame:SetShown(active)
-            section.tab:setActive(active)
-        end
-    end
-    local function makeSection(label, tile, hasTabs)
-        local frame = ui.place(CreateFrame("Frame", nil, panel), panel, 266, 0, 706, 478)
-        ui.text(frame, 0, 20, 690, 38, 22, label):SetMaxLines(1)
-        if not hasTabs then ui.fill(frame, 0, 70, 706, 1, ui.rule):SetAlpha(.8) end
-        local tab = ui.button(panel, 3, 70 + #sections * 45, 233, 43, function() selectSection(frame) end)
-        local highlight = ui.fill(tab, 0, 0, 233, 43, { .12, .19, .25 })
-        highlight:SetGradient("HORIZONTAL", CreateColor(.12, .20, .26, .95), CreateColor(.12, .20, .26, 0))
-        local marker = ui.fill(tab, 0, 0, 3, 43, ui.gold)
-        marker:SetDrawLayer("ARTWORK")
-        local artwork = settingsIcon(tab, 16, 9, 26, tile)
-        local caption = ui.text(tab, 53, 0, 168, 43, 16, label)
-        caption:SetMaxLines(2)
-        function tab:setActive(active)
-            highlight:SetShown(active)
-            marker:SetShown(active)
-            artwork:SetAlpha(active and 1 or .86)
-            caption:SetTextColor(unpack(active and ui.paper or ui.muted))
-        end
-        sections[#sections + 1] = { frame = frame, tab = tab }
-        return frame
-    end
-    local fonts = makeSection("Интерфейс", 1)
-    local tooltipSection = makeSection("Подсказки в игре", 2)
-    local expeditionSection = makeSection("Режим похода", 3)
-    local notifications = makeSection("Уведомления", 4, true)
-    local eventSection = makeSection("События", 5)
-    local account = makeSection("Статистика", 6)
-    local integrations = makeSection("Интеграции", 7)
-    local information = makeSection("Об аддоне", 8)
-    ui.brandIcon(information, 1, 99, 64)
-    ui.text(information, 84, 96, 600, 36, 25, "PawAtlas", ui.gold)
-    local version = C_AddOns.GetAddOnMetadata(addonName, "Version") or ""
-    local author = ui.text(information, 84, 133, 600, 24, 14, "", ui.muted)
-    information:EnableMouse(true)
-    information:SetHyperlinksEnabled(true)
-    information:SetScript("OnHyperlinkClick", function(_, link)
-        if link ~= "pawatlas:project" then return end
-        StaticPopupDialogs[projectPopup].text = L("Проект PawAtlas")
-        StaticPopup_Show(projectPopup)
+local function texture(key)
+    return controls .. "Settings\\" .. key .. ".tga"
+end
+local function settingArt(parent, key, x, y, w, h)
+    local icon = ui.place(parent:CreateTexture(nil, "ARTWORK"), parent, x, y, w, h)
+    icon:SetTexture(texture(key))
+    return icon
+end
+local function line(parent, x, y, w)
+    local rule = ui.fill(parent, x, y, w, 1, ui.rule)
+    rule:SetDrawLayer("BORDER")
+    rule:SetAlpha(.51)
+end
+local function label(parent, x, y, w, h, size, text, color)
+    local fs = ui.text(parent, x, y, w, h, size, text, color)
+    fs:SetMaxLines(1)
+    fs:SetWordWrap(false)
+    return fs
+end
+local switchDuration = .20
+local function makeSwitch(parent, x, y)
+    settingArt(parent, "off", x, y, 38, 20)
+    local track = settingArt(parent, "on", x, y, 38, 20)
+    track:SetDrawLayer("ARTWORK",1)
+    local knob = settingArt(parent, "inactive", x+2, y+2, 16, 16)
+    local highlight = settingArt(parent, "active", x+2, y+2, 16, 16)
+    knob:SetDrawLayer("OVERLAY")
+    highlight:SetDrawLayer("OVERLAY",1)
+    highlight:ClearAllPoints()
+    highlight:SetAllPoints(knob)
+    local previous, pos
+    parent:HookScript("OnHide", function()
+        ui.stopTransition(parent, "switchTween")
+        previous = nil
     end)
-    ui.fill(information, 0, 189, 706, 1, ui.rule)
-    ui.text(information, 0, 204, 194, 28, 16, "Языки интерфейса", ui.muted)
-    for index, language in ipairs({ { "ruRU", "Русский" }, { "enUS", "English" } }) do
-        local x = 198 + (index - 1) * 124
-        local flag = ui.place(information:CreateTexture(nil, "ARTWORK"), information, x, 210, 24, 16)
-        flag:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Flags\\" .. language[1] .. ".tga")
-        local name = ui.text(information, x + 32, 204, 90, 28, 16, "")
-        name.atlasGameText = true
-        name:SetText(language[2])
-    end
-    ui.fill(information, 0, 246, 706, 1, ui.rule)
-    ui.text(information, 0, 254, 690, 54, 16,
-        "Данные: журнал коллекции Blizzard, Rarity: Collector’s Edition, Simple Armory, WoWthing, HandyNotes и Wowhead", ui.paper)
-    ui.text(information, 0, 318, 690, 50, 16,
-        "Библиотеки: Ace3, LibStub, CallbackHandler, LibSharedMedia и LibDataBroker", ui.paper)
-    ui.text(information, 0, 385, 690, 48, 15,
-        "Спасибо авторам этих проектов и сообществу коллекционеров", ui.gold)
-    local refreshNotifications = atlas.makeNotificationSettings(notifications)
-    local characterCount = ui.text(account, 0, 75, 280, 34, 22, "", ui.gold)
-    characterCount:SetMaxLines(1)
-    ui.text(integrations, 0, 87, 440, 26, 17, "Rarity", ui.gold)
-    local importResult = ui.text(integrations, 0, 155, 410, 28, 14, "", ui.muted)
-    importResult:SetMaxLines(1)
-    local integrationOptions = CreateFrame("Frame", nil, integrations)
-    integrationOptions:SetSize(706, 192)
-    local importDetails = ui.place(CreateFrame("Frame", nil, integrations), integrations, 0, 186, 406, 249)
-    importDetails:SetFrameLevel(integrations:GetFrameLevel() + 8)
-    importDetails:EnableMouse(true)
-    ui.dropdownSurface(importDetails)
-    local skippedHeading = ui.text(importDetails, 12, 5, 382, 24, 15, "", ui.gold)
-    local skippedEntries = ui.scrollingList(importDetails, 8, 30, 390, 42, 5)
-    local skipReasons = {
-        unmapped = "Маунт не сопоставлен", incompatible = "Несовместимый счётчик", unverified = "Источник не подтверждён",
-        unsupported = "Источник не поддерживается", untracked = "Источник не отслеживается",
-        unit_mismatch = "Разные единицы учёта", multiple_items = "Требуется несколько предметов",
-    }
-    for _, row in ipairs(skippedEntries.rows) do
-        row:ClearHighlightTexture()
-        ui.fill(row, 0, 39, 382, 1, ui.rule):SetAlpha(.6)
-        row.name = ui.text(row, 8, 1, 366, 20, 15, "")
-        row.name.atlasGameText = true
-        row.name:SetMaxLines(1)
-        row.reason = ui.text(row, 8, 19, 366, 19, 14, "", ui.muted)
-        row.reason:SetMaxLines(1)
-    end
-    function skippedEntries:onClick() end
-    function skippedEntries:render(row, entry)
-        local name = type(entry.name) == "string" and atlas.displayName(entry.name)
-        row.name:SetText(name and name:gsub("|", "||") or "—")
-        row.reason:SetText(skipReasons[entry.reason] or skipReasons.incompatible)
-    end
-    local detailsButton = integrationLink(integrations, "Подробности", ui.paper, function()
-        importDetails:SetShown(not importDetails:IsShown())
+    -- Run after the click has applied the new value. Refreshes alone never burst.
+    parent:HookScript("OnClick", function()
+        if previous and parent:IsEnabled() then ui.playToggleBurst(parent, knob, switchDuration - .04) end
     end)
-    importDetails:SetScript("OnShow", function() detailsButton:setActive(true) end)
-    importDetails:SetScript("OnHide", function() detailsButton:setActive(false) end)
-    importDetails:Hide()
-    detailsButton:Hide()
-    local summary, preview, changes
-    local summaryButton = integrationLink(integrations, "Сводка", ui.paper, function()
-        if not changes then return end
-        importDetails:Hide()
-        if not summary then summary = makeImportSummary(panel) end
-        summary:open(changes)
+    return function(on, animate)
+        if not animate or not on then ui.stopToggleBurst(parent) end
+        if previous == on and animate then return end
+        local from, target = pos or 0, on and 1 or 0
+        local function draw(t)
+            pos = from + (target-from)*t
+            track:SetAlpha(pos)
+            highlight:SetAlpha(pos)
+            knob:ClearAllPoints()
+            knob:SetPoint("TOPLEFT", parent, "TOPLEFT", x+2+18*pos, -y-2)
+        end
+        if animate and not ui.reduceMotion and previous ~= nil and parent:IsVisible() then
+            ui.transition(parent, switchDuration, function(_,t) draw(t*t*(3-2*t)) end, "switchTween")
+        else ui.stopTransition(parent, "switchTween"); draw(1) end
+        previous = on
+    end
+end
+
+local iconAction = ui.settingsAction
+
+local function makeLock(row, extra, h, spec, refresh)
+    local button, icon = iconAction(row, 16, (h-30)/2, 30, "Settings\\locked", "Закрепить", function()
+        if not row.available then return end
+        spec.set(not spec.get())
+        refresh()
+    end, "Открепить")
+    if extra then
+        button:ClearAllPoints()
+        button:SetPoint("RIGHT", extra, "LEFT", -8, 0)
+    end
+    return function()
+        local locked = spec.get()
+        icon:SetTexture(texture(locked and "locked" or "unlocked"))
+        button:fit(locked)
+        button:SetEnabled(row.available)
+    end, button
+end
+
+local width = 737
+local function makeRange(row, spec, h, refresh)
+    local x, w = width - 310, 207
+    local low, high = spec.min, spec.max
+    local slider = ui.place(CreateFrame("Slider", nil, row), row, x, (h-26)/2, w, 26)
+    slider:SetOrientation("HORIZONTAL")
+    slider:SetMinMaxValues(low, high)
+    slider:SetValueStep(1)
+    slider:SetObeyStepOnDrag(true)
+    slider:EnableMouse(true)
+    ui.fill(slider, 0, 11, w, 4, { .18, .27, .33 })
+    local fill = ui.fill(slider, 0, 11, 1, 4, ui.gold)
+    fill:SetGradient("HORIZONTAL", CreateColor(.78,.48,.16,1), CreateColor(1,.79,.34,1))
+    local thumb = settingArt(slider, "knob", 0, 0, 18, 18)
+    thumb:SetDrawLayer("OVERLAY")
+    local value = label(row, width-89, 0, 70, h, 16, "", ui.gold)
+    value:SetJustifyH("RIGHT")
+    -- Store the user's target only once. The tween moves the artwork without
+    -- applying intermediate font sizes to the whole journal on every frame.
+    local syncing, dragging, shown, goal
+    local function draw(v)
+        shown = v
+        local position = w * (v-low) / math.max(1, high-low)
+        fill:SetWidth(math.max(1, position))
+        fill:SetShown(position > 0)
+        thumb:ClearAllPoints()
+        thumb:SetPoint("CENTER", slider, "LEFT", position, 0)
+        value:SetText(math.floor(v+.5) .. (spec.unit or "%"))
+    end
+    slider:SetScript("OnMouseDown", function() dragging=false end)
+    slider:SetScript("OnMouseUp", function() dragging=false end)
+    slider:SetScript("OnMouseWheel", function(self, delta)
+        if row.available then self:SetValue(self:GetValue()+(delta>0 and 1 or -1)) end
     end)
-    summaryButton:Hide()
-    local shownEntries, shownSkipped
-    local refreshImport, clearImportButton, clearAcceptButton, clearImportOnly
-    local importButton = integrationLink(integrations, "Импорт из Rarity", ui.paper, function(self)
-        importDetails:Hide()
-        if summary then summary:Hide() end
-        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
-        if not preview then preview = makeImportPreview(panel, refreshImport) end
-        preview:open()
+    slider:SetScript("OnHide", function()
+        ui.stopTransition(slider)
+        dragging, goal, shown = false, nil, nil
     end)
-    importButton:SetPoint("TOPLEFT", integrations, "TOPLEFT", 0, -117)
-    ui.fill(integrations, importButton:GetWidth() + 10, 124, 1, 14, ui.rule)
-    refreshImport = function(state)
-        state = state or (atlas.rarityImportProgress and atlas.rarityImportProgress())
-        local running = state and state.running
-        importButton:SetEnabled(not running)
-        importButton:SetAlpha(running and .55 or 1)
-        local canClearImport = not running and type(atlas.clearRarityImport) == "function"
-        if clearImportButton then
-            clearImportButton:SetEnabled(canClearImport)
-            clearImportButton:SetAlpha(canClearImport and 1 or .55)
-        end
-        if clearAcceptButton and clearImportOnly then
-            clearAcceptButton:SetEnabled(canClearImport)
-            clearAcceptButton:SetAlpha(canClearImport and 1 or .55)
-        end
-        local result = not running and (state and state.result or (atlas.rarityImportSummary and atlas.rarityImportSummary()))
-        local report = result
-        if report and (report.status == "error" or report.status == "unavailable") then report = atlas.rarityImportSummary() end
-        local nextChanges = report and report.changes
-        if changes ~= nextChanges and summary then summary:Hide() end
-        changes = nextChanges
-        summaryButton:SetShown(type(changes) == "table" and #changes > 0)
-        local skipped = report and report.skipped or 0
-        local entries = report and report.skipEntries or nil
-        if shownEntries ~= entries or shownSkipped ~= skipped then
-            importDetails:Hide()
-            shownEntries, shownSkipped = entries, skipped
-            detailsButton:SetShown(skipped > 0)
-            local shown = entries and #entries or 0
-            local remaining = shown > 0 and skipped - shown or 0
-            skippedHeading:SetText(remaining > 0 and (L("Пропущено: %d", shown) .. "  +" .. remaining)
-                or L("Пропущено: %d", skipped))
-            skippedEntries.offset = 0
-            skippedEntries.items = entries or {}
-            skippedEntries:redraw()
-            importDetails:SetHeight(39 + 42 * math.min(shown, 5))
-        end
-        if running then
-            importResult:SetText(L("Импорт: %d / %d", state.processed, state.total))
-        else
-            local message = ""
-            if result then
-                if result.status == "unavailable" then message = "Rarity: нет данных"
-                elseif result.status == "error" then message = "Не удалось завершить импорт"
-                elseif result.status == "empty" then message = skipped > 0 and L("Пропущено: %d", skipped) or "Rarity: нет данных"
-                elseif type(result.updated) == "number" then
-                    message = result.updated > 0 and L("Обновлено маунтов: %d", result.updated) or "Всё актуально"
-                elseif result.time then message = L("Импортировано маунтов: %d", result.count or 0) end
+    slider:SetScript("OnValueChanged", function(_, v)
+        if syncing or not row.available then return end
+        spec.set(math.floor(v+.5))
+        refresh()
+        dragging = IsMouseButtonDown("LeftButton")
+    end)
+    if spec.default then
+        local reset = ui.resetButton(row, x-38, (h-32)/2, function()
+            if row.available then spec.set(spec.default); refresh() end
+        end)
+        row.reset = reset
+    end
+    local disabledHover
+    if spec.disabledHint then
+        -- The disabled slider no longer receives mouse events.
+        disabledHover = CreateFrame("Frame", nil, row)
+        disabledHover:SetAllPoints(row)
+        disabledHover:EnableMouse(true)
+        settingTooltip(disabledHover, spec.title, spec.disabledHint.text)
+    end
+    return function()
+        local v = math.floor(spec.get()+.5)
+        syncing = true
+        if spec.limits then
+            local minimum, maximum = spec.limits()
+            if low ~= minimum or high ~= maximum then
+                low, high = minimum, maximum
+                slider:SetMinMaxValues(low, high)
+                goal, shown = nil, nil
             end
-            importResult:SetText(message)
         end
-        local resultWidth = math.min(importResult:GetWidth(), math.ceil(importResult:GetUnboundedStringWidth()))
-        local x = resultWidth + 18
-        summaryButton:ClearAllPoints()
-        summaryButton:SetPoint("TOPLEFT", integrations, "TOPLEFT", x, -155)
-        if summaryButton:IsShown() then x = x + summaryButton:GetWidth() + 18 end
-        detailsButton:ClearAllPoints()
-        detailsButton:SetPoint("TOPLEFT", integrations, "TOPLEFT", x, -155)
-        importDetails:ClearAllPoints()
-        importDetails:SetPoint("TOPLEFT", integrations, "TOPLEFT", math.min(x, 300), -186)
-        integrationOptions:ClearAllPoints()
-        integrationOptions:SetPoint("TOPLEFT", integrations, "TOPLEFT", 0, resultWidth > 0 and -197 or -157)
+        slider:SetValue(v)
+        syncing = false
+        slider:EnableMouse(row.available)
+        if goal ~= v then
+            goal = v
+            if shown and not dragging and row:IsVisible() then
+                local from = shown
+                ui.transition(slider, .18, function(t) draw(from+(v-from)*t) end)
+            else
+                ui.stopTransition(slider)
+                draw(v)
+            end
+        end
+        slider:EnableMouseWheel(row.available)
+        if disabledHover then disabledHover:SetShown(not row.available and spec.disabledHint.when()) end
+        if row.reset then row.reset:SetShown(v ~= spec.default and row.available) end
     end
-    local function showImportTooltip(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        ui.tooltipTitle(L("Импорт из Rarity"))
-        ui.tooltipLine(L("Включи Rarity для этого персонажа. Импортируются совместимые счётчики маунтов из активного профиля; повторный импорт не складывает одну историю дважды."), 1, 1, 1, true)
+end
+
+local function integrationIcon(icon, addon, fallback)
+    if addon and C_AddOns.DoesAddOnExist(addon) then
+        local path = C_AddOns.GetAddOnMetadata(addon, "IconTexture")
+        if path and path ~= "" then
+            icon:SetTexCoord(0, 1, 0, 1)
+            if icon:SetTexture(tonumber(path) or path) ~= false then return end
+        end
+    end
+    ui.setIcon(icon, fallback)
+end
+
+local function makePicker(panel, row, spec, h, refresh)
+    local w, capacity = 314, 7
+    local dismiss = ui.button(panel, 0, 0, 1016, 478, function(self) self:Hide() end)
+    dismiss:ClearHighlightTexture()
+    dismiss:SetFrameLevel(panel:GetFrameLevel()+30)
+    dismiss:Hide()
+    local picker = ui.action(row, width-w-16, (h-32)/2, w, 32, nil, nil, function() dismiss:Show() end)
+    local function caption(parent, x, room, height)
+        local icon
+        if spec.icons then
+            icon = ui.place(parent:CreateTexture(nil, "ARTWORK"), parent, x, math.floor((height-18)/2), 18, 18)
+            x, room = x+24, room-24
+        end
+        return label(parent, x, 0, room, height, 15, ""), icon
+    end
+    local value, valueIcon = caption(picker, 14, w-44, 32)
+    local arrow = ui.dropdownArrow(picker, w-28, 8, 16)
+    local menu = CreateFrame("Frame", nil, dismiss)
+    menu:SetFrameLevel(dismiss:GetFrameLevel()+1)
+    menu:EnableMouse(true)
+    local above = spec.above
+    menu:SetPoint(above and "BOTTOMRIGHT" or "TOPRIGHT", picker, above and "TOPRIGHT" or "BOTTOMRIGHT", 0, above and 4 or -4)
+    ui.dropdownSurface(menu)
+    local choices = ui.scrollingList(menu, 6, 6, w-12, 31, capacity)
+    for _, button in ipairs(choices.rows) do
+        button.name, button.icon = caption(button, 9, w-40, 29)
+    end
+    function choices:render(button, choice)
+        if button.icon then integrationIcon(button.icon, choice.addon, choice.icon) end
+        button.name:SetText(choice.name)
+        ui.setFont(button.name, 15, choice.path)
+        button.name:SetTextColor(unpack(choice.id == spec.get().id and ui.gold or ui.paper))
+        button:SetEnabled(not choice.disabled)
+        button:SetAlpha(choice.disabled and .45 or 1)
+    end
+    function choices:onClick(choice)
+        dismiss:Hide()
+        spec.set(choice.id)
+        refresh()
+    end
+    dismiss:SetScript("OnShow", function()
+        arrow:SetUp(true, true)
+        choices.items, choices.offset = spec.items(), 0
+        menu:SetSize(w, math.min(#choices.items,capacity)*31+12)
+        choices:redraw()
+    end)
+    dismiss:SetScript("OnHide", function() arrow:SetUp(false, true) end)
+    row:HookScript("OnHide", function() dismiss:Hide() end)
+    return function()
+        local current = spec.get()
+        if valueIcon then
+            integrationIcon(valueIcon, current.addon, current.icon)
+            if dismiss:IsShown() then
+                choices.items = spec.items()
+                choices:redraw()
+            end
+        end
+        value:SetText(current.name)
+        ui.setFont(value, 15, current.path)
+        picker:SetEnabled(row.available)
+    end
+end
+
+local function makeRow(panel, page, parent, spec, x, y, width, h, refresh, first, last)
+    local row = ui.button(parent, x, y, width, h, nil)
+    spec.row = row
+    local limit = spec.kind == "range" and width-390 or spec.kind == "choice" and width-364 or width-102
+    local left = spec.addon and 49 or 19
+    local title = label(row, left, spec.hint and 5 or 0, limit, spec.hint and 22 or h, 16, spec.title)
+    local hint
+    if spec.hint then hint = label(row, left, 26, limit, 20, 13, "", ui.muted) end
+    local focus = ui.fill(row, 2, 1, width-4, h-2, { .99,.72,.23,.16 })
+    focus:Hide()
+    local hover = row:GetHighlightTexture()
+    if spec.kind == "switch" then
+        hover:ClearAllPoints()
+        hover:SetAllPoints(focus)
+    else
+        row:ClearHighlightTexture()
+        hover = nil
+    end
+    if first or last then
+        -- Extend the mask past internal dividers so only the card corners curve.
+        local top, bottom = first and 0 or 8, last and 0 or 8
+        local mask = ui.place(row:CreateMaskTexture(), row, 2, 1-top, width-4, h-2+top+bottom)
+        mask:SetTexture(texture("row-mask"), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        focus:AddMaskTexture(mask)
+        if hover then hover:AddMaskTexture(mask) end
+    end
+    function row:spotlight()
+        focus:Show()
+        ui.transition(row, 1.5, function(_, t)
+            focus:SetAlpha(1-t*t)
+            if t==1 then focus:Hide() end
+        end)
+    end
+    local update
+    if spec.kind == "switch" then
+        row:SetScript("OnClick", function()
+            if row.available then spec.set(not spec.get()); refresh(row) end
+        end)
+        local paint = makeSwitch(row, width-58, (h-20)/2)
+        update = function() paint(spec.get(), true) end
+    elseif spec.kind == "range" then update = makeRange(row, spec, h, refresh)
+    elseif spec.kind == "choice" then update = makePicker(panel, row, spec, h, refresh)
+    elseif spec.kind == "lock" then update = makeLock(row, nil, h, spec, refresh)
+    elseif spec.kind == "actions" then
+        local icon = spec.addon and ui.place(row:CreateTexture(nil, "ARTWORK"), row, 19, (h-22)/2, 22, 22)
+        local nextButton
+        for i = #spec.buttons, 1, -1 do
+            local item = spec.buttons[i]
+            item.control = iconAction(row, 16, (h-30)/2, 30, item[2], item[1], item[3])
+            if nextButton then
+                item.control:ClearAllPoints()
+                item.control:SetPoint("RIGHT", nextButton, "LEFT", -8, 0)
+            end
+            nextButton = item.control
+        end
+        update = function()
+            if icon then integrationIcon(icon, spec.addon, "Chance") end
+            local room = width-16-left
+            for _, item in ipairs(spec.buttons) do
+                item.control:fit()
+                room = room-item.control:GetWidth()-8
+                local active = row.available and (not item[4] or item[4]())
+                item.control:SetEnabled(active)
+                item.control:SetAlpha(active and 1 or .5)
+            end
+            title:SetWidth(math.max(1, room))
+            if hint then hint:SetWidth(math.max(1, room)) end
+        end
+    end
+    local extra, lock, lockButton
+    if spec.extra then
+        local right = spec.kind=="switch" and 76 or 338
+        local item = spec.extra
+        extra = iconAction(row, right, (h-30)/2, 30, item.icon, item[1], item[2])
+    end
+    if spec.lock then lock, lockButton = makeLock(row, extra, h, spec.lock, refresh) end
+    if extra then title:SetPoint("RIGHT", lockButton or extra, "LEFT", -8, 0) end
+    function row:refresh(clicked)
+        self.available = not spec.when or not not spec.when()
+        self:SetEnabled(self.available)
+        self:SetAlpha(self.available and 1 or .45)
+        if extra then extra:SetEnabled(self.available) end
+        if lock then lock() end
+        if hint then hint:SetText(type(spec.hint)=="function" and spec.hint() or spec.hint) end
+        update(clicked)
+    end
+    page.rows[#page.rows+1] = row
+end
+
+local function makePage(panel, page, refresh)
+    page.rows = {}
+    local body = ui.place(CreateFrame("Frame", nil, panel), panel, 261, 59, width, 418)
+    body:Hide()
+    page.frame = body
+    if page.onHide then body:SetScript("OnHide", page.onHide) end
+    local top = 0
+    for _, group in ipairs(page.groups or {}) do
+        local y = top + (page.compact and 28 or 32)
+        label(body, 3, top, width, 28, 17, group.name, ui.gold)
+        local columns = group.columns or 1
+        local cellWidth = width / columns
+        local heights, total = {}, 0
+        for i, spec in ipairs(group) do
+            local lineIndex = math.ceil(i/columns)
+            local h = spec.hint and (page.compact and 48 or 53) or page.rowHeight or 48
+            heights[lineIndex] = math.max(heights[lineIndex] or 0, h)
+        end
+        for _, h in ipairs(heights) do total = total + h end
+        local card = ui.place(CreateFrame("Frame", nil, body), body, 0, y, width, total+4)
+        ui.surface(card, 0, 0, width, total+4, false, "SourceCard")
+        local offset = 2
+        for i, spec in ipairs(group) do
+            local column, lineIndex = (i-1)%columns, math.ceil(i/columns)
+            if column==0 and i>1 then line(card, 17, offset, width-34) end
+            local h = heights[lineIndex]
+            makeRow(panel, page, card, spec, column*cellWidth, offset, cellWidth, h, refresh, lineIndex==1, lineIndex==#heights)
+            if column==columns-1 then offset = offset + h end
+        end
+        top = y+total+(page.compact and 8 or 16)
+    end
+    if page.custom then page.custom(body, page, top, refresh) end
+end
+
+
+local function switch(title, key, default, apply, when, hint, extra)
+    return { kind="switch", title=title, get=flag(key, default), set=function(value)
+        prefs()[key] = value
+        if apply then apply() end
+    end, when=when, hint=hint, extra=extra }
+end
+local function range(title, min, max, get, set, default, when, hint)
+    return { kind="range", title=title, min=min, max=max, get=get, set=set, default=default, when=when, hint=hint }
+end
+local function action(title, hint, buttons, addon)
+    return { kind="actions", title=title, hint=hint, buttons=buttons, addon=addon }
+end
+local function choice(title, get, set, items)
+    return { kind="choice", title=title, get=get, set=set, items=items }
+end
+
+local function makeReminderList(parent, x, y, capacity, expansionLogos)
+    local step = 38
+    local list = ui.scrollingList(parent, x, y, 338, step, capacity)
+    local function showRewards(row)
+        local event = row.item
+        if not event then return end
+        if not GameTooltip:IsOwned(row) then GameTooltip:SetOwner(row, "ANCHOR_TOP") end
+        ui.tooltipTitle(event.name, unpack(ui.gold))
+        for _, reward in ipairs(event.rewards) do
+            local icon = ("|T%s:16:16:0:0|t "):format(reward.icon or 134400)
+            local name = ui.inlineName(icon .. atlas.displayName(reward.name))
+            local label = atlas.qualityText(name, atlas.mountDisplayQuality(reward.mount))
+            if reward.achievement then label = L("За достижение — %s", label)
+            elseif reward.currency then label = L("У торговца — %s (%s)", label, atlas.eventVendorCost(reward)) end
+            ui.tooltipLine(label, ui.paper[1], ui.paper[2], ui.paper[3], false)
+        end
         GameTooltip:Show()
     end
-    importButton:HookScript("OnEnter", showImportTooltip)
-    local function hideImportTooltip(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end
-    importButton:HookScript("OnLeave", hideImportTooltip)
-    importButton:HookScript("OnHide", hideImportTooltip)
-    local characterHeadingY = 114
-    local pinColumnWidth = 80
-    local pinHeading = ui.text(account, 0, characterHeadingY, pinColumnWidth, 24, 14, "Закрепить", ui.gold)
-    pinHeading:SetJustifyH("CENTER")
-    ui.text(account, 114, characterHeadingY, 80, 24, 14, "Персонаж", ui.gold)
-    do
-        local help = ui.place(CreateFrame("Frame", nil, account), account, 190, characterHeadingY, 24, 24)
-        help:EnableMouse(true)
-        local glyph = ui.text(help, 0, 0, 24, 24, 15, "?", ui.gold)
-        glyph:SetJustifyH("CENTER")
-        help:SetScript("OnEnter", function(self)
-            glyph:SetTextColor(1, .91, .65)
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            ui.tooltipTitle(L("Персонаж"))
-            ui.tooltipLine(L("Чтобы добавить персонажа, зайди им в игру с включённым аддоном"), 1, 1, 1, true)
+    local function hideRewards(row)
+        if GameTooltip:IsOwned(row) then GameTooltip:Hide() end
+    end
+    for _, row in ipairs(list.rows) do
+        ui.fill(row, 0, step - 5, 330, 1, ui.rule):SetAlpha(.55)
+        local inset = expansionLogos and 24 or 0
+        if expansionLogos then
+            row.icon = ui.place(row:CreateTexture(nil, "ARTWORK"), row, 0, 1, 62, 31)
+        else
+            row.icon = ui.squareIcon(row, 4, 2, 30)
+        end
+        row.name = ui.text(row, inset + 44, 0, 234 - inset, 33, 15, "")
+        row.name.atlasGameText = true
+        row.name:SetMaxLines(2)
+        row.mixed = ui.fill(row, 302, 16, 8, 2, ui.gold)
+        row.mixed:SetDrawLayer("OVERLAY", 2)
+        row:SetScript("OnEnter", showRewards)
+        row:SetScript("OnLeave", hideRewards)
+        row:SetScript("OnHide", hideRewards)
+        row.paint = makeSwitch(row, 287, 7)
+    end
+    function list:render(row, event)
+        row.name:SetText(event.expansionName or event.name)
+        row.name:SetTextColor(unpack(event.muted and ui.muted or ui.paper))
+        row.icon:SetTexture(event.icon or 134400)
+        if event.kind == "timewalking" or event.kind == "timeways" then
+            row.icon:SetTexCoord(0, 1, 0, 1)
+        elseif event.icon == 2176723 then
+            -- A square crop of Kraulok's head within the 128 × 64 portrait.
+            row.icon:SetTexCoord(44 / 128, 108 / 128, 0, 1)
+        elseif event.icon == 235442 or event.icon == 235485 then
+            -- Brewfest and Winter Veil use a shorter banner at the top left.
+            row.icon:SetTexCoord(14 / 128, 78 / 128, 2 / 128, 66 / 128)
+        elseif not event.worldQuest and event.icon then
+            -- Blizzard calendar artwork occupies the first 91 pixels of a 128px tile.
+            row.icon:SetTexCoord(2 / 128, 89 / 128, 2 / 128, 89 / 128)
+        else
+            row.icon:SetTexCoord(.08, .92, .08, .92)
+        end
+        row.paint(not event.muted and not event.mixed, row.eventKey == event.key)
+        row.eventKey = event.key
+        row:SetEnabled(atlas.eventRemindersEnabled())
+        row.mixed:SetShown(event.mixed == true)
+        if GameTooltip:IsShown() and GameTooltip:IsOwned(row) then showRewards(row) end
+    end
+    function list:onClick(event)
+        if atlas.setEventReminderGroupMuted then
+            atlas.setEventReminderGroupMuted(event.key, not event.muted and not event.mixed)
+        end
+    end
+    return list
+end
+
+local function eventLists(body, page, top)
+    local columns = {}
+    local tabs = { { "Праздники", "Мировые боссы" }, { "Путешествия во времени", "Бурные потоки времени" } }
+    for i, groups in ipairs(tabs) do
+        local x = (i-1)*375
+        local box = ui.place(CreateFrame("Frame", nil, body), body, x, top+36, 362, 277)
+        ui.surface(box, 0, 0, 362, 277, false, "SourceCard")
+        local lists = {}
+        local function selectGroup(index)
+            for k, item in ipairs(lists) do item.tab:setActive(k==index); item.list:SetShown(k==index) end
+        end
+        for k, name in ipairs(groups) do
+            local w = i==2 and 189 or 164
+            local tab = ui.tab(body, x+(k==1 and 0 or w), top, k==1 and w or 362-w, 34, name, nil, function() selectGroup(k) end, .65)
+            -- Only expansion logos are wide. The Timeways clock is a square icon.
+            local list = makeReminderList(box, 12, 8, 7, i==2 and k==1)
+            lists[k] = { tab=tab, list=list }
+        end
+        columns[i] = lists
+        selectGroup(1)
+    end
+    function page:update()
+        for _, lists in ipairs(columns) do
+            for _, item in ipairs(lists) do item.list.items = {} end
+        end
+        for _, event in ipairs(atlas.eventReminderEvents()) do
+            local i = (event.kind=="timewalking" or event.kind=="timeways") and 2 or 1
+            local k = (event.kind=="timeways" or type(event.worldQuest)=="number") and 2 or 1
+            local items = columns[i][k].list.items
+            items[#items+1] = event
+        end
+        table.sort(columns[2][1].list.items, function(a,b) return a.expansionIndex < b.expansionIndex end)
+        for _, lists in ipairs(columns) do
+            for _, item in ipairs(lists) do
+                item.list:SetAlpha(atlas.eventRemindersEnabled() and 1 or .45)
+                item.list:redraw()
+            end
+        end
+    end
+end
+
+local function characterList(body, page, top, refresh)
+    local count = label(body, 3, 5, 385, 34, 17, "", ui.gold)
+    iconAction(body, 0, 5, 32, "Settings\\trash", "Очистить всю статистику", function()
+        page.ask("Очистить всю статистику",
+            "Удалить сохранённую статистику попыток всех персонажей, включая импортированные данные? История убийств из WoW будет загружена снова.",
+            "Очистить", atlas.clearAttemptStatistics)
+    end)
+    ui.surface(body, 0, 54, width, 345, false, "SourceCard")
+    local head = ui.place(CreateFrame("Frame", nil, body), body, 15, 56, 706, 39)
+    for _, col in ipairs({{18,96,"Закрепить"},{114,221,"Персонаж"},{360,185,"Сервер"},{559,80,"Уровень"}}) do
+        local text = label(head, col[1], 0, col[2], 39, 14, col[3], ui.muted)
+        if col[1]==559 then text:SetJustifyH("RIGHT") end
+    end
+    local characters = ui.scrollingList(body, 15, 96, 706, 42, 7)
+    ui.enableCharacterReorder(characters, 42)
+    for _, row in ipairs(characters.rows) do
+        line(row, 0, 0, 690)
+        row.grip = ui.dragGrip(row, 4, 14)
+        row.pin = ui.characterPinButton(row, 26, 6, characters)
+        row.icon = ui.icon(row, 114, 7, 26, "Unknown")
+        row.name = label(row, 150, 0, 200, 39, 16, "")
+        row.realm = label(row, 360, 0, 185, 39, 15, "", ui.muted)
+        row.name.atlasGameText, row.realm.atlasGameText = true, true
+        row.level = label(row, 559, 0, 80, 39, 16, "", ui.gold)
+        row.level:SetJustifyH("RIGHT")
+        row.visibility = ui.button(row, 76, 6, 28, 28, function()
+            local guid = row.item.guid
+            atlas.setWarbandCharacterHidden(guid, not atlas.isWarbandCharacterHidden(guid))
+            refresh()
+        end)
+        row.eye = ui.icon(row.visibility, 3, 3, 22, "VisibilityOn")
+        row.visibility:SetScript("OnEnter", function(button)
+            GameTooltip:SetOwner(button, "ANCHOR_TOP")
+            ui.tooltipTitle(atlas.isWarbandCharacterHidden(row.item.guid) and L("Показать персонажа") or L("Скрыть персонажа"))
             GameTooltip:Show()
         end)
-        local function clearHelp(self)
-            glyph:SetTextColor(unpack(ui.gold))
-            if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
-        end
-        help:SetScript("OnLeave", clearHelp)
-        help:SetScript("OnHide", clearHelp)
-    end
-    ui.text(account, 360, characterHeadingY, 185, 24, 14, "Сервер", ui.gold)
-    local levelHeading = ui.text(account, 560, characterHeadingY, 80, 24, 14, "Уровень", ui.gold)
-    levelHeading:SetJustifyH("RIGHT")
-    local confirm, dialog = ui.journalDialog(panel, "MountAtlasRemoveCharacter", 460, 222)
-    local prompt = ui.text(dialog, 20, 20, 420, 30, 19, "Убрать персонажа из учтённых?", ui.gold)
-    prompt:SetJustifyH("CENTER")
-    ui.fill(dialog, 24, 54, 412, 1, ui.rule)
-    local characterName = ui.text(dialog, 24, 64, 412, 24, 16, "")
-    characterName.atlasGameText = true
-    characterName:SetJustifyH("CENTER")
-    characterName:SetMaxLines(1)
-    local explanation = ui.text(dialog, 28, 91, 404, 55, 15, "При следующем входе с включённым аддоном персонаж появится снова", ui.muted)
-    explanation:SetJustifyH("CENTER")
-    local pendingGUID
-    ui.action(dialog, 60, 164, 160, 35, "Убрать", nil, function()
-        if pendingGUID and atlas.removeAccountCharacter then atlas.removeAccountCharacter(pendingGUID) end
-        confirm:Hide()
-        atlas.refreshAccountSettings()
-        if atlas.refreshDetails then atlas.refreshDetails() end
-    end)
-    ui.action(dialog, 240, 164, 160, 35, "Отмена", nil, function() confirm:Hide() end)
-    confirm:SetScript("OnHide", function() pendingGUID = nil end)
-    local clearConfirm, clearDialog = ui.journalDialog(panel, "MountAtlasClearStatistics", 580, 268)
-    local clearTitle = ui.text(clearDialog, 24, 20, 532, 30, 20, "Очистить всю статистику", ui.gold)
-    clearTitle:SetJustifyH("CENTER")
-    ui.fill(clearDialog, 24, 54, 532, 1, ui.rule)
-    local clearExplanation = ui.text(clearDialog, 28, 66, 524, 124, 16,
-        "Удалить сохранённую статистику попыток всех персонажей, включая данные, импортированные из Rarity? История убийств из WoW будет загружена снова.", ui.paper)
-    clearExplanation:SetJustifyH("CENTER")
-    clearAcceptButton = ui.action(clearDialog, 110, 214, 170, 35, "Очистить", nil, function()
-        if clearImportOnly then
-            local state = atlas.rarityImportProgress and atlas.rarityImportProgress()
-            if (state and state.running) or type(atlas.clearRarityImport) ~= "function" then return end
-            atlas.clearRarityImport()
-        elseif atlas.clearAttemptStatistics then atlas.clearAttemptStatistics() end
-        clearConfirm:Hide()
-    end)
-    ui.action(clearDialog, 300, 214, 170, 35, "Отмена", nil, function() clearConfirm:Hide() end)
-    local function showClearConfirmation(importOnly)
-        clearImportOnly = importOnly
-        clearTitle:SetText(importOnly and "Удалить импорт Rarity" or "Очистить всю статистику")
-        clearExplanation:SetText(importOnly
-            and "Удалить импортированные счётчики Rarity? Попытки, записанные PawAtlas, и история убийств из WoW сохранятся."
-            or "Удалить сохранённую статистику попыток всех персонажей, включая данные, импортированные из Rarity? История убийств из WoW будет загружена снова.")
-        clearAcceptButton.caption:SetText(importOnly and "Удалить" or "Очистить")
-        clearAcceptButton:SetEnabled(true)
-        clearAcceptButton:SetAlpha(1)
-        refreshImport()
-        clearConfirm:Show()
-    end
-    clearImportButton = integrationLink(integrations, "Удалить импорт Rarity", ui.muted, function() showClearConfirmation(true) end)
-    clearImportButton:SetPoint("LEFT", importButton, "RIGHT", 22, 0)
-    ui.action(account, 480, 26, 226, 34, "Очистить всю статистику", nil, function() showClearConfirmation(false) end)
-    clearConfirm:SetScript("OnHide", function() clearImportOnly = nil end)
-    account:SetScript("OnHide", function() confirm:Hide(); clearConfirm:Hide() end)
-    integrations:HookScript("OnShow", function() refreshImport() end)
-    integrations:SetScript("OnHide", function()
-        clearConfirm:Hide()
-        importDetails:Hide()
-        if summary then summary:Hide() end
-        if preview then
-            preview:cancelPending()
-            preview:Hide()
-        end
-    end)
-    local characters = ui.scrollingList(account, 0, 146, 706, 42, 7)
-    ui.enableCharacterReorder(characters, 42)
-    local function showVisibilityTooltip(button)
-        local record = button:GetParent().item
-        if not record then return end
-        local hidden = atlas.isWarbandCharacterHidden(record.guid)
-        if not GameTooltip:IsOwned(button) then GameTooltip:SetOwner(button, "ANCHOR_TOP") end
-        ui.tooltipTitle(L(hidden and "Показать в отряде" or "Скрыть из отряда"))
-        GameTooltip:Show()
-    end
-    local function hideVisibilityTooltip(button)
-        if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
-    end
-    for _, row in ipairs(characters.rows) do
-        row.grip = ui.dragGrip(row, 4, 14)
-        row.pin = ui.characterPinButton(row, (pinColumnWidth - 28) / 2, 5, characters)
-        row.stripe = row:CreateTexture(nil, "BACKGROUND")
-        row.stripe:SetAllPoints()
-        row.stripe:SetColorTexture(.55, .68, .76, .075)
-        row.icon = ui.icon(row, 114, 7, 24, "Unknown")
-        row.name = ui.text(row, 148, 0, 202, 38, 16, "")
-        row.realm = ui.text(row, 360, 0, 185, 38, 15, "", ui.muted)
-        row.name.atlasGameText = true
-        row.realm.atlasGameText = true
-        row.level = ui.text(row, 560, 0, 80, 38, 16, "", ui.gold)
-        row.visibility = ui.button(row, 79, 5, 28, 28, function()
+        row.visibility:SetScript("OnLeave", function() GameTooltip:Hide() end)
+        local remove = ui.crossButton(row, 659, 5, 28, 28, function()
             local record = row.item
-            if not record then return end
-            if atlas.setWarbandCharacterHidden(record.guid, not atlas.isWarbandCharacterHidden(record.guid)) then
-                atlas.refreshAccountSettings()
-            end
+            page.ask("Убрать персонажа из учтённых?", record.name .. " - " .. record.realm .. "\n" ..
+                L("При следующем входе с включённым аддоном персонаж появится снова"), "Убрать", function()
+                atlas.removeAccountCharacter(record.guid)
+                atlas.refreshDetails()
+            end)
         end)
-        row.visibility:ClearHighlightTexture()
-        local eye = row.visibility:CreateTexture(nil, "ARTWORK")
-        eye:SetPoint("CENTER")
-        eye:SetSize(22, 22)
-        eye:SetVertexColor(.65, .65, .65)
-        row.visibility.glyph = eye
-        row.visibility:HookScript("OnEnter", showVisibilityTooltip)
-        row.visibility:HookScript("OnLeave", hideVisibilityTooltip)
-        row.visibility:HookScript("OnHide", hideVisibilityTooltip)
-        row.remove = ui.crossButton(row, 659, 5, 28, 28, function(self)
-            if not row.item then return end
-            if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
-            pendingGUID = row.item.guid
-            characterName:SetText(row.item.name .. " · " .. row.item.realm)
-            confirm:Show()
-        end)
-        settingTooltip(row.remove, "Убрать персонажа из учёта", "При следующем входе с включённым аддоном персонаж появится снова")
-        row.level:SetJustifyH("RIGHT")
-        row.name:SetMaxLines(1)
-        row.realm:SetMaxLines(1)
+        settingTooltip(remove,"Убрать персонажа из учёта","При следующем входе с включённым аддоном персонаж появится снова")
     end
     function characters:onClick() end
     function characters:render(row, record, index)
         local hidden = atlas.isWarbandCharacterHidden(record.guid)
-        local contentAlpha = hidden and .5 or 1
         row.draggable = self:canReorder(index)
         for _, dot in ipairs(row.grip) do dot:SetShown(row.draggable) end
         row.pin:setCharacter(record)
         row:SetAlpha(self.dragID == record.guid and .48 or 1)
-        row.stripe:SetShown(index % 2 == 1)
         row.name:SetText(record.name)
         row.name:SetTextColor(unpack(ui.characterClassColor(record)))
-        row.name:SetAlpha(contentAlpha)
         ui.setCharacterClassIcon(row.icon, record)
-        row.icon:SetAlpha(contentAlpha)
         row.icon:SetDesaturated(hidden)
         row.realm:SetText(record.realm)
-        row.realm:SetAlpha(contentAlpha)
-        row.level:SetText(record.level or "—")
-        row.level:SetAlpha(contentAlpha)
-        row.visibility.glyph:SetTexture(controls .. (hidden and "VisibilityOff.tga" or "VisibilityOn.tga"))
-        if GameTooltip:IsOwned(row.visibility) then showVisibilityTooltip(row.visibility) end
+        row.level:SetText(record.level or "-")
+        for _, el in ipairs({row.name,row.icon,row.realm,row.level}) do el:SetAlpha(hidden and .5 or 1) end
+        ui.setIcon(row.eye,hidden and "VisibilityOff" or "VisibilityOn")
     end
-    atlas.refreshAccountSettings = function()
-        if integrations:IsVisible() then refreshImport() end
-        if not account:IsVisible() then return end
-        characterCount:SetText(L("Учтено персонажей: %d", atlas.accountCharacterCount()))
+    function page:update()
+        count:SetText(L("Учтено персонажей: %d", atlas.accountCharacterCount()))
         characters.items = atlas.accountCharacters(true)
         characters:redraw()
     end
-    account:SetScript("OnShow", atlas.refreshAccountSettings)
-    local menu
-    local dismiss = ui.button(fonts, 0, 74, 706, 404, function() menu:Hide() end)
-    dismiss:SetFrameLevel(fonts:GetFrameLevel() + 3)
-    dismiss:ClearHighlightTexture()
-    dismiss:Hide()
-    ui.text(fonts, 0, 96, 338, 26, 16, "Шрифт интерфейса", ui.muted)
-    local picker = ui.action(fonts, 0, 126, 338, 36, nil, nil, function()
-        menu:SetShown(not menu:IsShown())
-    end)
-    picker:SetFrameLevel(fonts:GetFrameLevel() + 4)
-    local selectedName = ui.text(picker, 12, 0, 284, 36, 16, "")
-    selectedName:SetMaxLines(1)
-    ui.dropdownArrow(picker, 308, 9, 18)
-    menu = ui.place(CreateFrame("Frame", nil, fonts), fonts, 0, 167, 338, 288)
-    menu:SetFrameLevel(picker:GetFrameLevel() + 5)
-    menu:EnableMouse(true)
-    ui.dropdownSurface(menu)
-    local choices = ui.scrollingList(menu, 8, 8, 322, 34, 8)
-    for _, row in ipairs(choices.rows) do
-        row.name = ui.text(row, 12, 0, 290, 30, 16, "")
-        row.name:SetMaxLines(1)
-        row.name:SetWordWrap(false)
-        row:SetScript("OnEnter", function(self) self.name:SetTextColor(unpack(ui.gold)) end)
-        row:SetScript("OnLeave", function(self)
-            if self.item then self.name:SetTextColor(unpack(self.item.id == ui.selectedFont().id and ui.gold or ui.paper)) end
-        end)
-    end
-    function choices:render(row, font)
-        row.name:SetText(font.name)
-        ui.setFont(row.name, 16, font.path)
-        row.name:SetTextColor(unpack((font.id == ui.selectedFont().id or row:IsMouseOver()) and ui.gold or ui.paper))
-    end
-    function choices:onClick(font)
-        ui.applyFont(font.id)
-        atlas.refreshFontSettings()
-        menu:Hide()
-    end
-    local sliderWidth, percentX, percentWidth, resetX = 226, 245, 50, 306
-    local function fontSizeSetting(y, label, name, minimum, maximum, get, set)
-        ui.text(fonts, 0, y, 338, 26, 16, label, ui.muted)
-        local percent = ui.text(fonts, percentX, y + 26, percentWidth, 32, 15, "", ui.gold)
-        percent:SetJustifyH("RIGHT")
-        local slider = settingSlider(fonts, name, 0, y + 32, sliderWidth, minimum, maximum, 5)
-        local function refresh()
-            local value = get()
-            if slider:GetValue() ~= value then slider:SetValue(value) end
-            percent:SetText(("%d%%"):format(value))
-        end
-        slider:SetScript("OnValueChanged", function(_, value)
-            if value ~= get() then set(value) end
-            refresh()
-        end)
-        ui.resetButton(fonts, resetX, y + 26, function() set(100); refresh() end)
-        return refresh
-    end
-    local refreshSize = fontSizeSetting(175, "Размер шрифта", "MountAtlasFontSize",
-        ui.fontScales[1], ui.fontScales[#ui.fontScales], ui.selectedFontScale, ui.applyFontScale)
-    local refreshGuideSize = fontSizeSetting(254, "Размер шрифта в гайдах", "PawAtlasGuideFontSize",
-        ui.guideFontMin, ui.guideFontMax, ui.selectedGuideFontScale, ui.applyGuideFontScale)
-    ui.text(fonts, 0, 333, 338, 26, 16, "Масштаб окна", ui.muted)
-    local windowSize = settingSlider(fonts, "MountAtlasWindowScale", 0, 365, sliderWidth, 75, 125, 5)
-    local windowPercent = ui.text(fonts, percentX, 359, percentWidth, 32, 15, "", ui.gold)
-    local effectivePercent = ui.text(fonts, percentX, 385, percentWidth, 22, 14, "", ui.muted)
-    windowPercent:SetJustifyH("RIGHT")
-    effectivePercent:SetJustifyH("RIGHT")
-    function atlas.refreshWindowScaleSetting(scale)
-        local chosen = atlas.windowScale()
-        local effective = math.floor((scale or atlas.effectiveWindowScale()) * 100 + .5)
-        if windowSize:GetValue() ~= chosen then windowSize:SetValue(chosen) end
-        windowPercent:SetText(("%d%%"):format(chosen))
-        effectivePercent:SetText(chosen == effective and "" or ("(%d%%)"):format(effective))
-    end
-    windowSize:SetScript("OnValueChanged", function(_, value)
-        if value ~= atlas.windowScale() then atlas.setWindowScale(value) end
-    end)
-    ui.resetButton(fonts, resetX, 359, function() atlas.setWindowScale(100) end)
-    local movementX = 368
-    local movementFade = ui.accountCheckbox(fonts, movementX, 93, 338, "Прозрачность при движении", "windowMovementFade",
-        atlas.refreshWindowMovementAlpha)
-    ui.setFont(movementFade.caption, 16)
-    movementFade.caption:SetMaxLines(1)
-    ui.text(fonts, movementX, 127, 338, 26, 16, "Степень прозрачности", ui.muted)
-    local movementOpacity = settingSlider(fonts, "MountAtlasWindowMovementTransparency", movementX, 159, sliderWidth,
-        0, atlas.windowMovementTransparencyMax, 5)
-    local movementPercent = ui.text(fonts, movementX + percentX, 153, percentWidth, 32, 15, "", ui.gold)
-    movementPercent:SetJustifyH("RIGHT")
-    local function refreshMovementTransparency()
-        local enabled, percent = atlas.windowMovementSettings()
-        movementFade:SetChecked(enabled)
-        movementOpacity:SetValue(percent)
-        movementPercent:SetText(("%d%%"):format(percent))
-    end
-    movementOpacity:SetScript("OnValueChanged", function(_, value, userInput)
-        if userInput then atlas.setWindowMovementTransparency(value) end
-        movementPercent:SetText(("%d%%"):format(math.floor(value + .5)))
-    end)
-    ui.resetButton(fonts, movementX + resetX, 153, function()
-        atlas.setWindowMovementTransparency()
-        refreshMovementTransparency()
-    end)
-    atlas.refreshFontSettings = function()
-        local selected = ui.selectedFont()
-        selectedName:SetText(selected.name)
-        ui.setFont(selectedName, 16, selected.path)
-        choices.items = ui.fonts
-        local listHeight = math.min(8, #choices.items) * 34
-        choices:SetHeight(listHeight)
-        menu:SetHeight(listHeight + 16)
-        choices:redraw()
-        refreshSize()
-        refreshGuideSize()
-        atlas.refreshWindowScaleSetting()
-        refreshMovementTransparency()
-    end
-    menu:SetScript("OnShow", function()
-        atlas.refreshFontSettings()
-        choices:reveal(ui.selectedFont())
-        dismiss:Show()
-        picker:setActive(true)
-    end)
-    local function resetFontPicker()
-        dismiss:Hide()
-        picker:setActive(false)
-    end
-    menu:SetScript("OnHide", resetFontPicker)
-    fonts:SetScript("OnHide", function()
-        menu:Hide()
-        resetFontPicker()
-    end)
-    menu:Hide()
-    do
-        local faint = CreateColor(.59, .46, .25, 0)
-        local bronze = CreateColor(.59, .46, .25, .45)
-        local middle = CreateColor(.37, .43, .44, .44)
-        local stops = { { 92, faint }, { 126, bronze }, { 254, middle }, { 371, bronze }, { 406, faint } }
-        for i = 2, #stops do
-            local top, bottom = stops[i - 1], stops[i]
-            local line = ui.fill(fonts, 353, top[1], 1, bottom[1] - top[1], { 1, 1, 1 })
-            line:SetGradient("VERTICAL", bottom[2], top[2])
-        end
-    end
-    do
-        local gameTooltips = ui.accountCheckbox(tooltipSection, 0, 96, 338, "Включено", "gameTooltips", function()
-            if atlas.initializeGameTooltips then atlas.initializeGameTooltips() end
-            atlas.refreshGameTooltipSettings()
-        end)
-        settingTooltip(gameTooltips, "Подсказки в игре", "Показывать в игровых подсказках связанных маунтов, статус коллекции и название плана.")
-        ui.setFont(gameTooltips.caption, 16)
-        gameTooltips.caption:SetMaxLines(2)
-        local guideAutoMarks = ui.accountCheckbox(tooltipSection, 368, 96, 338, "Автоотметки в свитках", "guideAutoMarks",
-            atlas.applyGuideAutoMarks)
-        ui.setFont(guideAutoMarks.caption, 16)
-        settingTooltip(guideAutoMarks, "Автоотметки в свитках",
-            "PawAtlas пробует определить выполнение шагов по данным игры. Твои ручные отметки имеют приоритет.")
-        local warbandProgress = ui.accountCheckbox(tooltipSection, 368, 136, 338,
-            "Показывать прогресс заданий отряда", "showWarbandQuestProgress", atlas.refreshWarbandQuestProgress)
-        ui.setFont(warbandProgress.caption, 16)
-        warbandProgress.caption:SetMaxLines(2)
-        settingTooltip(warbandProgress, "Показывать прогресс заданий отряда",
-            "При наведении на задание показывает, кто из персонажей его выполнил.")
-        ui.fill(tooltipSection, 0, 183, 706, 1, ui.rule):SetAlpha(.65)
-        local options = {}
-        local function tooltipOption(x, y, width, label, key)
-            local checkbox = ui.accountCheckbox(tooltipSection, x, y, width, label, key)
-            ui.setFont(checkbox.caption, 16)
-            checkbox.caption:SetMaxLines(2)
-            options[key] = checkbox
-        end
-        tooltipOption(0, 200, 338, "Скрывать полученных", "tooltipHideCollected")
-        tooltipOption(0, 240, 338, "Только активный план", "tooltipActivePlanOnly")
-        tooltipOption(368, 200, 338, "Показывать попытки", "tooltipShowAttempts")
-        tooltipOption(368, 240, 338, "Пустая строка перед блоком", "tooltipBlankLine")
+end
 
-        function atlas.refreshGameTooltipSettings()
-            local enabled = atlas.gameTooltipsEnabled()
-            local alpha = enabled and 1 or .4
-            gameTooltips:SetChecked(enabled)
-            guideAutoMarks:SetChecked(atlas.guideAutoMarksEnabled())
-            warbandProgress:SetChecked(atlas.warbandQuestProgressEnabled())
-            for key, checkbox in pairs(options) do
-                checkbox:SetChecked(atlas.gameTooltipOption(key))
-                checkbox:SetEnabled(enabled)
-                checkbox:SetAlpha(alpha)
-                checkbox.caption:SetAlpha(alpha)
+local function about(body)
+    ui.surface(body, 0, 13, width, 102, false, "SourceCard")
+    ui.brandIcon(body, 20, 32, 63)
+    label(body, 103, 27, 445, 35, 25, "PawAtlas", ui.gold)
+    label(body, 103, 63, 445, 24, 15, L("Разработчик: Zik") .. "  /  " .. (C_AddOns.GetAddOnMetadata(addonName, "Version") or ""), ui.muted)
+    ui.action(body, width-185, 47, 165, 34, "Проект PawAtlas", nil, function()
+        StaticPopupDialogs[projectPopup].text = L("Проект PawAtlas")
+        StaticPopup_Show(projectPopup)
+    end)
+    label(body, 3, 135, 320, 36, 17, "Языки интерфейса", ui.gold)
+    for i, lang in ipairs({{"ruRU","Русский"},{"enUS","English"}}) do
+        local x = 485 + (i-1)*130
+        local icon = ui.place(body:CreateTexture(nil, "ARTWORK"), body, x, 146, 24, 16)
+        icon:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Flags\\" .. lang[1] .. ".tga")
+        local name = label(body, x+34, 135, 90, 36, 16, "")
+        name.atlasGameText = true
+        name:SetText(lang[2])
+    end
+    line(body, 0, 187, width)
+    ui.text(body, 3, 200, width-8, 60, 16, "Данные: журнал коллекции Blizzard, Rarity: Collector’s Edition, Simple Armory, WoWthing, HandyNotes и Wowhead")
+    ui.text(body, 3, 268, width-8, 43, 16, "Библиотеки: Ace3, LibStub, CallbackHandler, LibSharedMedia и LibDataBroker", ui.muted)
+    ui.text(body, 3, 333, width-8, 50, 16, "Спасибо авторам этих проектов и сообществу коллекционеров", ui.gold)
+end
+
+
+local function makeChatEditor(panel, collection)
+    local key = collection and "mountCollectionMessageFormat" or "chatMessageFormat"
+    local title = collection and "Сообщения о получении маунтов и предметов" or "Сообщения о попытках"
+    local overlay, dialog = ui.journalDialog(panel, "PawAtlasSettings_"..key, 754, 205, true)
+    label(dialog, 24, 12, 680, 34, 20, title, ui.gold)
+    ui.crossButton(dialog, 710, 12, 30, 30, function() overlay:Hide() end)
+    local content = ui.place(CreateFrame("Frame", nil, dialog), dialog, 24, 56, 706, 126)
+    local refresh = options.editor(content, 0, collection and "MountAtlasCollectionChatFormat" or "MountAtlasChatFormat", key,
+        collection and atlas.defaultMountCollectionMessageFormat or atlas.defaultChatMessageFormat, function(format)
+            if collection then
+                local mount = atlas.mounts and atlas.mounts[1]
+                return atlas.formatMountCollectionMessage(mount and atlas.displayMountName(mount) or L("Маунт"),25,1-.999^25,.001,format)
+            end
+            return atlas.formatAttemptMessage(L("Тлеющий осколок"),25,1-.999^25,.001,224025,format)
+        end)
+    overlay:SetScript("OnShow", function() refresh() end)
+    return function() overlay:Show() end
+end
+
+local function importActions(panel, ask, refresh)
+    local preview, summary, skipped, list
+    local function progress() return atlas.rarityImportProgress() or {} end
+    local function ready() return not progress().running end
+    local function report() return atlas.rarityImportSummary() or {} end
+    local function description()
+        local state, result = progress(), report()
+        if state.running then return L("Импорт: %d / %d",state.processed,state.total) end
+        if result.time and result.updated then return importCountText(result.changes, result.updated, "Обновлено маунтов: %d") end
+        if result.time then return L("Импортировано: %d", result.count or 0) end
+        return L("Сначала покажем, какие счётчики изменятся.")
+    end
+    local function open()
+        if not preview then preview = makeImportPreview(panel, refresh) end
+        preview:open()
+    end
+    local function showSummary()
+        if not summary then summary = makeImportSummary(panel) end
+        summary:open(report().changes)
+    end
+    local function details()
+        if not skipped then
+            local dialog
+            skipped, dialog = ui.journalDialog(panel, "PawAtlasImportDetails", 520, 322, true)
+            skipped.heading = label(dialog, 22, 14, 420, 32, 19, "", ui.gold)
+            ui.crossButton(dialog, 476, 14, 30, 30, function() skipped:Hide() end)
+            list = ui.scrollingList(dialog, 22, 57, 476, 48, 5)
+            local reasons = { unmapped="Маунт не сопоставлен", incompatible="Несовместимый счётчик",
+                unverified="Источник не подтверждён", unsupported="Источник не поддерживается",
+                untracked="Источник не отслеживается", unit_mismatch="Разные единицы учёта", multiple_items="Требуется несколько предметов" }
+            for _, row in ipairs(list.rows) do
+                row.name = label(row, 5, 0, 442, 23, 16, "")
+                row.reason = label(row, 5, 21, 442, 21, 14, "", ui.muted)
+                line(row, 0, 46, 462)
+            end
+            function list:onClick() end
+            function list:render(row, entry)
+                row.name:SetText(type(entry.name)=="string" and atlas.displayName(entry.name):gsub("|","||") or "-")
+                row.reason:SetText(reasons[entry.reason] or reasons.incompatible)
             end
         end
-        tooltipSection:SetScript("OnShow", atlas.refreshGameTooltipSettings)
+        skipped.heading:SetText(L("Пропущено: %d", report().skipped or 0))
+        list.offset, list.items = 0, report().skipEntries or {}
+        list:redraw()
+        skipped:Show()
     end
-    ui.fill(integrationOptions, 0, 0, 706, 1, ui.rule):SetAlpha(.65)
-    ui.text(integrationOptions, 0, 12, 690, 26, 17, "Интерфейс", ui.gold)
-    local minimap = ui.accountCheckbox(integrationOptions, 0, 50, 338, "Значок миникарты", "minimapIcon")
-    settingTooltip(minimap, "Значок миникарты", "ЛКМ — открыть / закрыть")
-    minimap:SetScript("OnClick", function(self) atlas.setMinimapButtonShown(self:GetChecked() == true) end)
-    atlas.refreshMinimapSetting = function(shown) minimap:SetChecked(shown) end
-    local compartment = ui.accountCheckbox(integrationOptions, 368, 50, 338, "Меню модификаций", "addonCompartment")
-    settingTooltip(compartment, "Меню модификаций", "ЛКМ — открыть / закрыть")
-    compartment:SetScript("OnClick", function(self) atlas.setAddonCompartmentEnabled(self:GetChecked() == true) end)
-    ui.fill(integrationOptions, 0, 100, 706, 1, ui.rule):SetAlpha(.65)
-    ui.text(integrationOptions, 0, 112, 690, 26, 17, "Метки на карте", ui.gold)
-    local function waypointChoice(label, provider)
-        return integrationLink(integrationOptions, label, ui.muted, function()
-            atlas.setWaypointProvider(provider)
-            atlas.refreshIntegrationSettings()
-        end, true)
+    local function clear()
+        ask("Удалить импорт Rarity",
+            "Удалить импортированные счётчики Rarity? Попытки, записанные PawAtlas, и история убийств из WoW сохранятся.",
+            "Удалить", function() if ready() then atlas.clearRarityImport() end end)
     end
-    local wowWaypoints, wowWaypointIcon = waypointChoice("Метки WoW", "wow")
-    wowWaypoints:SetPoint("TOPLEFT", integrationOptions, "TOPLEFT", 0, -146)
-    ui.setIcon(wowWaypointIcon, "Place")
-    local tomTomWaypoints, tomTomWaypointIcon = waypointChoice("TomTom", "tomtom")
-    tomTomWaypoints:SetPoint("LEFT", wowWaypoints, "RIGHT", 20, 0)
-    local waypointStatus = ui.text(integrationOptions, 0, 0, 398, 40, 14, "", ui.muted)
-    waypointStatus:ClearAllPoints()
-    waypointStatus:SetPoint("LEFT", tomTomWaypoints, "RIGHT", 20, 0)
-    waypointStatus:SetMaxLines(2)
-    atlas.refreshIntegrationSettings = function()
-        compartment:SetChecked(atlas.addonCompartmentEnabled())
-        local preference = atlas.waypointPreference() or atlas.waypointProvider()
-        local available = atlas.tomTomAvailable()
-        wowWaypoints:setActive(preference == "wow")
-        tomTomWaypoints:setActive(preference == "tomtom")
-        tomTomWaypoints:SetEnabled(available)
-        local logo = C_AddOns.DoesAddOnExist("TomTom") and C_AddOns.GetAddOnMetadata("TomTom", "IconTexture")
-        local hasLogo = type(logo) == "string" and logo ~= ""
-        tomTomWaypointIcon:SetTexture(hasLogo and logo or nil)
-        tomTomWaypoints:SetAlpha(available and 1 or .55)
-        tomTomWaypoints:fit(hasLogo)
-        waypointStatus:SetText(available and "" or preference == "tomtom" and "TomTom недоступен. Используются метки WoW."
-            or "TomTom недоступен")
-    end
-    integrations:HookScript("OnShow", function()
-        minimap:SetChecked(atlas.minimapButtonShown())
-        atlas.refreshIntegrationSettings()
-    end)
-    integrations:RegisterEvent("ADDON_LOADED")
-    integrations:SetScript("OnEvent", function(self, _, name)
-        if name == "TomTom" and self:IsVisible() then atlas.refreshIntegrationSettings() end
-    end)
+    return { name=L("Счётчики попыток"),
+        action("Импорт из Rarity", description, { {L("Проверить"),"Settings\\review",open,ready} }, "Rarity"),
+        action(L("Результаты импорта"), nil, {
+            {"Сводка","Settings\\summary",showSummary,function() return ready() and #(report().changes or {})>0 end},
+            {"Подробности","Settings\\details",details,function() return ready() and (report().skipped or 0)>0 end},
+            {"Удалить импорт Rarity","Settings\\trash",clear,function() return ready() and report().time end},
+        }),
+    }
+end
 
-    makeEventSettings(eventSection)
-    local expedition = ui.accountCheckbox(expeditionSection, 0, 96, 245, "Режим похода", "expeditionEnabled", atlas.refreshExpeditionTracker)
-    settingTooltip(expedition, "Режим похода", "Показывать окно слежения за целями текущего плана.")
-    atlas.refreshExpeditionEnabledSetting = function(enabled) expedition:SetChecked(enabled) end
-    local expeditionPin = ui.accountCheckbox(expeditionSection, 0, 133, 245, "Закрепление", "expeditionPinned", function()
-        local _, pinned = atlas.expeditionSettings()
-        atlas.setExpeditionPinned(pinned)
+local function sections(panel, ask, refresh)
+    local fade = flag("windowMovementFade")
+    local expedition = flag("expeditionEnabled")
+    local tooltips = flag("gameTooltips")
+    local toast, soundEnabled = flag("rewardToast",true), flag("rewardSoundEnabled",true)
+    local function soundVolume() return soundEnabled() and options.volume(options.selected()) end
+    local function windowHint()
+        local effective = math.floor(atlas.effectiveWindowScale()*100+.5)
+        return effective ~= atlas.windowScale() and L("С учётом экрана  ")..effective.."%"
+            or L("Меняет размер всего окна PawAtlas.")
+    end
+    local function transparency() return select(2,atlas.windowMovementSettings()) end
+    local function pin() return select(2,atlas.expeditionSettings()) end
+    local function opacity() return select(3,atlas.expeditionSettings()) end
+    local function setWidth(w) atlas.setExpeditionSize(w,nil) end
+    local function setHeight(h) atlas.setExpeditionSize(nil,h) end
+    local minW,maxW,minH,maxH = atlas.expeditionSizeLimits()
+    local w = range("Ширина",minW,maxW,atlas.expeditionSize,setWidth,nil,expedition)
+    local h = range("Высота",minH,maxH,function() return select(2,atlas.expeditionSize()) end,setHeight,nil,expedition)
+    w.limits = atlas.expeditionSizeLimits
+    h.limits = function() return select(3, atlas.expeditionSizeLimits()) end
+    w.unit,h.unit = "",""
+    local font = choice("Шрифт интерфейса",ui.selectedFont,ui.applyFont,function() return ui.fonts end)
+    local pickSound = choice(L("Звук награды"), options.selected, function(id) prefs().rewardSound=id end, options.sounds)
+    pickSound.keywords = L("музыка")
+    pickSound.when, pickSound.above = soundEnabled, true
+    pickSound.extra = {L("Прослушать"), atlas.playRewardSound, icon="Settings\\speaker"}
+    local volume = range("Громкость", 0, 100, function() return options.soundVolume()*100 end,
+        function(v) prefs().rewardVolume=v/100 end, 100, soundVolume)
+    volume.disabledHint = { text="Для этого звука используется громкость эффектов игры", when=soundEnabled }
+    local function providers()
+        return {
+            {id="wow",name="Метки WoW",icon="Place"},
+            {id="tomtom",name="TomTom",addon="TomTom",icon="Settings\\navigation",disabled=not atlas.tomTomAvailable()},
+        }
+    end
+    local provider = choice(L("Метки на карте"),function()
+        return providers()[atlas.waypointProvider()=="tomtom" and 2 or 1]
+    end,atlas.setWaypointProvider,providers)
+    provider.icons = true
+    provider.keywords = L("координаты")
+    provider.hint = function()
+        if not atlas.tomTomAvailable() then return L("TomTom недоступен") end
+        return L("Выбери, где ставить точки маршрута.")
+    end
+    local function chatEditor(collection)
+        local open
+        return function()
+            open = open or makeChatEditor(panel, collection)
+            open()
+        end
+    end
+    local fontSize = range("Размер шрифта",ui.fontScales[1],ui.fontScales[#ui.fontScales],ui.selectedFontScale,ui.applyFontScale,100)
+    fontSize.keywords = L("размер текста")
+    local popup = switch("Всплывающее уведомление","rewardToast",true,function()
+        if not toast() and not options.locked() then atlas.setNotificationPositionUnlocked(false) end
+    end,nil,nil,{"Предпросмотр",atlas.previewMountNotification,icon="VisibilityOn"})
+    popup.lock = { get=options.locked, set=function(locked)
+        atlas.setNotificationPositionUnlocked(not locked)
+    end }
+    local function resetInterface()
+        ui.applyFont(ui.fonts[1].id)
+        ui.applyFontScale(100)
+        ui.applyGuideFontScale(100)
+        prefs().windowMovementFade = nil
+        atlas.setWindowMovementTransparency(50)
+        atlas.setWindowScale(100)
+    end
+    local function clear(keys)
+        for _, key in ipairs(keys) do prefs()[key]=nil end
+    end
+    return {
+        { key="interface", title="Интерфейс", tile=1, rowHeight=50, reset=resetInterface, groups={
+            { name=L("Шрифт и текст"),font,
+              fontSize,
+              range("Размер шрифта в гайдах",ui.guideFontMin,ui.guideFontMax,ui.selectedGuideFontScale,ui.applyGuideFontScale,100) },
+            { name=L("Окно аддона"),
+              range("Масштаб окна",75,125,atlas.windowScale,atlas.setWindowScale,100,nil,windowHint),
+              switch("Прозрачность при движении","windowMovementFade",false,atlas.refreshWindowMovementAlpha,nil,
+                  L("Окно становится прозрачнее, когда персонаж движется.")),
+              range("Степень прозрачности",0,atlas.windowMovementTransparencyMax,transparency,atlas.setWindowMovementTransparency,50,fade) },
+        }},
+        { key="tooltips", title="Подсказки в игре", tile=2, rowHeight=40, groups={
+            { name=L("Игровые подсказки"),
+              switch(L("Показывать данные PawAtlas"),"gameTooltips",false,atlas.initializeGameTooltips,nil,
+                L("Связанные маунты, статус коллекции и название плана.")),
+              switch("Скрывать полученных","tooltipHideCollected",false,nil,tooltips),
+              switch("Только активный план","tooltipActivePlanOnly",false,nil,tooltips),
+              switch("Показывать попытки","tooltipShowAttempts",true,nil,tooltips),
+              switch("Пустая строка перед блоком","tooltipBlankLine",true,nil,tooltips) },
+            { name=L("Свитки и задания"),
+              switch("Автоотметки в свитках","guideAutoMarks",false,atlas.applyGuideAutoMarks,nil,
+                  L("По возможности учитывает прогресс персонажа. Ручные отметки имеют приоритет.")),
+              switch("Показывать прогресс заданий отряда","showWarbandQuestProgress",false,atlas.refreshWarbandQuestProgress,nil,
+                  "При наведении на задание показывает, кто из персонажей его выполнил.") },
+        }},
+        { key="expedition", title="Режим похода", tile=3, rowHeight=34, compact=true, groups={
+            { name=L("Трекер плана"),
+              {kind="switch",title="Режим похода",keywords=L("фарм"),get=expedition,set=atlas.setExpeditionEnabled,
+                   hint=L("Оставлять цели плана на экране, когда каталог закрыт.")},
+              {kind="lock",title=L("Положение трекера"),get=pin,set=atlas.setExpeditionPinned,when=expedition,
+                  hint=function() return pin() and L("Трекер закреплён.")
+                      or L("Перетащи трекер за заголовок.") end},
+              range(L("Прозрачность фона"),0,atlas.expeditionTransparencyMax,opacity,atlas.setExpeditionTransparency,0,expedition) },
+            { name=L("Размер трекера"),w,h,
+              action(L("Стандартный размер"),L("Высота подстроится под число целей."),
+                  {{L("Вернуть размер"),"Reset",atlas.resetExpeditionSize}}) },
+            { name=L("Автоскрытие трекера"), columns=2,
+              switch("В бою","expeditionHideCombat",false,atlas.refreshExpeditionVisibility,expedition),
+              switch("В рейдах","expeditionHideRaid",false,atlas.refreshExpeditionVisibility,expedition),
+              switch("В подземельях","expeditionHideDungeon",false,atlas.refreshExpeditionVisibility,expedition),
+              switch("На арене","expeditionHideArena",false,atlas.refreshExpeditionVisibility,expedition) },
+        }},
+        { key="notifications",title="Уведомления",tile=4,rowHeight=39,
+          onHide=function()
+              -- An unlocked preview holds the reward queue until it is dismissed.
+              if not options.locked() then atlas.setNotificationPositionUnlocked(false) end
+          end, groups={
+            { name=L("Получение награды"),
+              popup,
+              range("Размер уведомления",50,150,function() return options.scale()*100 end,function(v) options.setScale(v/100) end,100,toast),
+              switch("Скриншот при получении","rewardScreenshot"),
+              switch(L("Воспроизводить звук"),"rewardSoundEnabled",true),
+              pickSound, volume },
+            { name="Чат",
+              switch("Сообщения о попытках","chatMessages",true,nil,nil,nil,{"Формат сообщения",chatEditor(false),icon="Settings\\message"}),
+              switch("Сообщения о получении маунтов и предметов","mountCollectionChat",true,nil,nil,nil,{"Формат сообщения",chatEditor(true),icon="Settings\\message"}) },
+        },reset=function()
+            clear({"rewardToast","rewardScreenshot","rewardSoundEnabled","rewardSound","rewardVolume","chatMessages","mountCollectionChat","chatMessageFormat","mountCollectionMessageFormat"})
+            options.setScale(nil)
+            if not options.locked() then atlas.setNotificationPositionUnlocked(false) end
+        end },
+        { key="events",title="События",tile=5,groups={
+            { name=L("Напоминания в чате"),
+              {kind="switch",title="Напоминания о событиях",get=atlas.eventRemindersEnabled,set=atlas.setEventRemindersEnabled,
+               hint=L("Сообщать об активных событиях с недостающими наградами.")} },
+        },custom=eventLists },
+        { key="account",title="Статистика",tile=6,ask=ask,custom=characterList,keywords=L("персонаж отряд скрыть очистить") },
+        { key="integrations",title="Интеграции",tile=7,groups={
+            { name=L("Доступ к аддону"),
+              {kind="switch",title="Значок миникарты",get=atlas.minimapButtonShown,set=atlas.setMinimapButtonShown},
+              {kind="switch",title="Меню модификаций",get=atlas.addonCompartmentEnabled,set=atlas.setAddonCompartmentEnabled},
+              provider },
+            importActions(panel,ask,refresh),
+        } },
+        {key="about",title="Об аддоне",tile=8,custom=about,keywords=L("разработчик версия языки")},
+    }
+end
+
+
+local function confirmation(panel, refresh)
+    local overlay, dialog = ui.journalDialog(panel,"PawAtlasSettingsConfirm",516,215,true)
+    local title = label(dialog, 22, 19, 472, 31, 21, "", ui.gold)
+    local detail = ui.text(dialog, 22, 55, 472, 87, 16, "")
+    local action
+    local ok = ui.action(dialog, 83, 154, 165, 34, "Сбросить", nil, function()
+        local fn = action
+        overlay:Hide()
+        if fn then fn(); refresh() end
     end)
-    settingTooltip(expeditionPin, "Закрепление", "Закреплять окно слежения, чтобы его нельзя было перемещать.")
-    atlas.refreshExpeditionPinSetting = function(pinned) expeditionPin:SetChecked(pinned) end
-    ui.fill(expeditionSection, 267, 95, 1, 61, ui.rule):SetAlpha(.65)
-    ui.text(expeditionSection, 308, 96, 338, 26, 16, "Прозрачность", ui.muted)
-    local opacityValue = ui.text(expeditionSection, 644, 115, 62, 32, 15, "", ui.gold)
-    opacityValue:SetJustifyH("RIGHT")
-    local opacity = settingSlider(expeditionSection, "MountAtlasExpeditionTransparency", 308, 121, 318, 0, atlas.expeditionTransparencyMax, 5)
-    settingTooltip(opacity, "Прозрачность", "Изменять прозрачность фона окна слежения.")
-    opacity:SetHitRectInsets(0, 0, -4, -4)
-    opacity:SetScript("OnValueChanged", function(_, value, userInput)
-        if userInput then atlas.setExpeditionTransparency(value) end
-        opacityValue:SetText(("%d%%"):format(math.floor(value + .5)))
+    ui.action(dialog, 268, 154, 165, 34, "Отмена", nil, function() overlay:Hide() end)
+    overlay:SetScript("OnHide",function() action=nil end)
+    return function(name, body, accept, fn)
+        title:SetText(name)
+        detail:SetText(body)
+        ok.caption:SetText(accept)
+        action = fn
+        overlay:Show()
+    end
+end
+
+function atlas.makeSettings(parent)
+    local panel = ui.place(CreateFrame("Frame", "MountAtlasSettings", parent), parent, 12, 83, 1016, 478)
+    panel:Hide()
+    panel:EnableMouse(true)
+    local active, pages, search, results, busy, profiles
+    local function refresh(clicked)
+        if not active or not active.rows or busy then return end
+        busy = true
+        if profiles and profiles:IsShown() then profiles:fit() end
+        for _, row in ipairs(active.rows) do row:refresh(clicked) end
+        if active.update then active:update() end
+        busy = false
+    end
+    local ask = confirmation(panel, refresh)
+    pages = sections(panel, ask, refresh)
+    local sidebar = ui.place(CreateFrame("Frame",nil,panel),panel,0,0,236,478)
+    local shade = ui.fill(sidebar, -11, -12, 247, 490, { .02, .07, .11 })
+    shade:SetGradient("HORIZONTAL",CreateColor(.07,.13,.17,.55),CreateColor(.035,.087,.13,.2))
+    ui.fill(sidebar,235,0,1,466,ui.rule):SetAlpha(.8)
+    local heading = label(panel, 262, 1, 359, 44, 24, "", ui.paper)
+    local profilesTitle = L("Профиль")
+    local function openProfiles() atlas.openAppearanceProfiles(panel,refresh) end
+    profiles = iconAction(panel, 18, 7, 32, "Settings\\profiles", profilesTitle, openProfiles)
+    local reset = ui.resetButton(panel, 966, 7, function()
+        local page = active
+        if page and page.reset then
+            local message = L("Вернуть исходные значения в разделе «%s»?", L(page.title))
+            ask(L("Сбросить раздел?"), message, L("Сбросить"), page.reset)
+        end
     end)
-    local function expeditionSizeSlider(name, label, y, minimum, maximum, setValue)
-        ui.text(expeditionSection, 308, y, 338, 26, 16, label, ui.muted)
-        local readout = ui.text(expeditionSection, 644, y + 19, 62, 32, 15, "", ui.gold)
-        readout:SetJustifyH("RIGHT")
-        local slider = settingSlider(expeditionSection, name, 308, y + 25, 318, minimum, maximum, 1)
-        slider:SetHitRectInsets(0, 0, -4, -4)
-        slider:SetScript("OnValueChanged", function(_, value, userInput)
-            if userInput then setValue(value) end
-        end)
-        return slider, readout
-    end
-    local minWidth, maxWidth, minHeight, maxHeight = atlas.expeditionSizeLimits()
-    local expeditionWidth, widthValue = expeditionSizeSlider("MountAtlasExpeditionWidth", "Ширина", 164, minWidth, maxWidth,
-        function(value) atlas.setExpeditionSize(value, nil) end)
-    local expeditionHeight, heightValue = expeditionSizeSlider("MountAtlasExpeditionHeight", "Высота", 232, minHeight, maxHeight,
-        function(value) atlas.setExpeditionSize(nil, value) end)
-    local function refreshExpeditionDimension(slider, readout, minimum, maximum, value)
-        local currentMin, currentMax = slider:GetMinMaxValues()
-        if currentMin ~= minimum or currentMax ~= maximum then slider:SetMinMaxValues(minimum, maximum) end
-        if slider:GetValue() ~= value then slider:SetValue(value) end
-        readout:SetText(("%d"):format(value))
-    end
-    atlas.refreshExpeditionSizeSettings = function(width, height)
-        local minWidth, maxWidth, minHeight, maxHeight = atlas.expeditionSizeLimits()
-        refreshExpeditionDimension(expeditionWidth, widthValue, minWidth, maxWidth, width)
-        refreshExpeditionDimension(expeditionHeight, heightValue, minHeight, maxHeight, height)
-    end
-    ui.action(expeditionSection, 308, 306, 178, 33, "По умолчанию", nil, function()
-        atlas.resetExpeditionSize()
+    reset:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self,"ANCHOR_TOP")
+        ui.tooltipTitle(L("Сбросить раздел"))
+        GameTooltip:Show()
     end)
-    expeditionSection:SetScript("OnShow", function()
-        atlas.refreshExpeditionSizeSettings(atlas.expeditionSize())
+    line(panel,261,50,width)
+    local searchBox = ui.place(CreateFrame("Frame",nil,sidebar),sidebar,9,9,210,29)
+    local rim = ui.place(searchBox:CreateTexture(nil,"BACKGROUND"),searchBox,0,0,210,29)
+    rim:SetTexture(controls .. "PlannerButtons.tga")
+    local loupe = ui.icon(searchBox,6,6,17,"Search")
+    search = ui.place(CreateFrame("EditBox","PawAtlasSettingsSearch",searchBox),searchBox,24,0,160,29)
+    search:SetAutoFocus(false)
+    search:SetMaxLetters(80)
+    ui.setFont(search,13)
+    search:SetTextInsets(4,4,0,0)
+    search:SetTextColor(unpack(ui.paper))
+    local placeholder = label(search,4,0,155,29,13,L("Поиск настроек"),ui.muted)
+    placeholder:SetAlpha(.9)
+    local function updateFocus(focused)
+        local top = focused and 33 or 1
+        rim:SetTexCoord(244/512,498/512,top/128,(top+28)/128)
+        loupe:SetVertexColor(unpack(focused and ui.gold or ui.muted))
+        placeholder:SetShown(not focused and search:GetText()=="")
+    end
+    search:HookScript("OnEditFocusGained",function() updateFocus(true) end)
+    search:HookScript("OnEditFocusLost",function() updateFocus(false) end)
+    updateFocus(false)
+    local function clear()
+        search:SetText("")
+        search:ClearFocus()
+    end
+    local cancel = ui.place(CreateFrame("Button",nil,searchBox),searchBox,184,0,26,29)
+    local clearIcon = ui.icon(cancel,6,7,15,"Close")
+    clearIcon:SetVertexColor(unpack(ui.muted))
+    cancel:SetScript("OnEnter",function() clearIcon:SetVertexColor(unpack(ui.gold)) end)
+    cancel:SetScript("OnLeave",function() clearIcon:SetVertexColor(unpack(ui.muted)) end)
+    cancel:SetScript("OnClick",function() search:SetText(""); search:SetFocus() end)
+    cancel:Hide()
+    local lookup = {}
+    local y = 55
+    for i, page in ipairs(pages) do
+        if i==4 or i==6 then
+            line(sidebar, 12,y+7,205)
+            y = y+17
+        end
+        local tab = ui.button(sidebar, 1, y, 233, 43, function() panel:selectSection(page.key) end)
+        local beam = ui.fill(tab,0,0,233,43,ui.gold)
+        beam:SetGradient("HORIZONTAL",CreateColor(.75,.49,.16,.29),CreateColor(.75,.49,.16,0))
+        local mark = ui.fill(tab,0,1,3,41,ui.gold)
+        local glyph = settingsIcon(tab,13,9,25,page.tile)
+        local caption = label(tab,49,0,164,43,16,page.title)
+        local chevron = settingArt(tab,"chevron",208,14,16,16)
+        local function selected(on)
+            beam:SetShown(on)
+            mark:SetShown(on)
+            chevron:SetShown(on)
+            glyph:SetAlpha(on and 1 or .82)
+            caption:SetTextColor(unpack(on and ui.gold or ui.muted))
+        end
+        page.select = selected
+        lookup[page.key] = page
+        y=y+44
+    end
+
+    results = ui.scrollingList(panel, 261, 70, width, 50, 8)
+    results:Hide()
+    for _, row in ipairs(results.rows) do
+        line(row, 10, 48, width-34)
+        row.caption = label(row, 13, 0, 488, 48, 16, "")
+        row.section = label(row, 510, 0, 173, 48, 14, "", ui.muted)
+        row.section:SetJustifyH("RIGHT")
+        settingArt(row, "chevron", 698, 16, 16, 16)
+    end
+    local empty = ui.text(panel, 264, 172, width, 52, 18, L("Настроек не найдено"),ui.muted)
+    empty:SetJustifyH("CENTER")
+    empty:Hide()
+    function results:render(row,item)
+        row.caption:SetText(item.title)
+        row.section:SetText(item.section.title)
+    end
+    function results:onClick(item)
+        panel:selectSection(item.section.key)
+        if item.open then item.open() end
+        if item.spec then item.spec.row:spotlight() end
+    end
+    -- Results reference descriptions until the user opens the corresponding page.
+    local index, hintsDirty
+    local function buildIndex()
+        local entries = {}
+        local function add(page, title, words, spec, open)
+            entries[#entries+1] = {section=page, title=title, spec=spec, open=open,
+                key=atlas.searchKey(L(title).." "..table.concat(words," "))}
+        end
+        add(lookup.interface, profilesTitle, {L("профиль")}, nil, openProfiles)
+        for _, page in ipairs(pages) do
+            add(page, page.title, {page.keywords or ""})
+            for _, group in ipairs(page.groups or {}) do
+                for _, spec in ipairs(group) do
+                    local words = {spec.keywords or ""}
+                    if group.columns then words[#words+1] = group.name end
+                    if type(spec.hint)=="string" then words[#words+1] = L(spec.hint) end
+                    if spec.extra then words[#words+1] = L(spec.extra[1]) end
+                    if spec.lock or spec.kind=="lock" then words[#words+1] = L("закрепить открепить перенести положение") end
+                    for _, button in ipairs(spec.buttons or {}) do words[#words+1] = L(button[1]) end
+                    if spec.items then
+                        for _, item in ipairs(spec.items()) do words[#words+1] = L(item.name) end
+                    end
+                    add(page, spec.title, words, spec)
+                end
+            end
+        end
+        hintsDirty = true
+        return entries
+    end
+    local function render(query)
+        local finding = query ~= ""
+        for _, page in ipairs(pages) do
+            local on = not finding and active==page
+            if on and not page.frame then makePage(panel,page,refresh) end
+            if page.frame then page.frame:SetShown(on) end
+            page.select(on)
+        end
+        cancel:SetShown(search:GetText()~="")
+        updateFocus(search:HasFocus())
+        results:SetShown(finding)
+        profiles:SetShown(not finding and active.key=="interface")
+        if not finding and active.reset then
+            reset:ClearAllPoints()
+            if profiles:IsShown() then reset:SetPoint("RIGHT", profiles, "LEFT", -12, 0)
+            else reset:SetPoint("TOPRIGHT", panel, "TOPRIGHT", -18, -7) end
+            reset:Show()
+        else reset:Hide() end
+        empty:Hide()
+        if not finding then
+            hintsDirty = true
+            heading:SetText(active.title)
+            refresh()
+            return
+        end
+        local items = {}
+        index = index or buildIndex()
+        for _, entry in ipairs(index) do
+            if hintsDirty and entry.spec and type(entry.spec.hint)=="function" then
+                entry.hint = atlas.searchKey(L(entry.spec.hint()))
+            end
+            if entry.key:find(query,1,true) or (entry.hint and entry.hint:find(query,1,true)) then
+                items[#items+1] = entry
+            end
+        end
+        hintsDirty = false
+        heading:SetText(L("Поиск настроек") .. "  ("..#items..")")
+        results.items, results.offset = items,0
+        results:redraw()
+        empty:SetShown(#items==0)
+    end
+    function panel:selectSection(key)
+        active = lookup[key] or pages[1]
+        if search:GetText()~="" then clear() else search:ClearFocus(); render("") end
+    end
+    search:SetScript("OnTextChanged",function(self) render(atlas.searchKey(self:GetText())) end)
+    search:SetScript("OnEscapePressed",function() search:ClearFocus() end)
+    search:SetScript("OnEnterPressed",function()
+        if results:IsShown() and results.items[1] then results:onClick(results.items[1]) end
     end)
-    for _, control in ipairs({ minimap, compartment, reminders, expedition, expeditionPin }) do
-        ui.setFont(control.caption, 16)
-        control.caption:SetMaxLines(2)
+    local function sync()
+        hintsDirty = true
+        if panel:IsVisible() and not results:IsShown() then refresh() end
     end
-    local function update()
-        local link = ("|Hpawatlas:project|h|cff%02x%02x%02xZik|r|h"):format(
-            math.floor(ui.gold[1] * 255), math.floor(ui.gold[2] * 255), math.floor(ui.gold[3] * 255))
-        local developer = L("Разработчик: Zik"):gsub("Zik", function() return link end)
-        author:SetText(developer .. (version ~= "" and ("  ·  " .. version) or ""))
-        minimap:SetChecked(atlas.minimapButtonShown())
-        atlas.refreshIntegrationSettings()
-        local enabled, pinned, percent = atlas.expeditionSettings()
-        expedition:SetChecked(enabled)
-        expeditionPin:SetChecked(pinned)
-        opacity:SetValue(percent)
-        opacityValue:SetText(("%d%%"):format(percent))
-        atlas.refreshFontSettings()
-        refreshNotifications()
-    end
-    selectSection(fonts)
-    panel:SetScript("OnShow", update)
+    LibStub("LibSharedMedia-3.0").RegisterCallback(panel, "LibSharedMedia_Registered", function(_, kind)
+        if kind=="font" or kind=="sound" then index = nil end
+    end)
+    atlas.refreshFontSettings, atlas.refreshWindowScaleSetting = sync, sync
+    atlas.refreshGameTooltipSettings, atlas.refreshEventReminderSettings = sync, sync
+    atlas.refreshIntegrationSettings, atlas.refreshMinimapSetting = sync, sync
+    atlas.refreshExpeditionSizeSettings, atlas.refreshExpeditionEnabledSetting, atlas.refreshExpeditionPinSetting = sync,sync,sync
+    atlas.refreshAccountSettings = sync
+    panel:SetScript("OnShow", function() render(atlas.searchKey(search:GetText())) end)
+    panel:SetScript("OnHide",function() hintsDirty=true; search:ClearFocus() end)
+    panel:RegisterEvent("ADDON_LOADED")
+    panel:SetScript("OnEvent",function(_,_,name) if name=="TomTom" or name=="Rarity" then sync() end end)
+    active=pages[1]
     return panel
 end

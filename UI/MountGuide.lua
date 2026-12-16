@@ -1,6 +1,21 @@
 local _, atlas = ...
 local ui, L = atlas.ui, atlas.L
 
+-- Keep the icon separate from the native quest link, but on the same line.
+local questIcons = {
+    personal = "|A:ui-questtracker-tracker-check:0:0|a",
+    warband = "|A:warband-completed-icon:0:0|a",
+}
+function ui.markGuideQuestLinks(text, marks)
+    if not next(marks) then return text end
+    return (text:gsub("(|Hquest:(%d+))", function(link, id)
+        local state = marks[tonumber(id)]
+        if state then
+            return ("|Hpawatlasquestmark:%s:%s|h%s|h\194\160"):format(id, state, questIcons[state]) .. link
+        end
+    end))
+end
+
 function ui.questMarkTooltipLines(section, personalMark)
     local finishers, count = atlas.warbandQuestFinishers(section, personalMark)
     if not finishers then return end
@@ -27,13 +42,12 @@ end
 function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     local window = CreateFrame("Frame", "PawAtlasMountGuide", UIParent)
     window:Hide()
-    -- Above the journal (DIALOG), below Blizzard's context menus (FULLSCREEN_DIALOG).
-    window:SetFrameStrata("FULLSCREEN")
+    window:SetFrameStrata("MEDIUM")
     window:SetToplevel(true)
     window:SetClampedToScreen(true)
     window:SetMovable(true)
     window:SetResizable(true)
-    window:EnableMouse(true)
+    ui.captureWindowMouse(window)
     ui.journalPanel(window, 0)
 
     local header = CreateFrame("Frame", nil, window)
@@ -143,43 +157,65 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     end
     grip:SetScript("OnEnter", function() for _, s in ipairs(strokes) do s:SetColorTexture(unpack(ui.gold)) end end)
     grip:SetScript("OnLeave", function() for _, s in ipairs(strokes) do s:SetColorTexture(unpack(ui.muted)) end end)
+    local resizeElapsed, resizePending
+    local function stopSizing()
+        if not resizeElapsed then return end
+        window:StopMovingOrSizing()
+        grip:SetScript("OnUpdate", nil)
+        resizeElapsed = nil
+        if resizePending and window:IsShown() then window:layout(nil, true) end
+        resizePending = nil
+    end
+    local function updateSizing(_, elapsed)
+        if not IsMouseButtonDown("LeftButton") then stopSizing(); return end
+        resizeElapsed = resizeElapsed + elapsed
+        if resizePending and resizeElapsed >= 1 / 30 then
+            resizeElapsed = 0
+            window:layout(nil, true)
+        end
+    end
     grip:SetScript("OnMouseDown", function(_, button)
         if button ~= "LeftButton" then return end
         anchorTopLeft(window)
         local w, h = UIParent:GetSize()
         local minW, minH = math.min(365, w), math.min(215, h)
         window:SetResizeBounds(minW, minH, math.max(minW, w - window:GetLeft()), math.max(minH, window:GetTop()))
+        resizeElapsed = 0
+        grip:SetScript("OnUpdate", updateSizing)
         window:StartSizing("BOTTOMRIGHT")
     end)
     grip:SetScript("OnMouseUp", function(_, button)
-        if button == "LeftButton" then window:StopMovingOrSizing() end
+        if button == "LeftButton" then stopSizing() end
     end)
+    grip:SetScript("OnHide", stopSizing)
 
     local noteRows, questNodes, expanded = {}, {}, {}
     local rows = noteRows
     local collectionHeaders, openCollectionList = {}, nil
-    local introduction
+    local introduction = {}
     local questLines = CreateFrame("Frame", nil, content)
     local connectors, connectorCount = {}, 0
-    local references = {}
-    local function trackReference(kind, id, sectionIndex)
+    local references, questMarks = {}, {}
+    local function trackReference(kind, id, row)
         local byID = references[kind] or {}
         references[kind] = byID
         local sections = byID[id] or {}
         byID[id] = sections
-        sections[sectionIndex] = true
+        sections[row] = true
     end
-    local function indexReferences(sectionIndex, section, points)
-        atlas.forEachMountGuideReference(section, points, function(kind, id)
-            trackReference(kind, id, sectionIndex)
+    local function indexReferences(row, points)
+        atlas.forEachMountGuideReference(row.section, points, function(kind, id)
+            trackReference(kind, id, row)
         end)
     end
 
+    local refreshCollection
     local function queueLayout()
-        if window.refreshQueued or window.folded then return end
+        if window.refreshQueued or window.folded and not window.collectionQueued then return end
         window.refreshQueued = true
         C_Timer.After(0, function()
-            window.refreshQueued = nil
+            if window.collectionQueued and window:IsShown() and window.guide.collection then refreshCollection() end
+            window.refreshQueued, window.collectionQueued = nil, nil
             if window:IsShown() then window:layout() end
         end)
     end
@@ -187,10 +223,10 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         local byID = references[kind]
         if not byID or rows ~= noteRows or not window:IsShown() then return end
         local function clear(sections)
-            for i in pairs(sections) do
-                if rows[i].caption then
-                    rows[i].caption = nil
-                    if expanded[i] or rows[i].group and rows[i].button:IsShown() then queueLayout() end
+            for row in pairs(sections) do
+                if row.caption then
+                    row.caption = nil
+                    if row.body:IsShown() or row.collectionLine and row.button:IsShown() then queueLayout() end
                 end
             end
         end
@@ -200,19 +236,28 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     end
     atlas.guideEntityLoaded = invalidate
 
-    -- Let the FontString scale square icons with the player's guide font.
-    local function scaleGuideIcons(text)
-        return (text:gsub("(|[TA]:?[^:|]+):(%d+):(%d+)([:|])", function(tag, height, width, tail)
-            if height == width then return tag .. ":0:0" .. tail end
-        end))
+    -- One state per linked quest, independent of the enclosing step's manual or automatic mark.
+    local function refreshQuestLinks()
+        if rows ~= noteRows or not references.quest then return end
+        local observation = {}
+        for id in pairs(references.quest) do
+            local state = atlas.guideQuestLinkState(id, observation)
+            if questMarks[id] ~= state then
+                questMarks[id] = state
+                invalidate("quest", id)
+            end
+        end
     end
+
     local function noteCaption(row, sectionIndex)
         local points = atlas.mountGuidePoints(window.mount)
-        local text = scaleGuideIcons(atlas.mountGuideSectionText(window.mount, row.section))
+        local text = ui.scaleInlineIcons(atlas.mountGuideSectionText(window.mount, row.section))
+        text = ui.markGuideQuestLinks(text, questMarks)
         -- A mount link uses its teaching spell, whose data can arrive after its journal entry.
         for spellID in text:gmatch("|Hspell:(%d+)") do
-            trackReference("spell", tonumber(spellID), sectionIndex)
+            trackReference("spell", tonumber(spellID), row)
         end
+        if not sectionIndex then return text end
         local sectionPoints, pointIndices = {}, {}
         row.guidePoints, row.guidePointIndices = sectionPoints, pointIndices
         return (text:gsub("(|Hpawatlaspoint:%d+:(%d+))|h", function(link, index)
@@ -269,8 +314,8 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     local function updateRowCompletion(row, observation)
         local complete, manual, warband
         if rows == noteRows then
-            if row.group then complete = atlas.guideAutoMarksEnabled() and row.collected
-            else complete, manual = atlas.guideStepMarked(window.mount.id, row.section) end
+            if row.collectionLine then complete = atlas.guideAutoMarksEnabled() and row.collected
+            else complete, manual = atlas.guideStepMarked(window.mount.id, row.section, observation) end
             local check = row.check
             check.manual = manual
             if complete then
@@ -312,7 +357,22 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     end
 
     local function hasStepActions(row)
-        return not row.group or (row.guidePoints ~= nil and #row.guidePoints > 1)
+        if not row.collectionLine then return true end
+        return row.group ~= nil and row.guidePoints ~= nil and #row.guidePoints > 1
+    end
+
+    -- Rows are reused across guides. Keep hover and inline links on passive lines.
+    local function setStepClicks(row)
+        local active = hasStepActions(row)
+        if row.clickable == active then return end
+        row.clickable = active
+        if active then
+            row.button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+            row.check:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        else
+            row.button:RegisterForClicks()
+            row.check:RegisterForClicks()
+        end
     end
 
     local function showStepMenu(row)
@@ -368,10 +428,38 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         hover:SetBlendMode("ADD")
         hover:SetAlpha(.4)
         local row = { button = button, number = number, heading = heading, mark = mark, check = check, background = background, hover = hover }
-        local function clickStep(_, mouseButton)
+        local pulse
+        local function resetPress()
+            if not pulse then return end
+            ui.stopTransition(button)
+            pulse:SetAlpha(0)
+            mark:SetPoint("CENTER", button, "RIGHT", -16, 0)
+        end
+        local function animatePress(isOpen)
+            if ui.reduceMotion then
+                resetPress()
+                return
+            end
+            if not pulse then
+                pulse = button:CreateTexture(nil, "BORDER")
+                pulse:SetAllPoints()
+                pulse:SetAtlas("common-button-list-collapseExpand")
+                pulse:SetBlendMode("ADD")
+            end
+            local direction = isOpen and -1 or 1
+            ui.transition(button, .16, function(t)
+                local remaining = 1 - t
+                pulse:SetAlpha(.32 * remaining)
+                mark:SetPoint("CENTER", button, "RIGHT", -16, direction * 2 * remaining)
+            end)
+        end
+        local function clickStep(owner, mouseButton)
             if row.linkHovered then return end
             if mouseButton == "RightButton" then showStepMenu(row)
-            elseif mouseButton == "LeftButton" then toggle() end
+            elseif mouseButton == "LeftButton" then
+                local isOpen = toggle()
+                if owner == button and isOpen ~= nil then animatePress(isOpen) end
+            end
         end
         local function enterStep(owner)
             local actions = hasStepActions(row)
@@ -383,7 +471,18 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
                 if not hint then return end
                 ui.setTooltipOwner(owner)
                 GameTooltip:ClearLines()
-                if row.collected then ui.tooltipLine(L("Собрано"), unpack(ui.completedStatus)) end
+                if row.section.storyAchievement then
+                    local progress = atlas.delveStoryProgress(row.section.storyAchievement)
+                    if progress then
+                        ui.tooltipLine(L("Пройдено сюжетов: %d/%d", progress.completed, #progress.lines), unpack(ui.gold))
+                        for _, line in ipairs(progress.lines) do ui.tooltipLine(line, 1, 1, 1, true) end
+                    else
+                        ui.tooltipLine(RETRIEVING_DATA or L("Нет данных"), unpack(ui.muted))
+                    end
+                    GameTooltip:AddLine(" ")
+                elseif row.collected then
+                    ui.tooltipLine(L("Собрано"), unpack(ui.completedStatus))
+                end
                 ui.tooltipSourceText(atlas.sourceGuideText(window.mount, hint, window.guide.points))
                 ui.showTooltip(owner)
             end
@@ -392,14 +491,15 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             shareHint:Hide()
             if GameTooltip:IsOwned(owner) then GameTooltip:Hide() end
         end
+        setStepClicks(row)
         for _, owner in ipairs({ button, check }) do
-            owner:RegisterForClicks("LeftButtonUp", "RightButtonUp")
             owner:EnableMouseWheel(true)
             owner:SetScript("OnMouseWheel", scrollGuide)
             owner:SetScript("OnClick", clickStep)
             owner:SetScript("OnEnter", enterStep)
             owner:SetScript("OnLeave", leaveStep)
         end
+        button:SetScript("OnHide", resetPress)
         check:SetScript("OnHide", function(self)
             if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
         end)
@@ -411,6 +511,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             if window.guide.collection then return end
             expanded[i] = not expanded[i]
             window:layout()
+            return expanded[i]
         end)
         local body = ui.text(content, 0, 0, 1, 0, 14, "", ui.paper, true)
         body.atlasGameText = true
@@ -465,7 +566,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         local function clickNode()
             if IsShiftKeyDown() then
                 local function share(quest)
-                    atlas.linkSource("quest:" .. quest.id, button, atlas.dataName(quest))
+                    atlas.linkSource("quest:" .. quest.id, button)
                 end
                 if node.progressAlternatives then
                     MenuUtil.CreateContextMenu(button, function(_, menu)
@@ -504,6 +605,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         return makeNoteHeader(index, function()
             openCollectionList = openCollectionList ~= index and index or nil
             window:layout(-index)
+            return openCollectionList == index
         end)
     end
 
@@ -514,14 +616,16 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             local title = atlas.getLocale() == "ruRU" and group.title or group.englishTitle
             collectionHeaders[i + 1].heading:SetText(("%s (%s/%d)"):format(title, count or "?", total))
         end
+        local owner = GameTooltip:IsShown() and GameTooltip:GetOwner()
         for i, section in ipairs(window.guide.sections) do
             local row = rows[i]
-            local found = atlas.progressGuideSectionCompleted(section, observation) == true
-            if found ~= row.collected then
-                row.collected = found
-                if row.group and not row.linkHovered and GameTooltip:IsOwned(row.button) then
-                    row.button:GetScript("OnEnter")(row.button)
-                end
+            local wasCollected = row.collected
+            row.collected = atlas.progressGuideSectionCompleted(section, observation) == true
+            -- A story can change while the entrance itself is still incomplete.
+            if row.group and owner == row.button and not row.linkHovered
+                and (wasCollected ~= row.collected or section.storyAchievement
+                    or section.hint and section.hint:find("{story:", 1, true)) then
+                owner:GetScript("OnEnter")(owner)
             end
         end
     end
@@ -533,8 +637,16 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         end
     end
 
+    refreshCollection = function()
+        readCollectionProgress()
+        refreshQuestRows()
+    end
+
     function atlas.refreshOpenGuideMarks()
-        if window:IsShown() and window.guide and rows == noteRows then refreshQuestRows() end
+        if window:IsShown() and window.guide and rows == noteRows then
+            refreshQuestRows()
+            refreshQuestLinks()
+        end
     end
 
     local function refreshConnectorColors()
@@ -558,7 +670,8 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     end
 
     function atlas.refreshOpenWarbandQuestNodes()
-        if window:IsShown() and window.guide and rows == questNodes then refreshCompletion() end
+        if not window:IsShown() or not window.guide then return end
+        if rows == questNodes then refreshCompletion() else refreshQuestLinks() end
     end
 
     local function questLine(x1, y1, x2, y2, source)
@@ -921,7 +1034,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             local caption = noteCaption(row, i)
             if row.group then
                 local point = ("{point:%d}"):format(row.section.point)
-                local link = scaleGuideIcons(atlas.sourceGuideText(window.mount, point, window.guide.points))
+                local link = ui.scaleInlineIcons(atlas.sourceGuideText(window.mount, point, window.guide.points))
                 link = link:gsub("(|Hpawatlaspoint:%d+:%d+)|h", "%1:" .. i .. "|h")
                 row.shardName = ("%d. %s"):format(number, row.heading:GetText())
                 row.shardLink = link
@@ -929,6 +1042,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             end
             row.caption = ("%d. %s"):format(number, caption)
         end
+        setStepClicks(row)
         button.guideMount = window.mount
         local textWidth = math.max(1, width - 49)
         row.leaf:SetSize(textWidth, 0)
@@ -962,7 +1076,8 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             if not visible then row.linkHovered = nil end
             row.body:Hide()
         end
-        introduction:SetShown(openCollectionList == 1)
+        local body = introduction.body
+        body:SetShown(openCollectionList == 1)
         local y = 0
         for index = 1, #groups + 1 do
             local header = collectionHeaders[index]
@@ -971,14 +1086,13 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             header.button:Show()
             y = placeNoteHeader(header, width, y, active)
             if active and index == 1 then
-                local text = atlas.getLocale() == "ruRU" and collection.introText or collection.englishIntroText
-                introduction:SetText(atlas.sourceGuideText(window.mount, text, window.guide.points))
-                introduction:ClearAllPoints()
-                introduction:SetPoint("TOPLEFT", content, "TOPLEFT", 8, -y - 4)
-                introduction:SetSize(width - 16, 0)
-                local textHeight = math.ceil(introduction:GetStringHeight()) + 4
-                introduction:SetHeight(textHeight)
-                introduction:Show()
+                if not introduction.caption then introduction.caption = noteCaption(introduction) end
+                body:SetText(introduction.caption)
+                body:ClearAllPoints()
+                body:SetPoint("TOPLEFT", content, "TOPLEFT", 8, -y - 4)
+                body:SetSize(width - 16, 0)
+                local textHeight = math.ceil(body:GetStringHeight()) + 4
+                body:SetHeight(textHeight)
                 y = y + textHeight + 10
                 for i = groups[#groups].last + 1, #window.guide.sections do
                     y = layoutCollectionLine(i, i - groups[#groups].last, width, y)
@@ -991,8 +1105,10 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         return y, offset
     end
 
-    function window:layout(openSection)
+    local noteWidth, noteHeight
+    function window:layout(openSection, resizeOnly)
         if not self.guide then return end
+        resizePending = nil
         local width, height = self:GetSize()
         title:SetWidth(math.max(1, width - 81))
         if self.folded then return end
@@ -1004,6 +1120,9 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         local y = 0
         if rows == questNodes then
             y = layoutQuestNodes(self.guide, textWidth, scrollHeight)
+        elseif resizeOnly and noteWidth == textWidth then
+            -- A taller or shorter viewport does not change note line breaks.
+            y = noteHeight
         else
             connectorCount = 0
             questLines:Hide()
@@ -1015,6 +1134,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
                     y = layoutNoteRow(i, textWidth, y)
                 end
             end
+            noteWidth, noteHeight = textWidth, y
         end
         content:SetSize(textWidth, math.max(y, scrollHeight))
         scroll:UpdateScrollChildRect()
@@ -1025,7 +1145,12 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         scroll:SetVerticalScroll(offset)
         slider:SetShown(range > 0)
     end
-    window:SetScript("OnSizeChanged", function(self) self:layout() end)
+    window:SetScript("OnSizeChanged", function(self, width, height)
+        if not resizeElapsed then self:layout(); return end
+        -- Clip immediately, but coalesce expensive link wrapping while dragging.
+        scroll:SetSize(math.max(70, width - 42), math.max(1, height - 74))
+        resizePending = true
+    end)
 
     local function setFolded(folded)
         anchorTopLeft(window)
@@ -1089,8 +1214,11 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         self:RegisterEvent("SPELL_DATA_LOAD_RESULT")
         self:RegisterEvent("MOUNT_JOURNAL_SEARCH_UPDATED")
         self:RegisterEvent("RECEIVED_ACHIEVEMENT_LIST")
+        self:RegisterEvent("CRITERIA_UPDATE")
+        self:RegisterEvent("ACHIEVEMENT_EARNED")
         self:RegisterEvent("PLAYER_ENTERING_WORLD")
         self:RegisterEvent("BAG_UPDATE_DELAYED")
+        self:RegisterEvent("CURRENCY_DISPLAY_UPDATE")
         self:RegisterEvent("QUEST_DATA_LOAD_RESULT")
         self:RegisterEvent("QUEST_LOG_UPDATE")
         self:RegisterEvent("QUEST_TURNED_IN")
@@ -1104,24 +1232,27 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     end)
     window:SetScript("OnEvent", function(self, event, id, success)
         if not self.guide then return end
+        local criteriaChanged = self.hasLiveCriteria and (event == "CRITERIA_UPDATE" or event == "ACHIEVEMENT_EARNED"
+            or event == "RECEIVED_ACHIEVEMENT_LIST")
+        if event == "RECEIVED_ACHIEVEMENT_LIST" then invalidate("achievement") end
         if self.guide.collection and (event == "QUEST_LOG_UPDATE" or event == "QUEST_TURNED_IN"
-            or event == "PLAYER_ENTERING_WORLD") and not self.collectionQueued then
+            or event == "PLAYER_ENTERING_WORLD" or criteriaChanged) then
             self.collectionQueued = true
-            C_Timer.After(0, function()
-                self.collectionQueued = nil
-                if self:IsShown() and self.guide.collection then
-                    readCollectionProgress()
-                    refreshQuestRows()
-                    self:layout()
-                end
-            end)
+            queueLayout()
         end
-        if event == "QUEST_LOG_UPDATE" or event == "QUEST_TURNED_IN" or event == "BAG_UPDATE_DELAYED" then
-            if self.hasQuestProgress and not self.questProgressQueued then
+        if event == "QUEST_LOG_UPDATE" or event == "QUEST_TURNED_IN" or event == "BAG_UPDATE_DELAYED"
+            or event == "CURRENCY_DISPLAY_UPDATE" or (criteriaChanged and not self.guide.collection) then
+            local linked = references.quest and (event == "QUEST_LOG_UPDATE" or event == "QUEST_TURNED_IN")
+                and (atlas.guideAutoMarksEnabled() or atlas.warbandQuestProgressEnabled())
+            local refresh = self.hasQuestProgress and event ~= "CURRENCY_DISPLAY_UPDATE"
+                or self.hasLiveProgress and atlas.guideAutoMarksEnabled() or linked
+            if refresh and not self.questProgressQueued then
                 self.questProgressQueued = true
                 C_Timer.After(0, function()
                     self.questProgressQueued = nil
-                    if not self:IsShown() or not self.hasQuestProgress then return end
+                    if not self:IsShown() then return end
+                    refreshQuestLinks()
+                    if not (self.hasQuestProgress or self.hasLiveProgress) then return end
                     refreshMissingHeadings()
                     refreshCompletion()
                 end)
@@ -1129,13 +1260,16 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             return
         end
         if event == "MOUNT_JOURNAL_SEARCH_UPDATED" then invalidate("mount"); return end
-        if event == "RECEIVED_ACHIEVEMENT_LIST" then invalidate("achievement"); return end
-        if event == "PLAYER_ENTERING_WORLD" then invalidate("zone"); return end
+        if event == "PLAYER_ENTERING_WORLD" then invalidate("zone"); refreshQuestLinks(); return end
         if issecretvalue and (issecretvalue(id) or issecretvalue(success)) then return end
         if type(id) ~= "number" or success ~= true then return end
         if event == "ITEM_DATA_LOAD_RESULT" then invalidate("item", id); return end
         if event == "SPELL_DATA_LOAD_RESULT" then invalidate("spell", id); return end
         if event == "QUEST_DATA_LOAD_RESULT" then
+            if references.quest and references.quest[id] then
+                questMarks[id] = atlas.guideQuestLinkState(id, {})
+                if self.hasLiveProgress and atlas.guideAutoMarksEnabled() then refreshQuestRows() end
+            end
             invalidate("quest", id)
             if not self.hasQuestProgress then return end
             local observation, changed = {}, false
@@ -1196,19 +1330,23 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             if row.body then row.body:Hide() end
         end
         rows, self.sizeKey = newRows, sizeKey
-        references = {}
+        references, questMarks = {}, {}
         self.guide, self.mount, content.guideMount = guide, mount, mount
         self.hasQuestProgress = progressView
+        self.hasLiveProgress = false
+        self.hasLiveCriteria = false
         missingHeadings = progressView and {} or nil
         local english = atlas.getLocale() ~= "ruRU"
         local points = atlas.mountGuidePoints(mount)
         openCollectionList = nil
         local groups = guide.collection and guide.collection.groups
         for _, header in ipairs(collectionHeaders) do header.button:Hide() end
-        if introduction then introduction:Hide() end
+        if introduction.body then introduction.body:Hide() end
         if groups then
-            introduction = introduction or ui.text(content, 8, 0, 1, 1, 14, "", ui.paper, true)
-            introduction.atlasWrapLinks = true
+            introduction.body = introduction.body or ui.text(content, 8, 0, 1, 1, 14, "", ui.paper, true)
+            introduction.body.atlasWrapLinks = true
+            introduction.section, introduction.caption = guide.collection, nil
+            indexReferences(introduction, points)
             for i = 1, #groups + 1 do
                 local header = collectionHeaders[i] or makeCollectionHeader(i)
                 collectionHeaders[i] = header
@@ -1231,6 +1369,14 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             local row = rows[i] or (progressView and makeQuestNode() or makeRow(i))
             rows[i], row.caption, expanded[i] = row, nil, false
             row.section, row.group, row.collected, row.linkHovered = section, nil, nil, nil
+            -- Intro paragraphs are collection lines too, even without a waypoint group.
+            row.collectionLine = groups ~= nil
+            if not progressView and not groups then setStepClicks(row) end
+            if section.liveProgress and not groups then self.hasLiveProgress = true end
+            if (section.liveProgress or groups) and (section.completionCriterion
+                or section.completionAchievement or section.completionAllAchievements) then
+                self.hasLiveCriteria = true
+            end
             if not progressView then
                 for _, region in ipairs({ row.number, row.heading, row.background, row.hover, row.mark }) do
                     region:SetShown(not groups)
@@ -1242,12 +1388,13 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
                 row.group = group
                 if i == group.last then groupIndex = groupIndex + 1 end
             end
-            if not progressView then indexReferences(i, section, points) end
+            if not progressView then indexReferences(row, points) end
             row.guidePoints, row.guidePointIndices = nil, nil
             row.progressQuest = progressView and section.progressQuest or nil
             row.progressAlternatives = progressView and section.progressAlternatives or nil
-            row.point = points and row.progressQuest and points[row.progressQuest.point]
-            if row.progressQuest and not row.point then
+            local navigation = not guide.displayFaction and row.progressQuest
+            row.point = navigation and points and points[navigation.point]
+            if navigation and not row.point then
                 for _, point in ipairs((atlas.questGiverWaypoints or {})[row.progressQuest.id] or {}) do
                     if not point.faction or UnitFactionGroup("player") == point.faction then
                         row.point = point
@@ -1257,19 +1404,20 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             end
             row.button:Show()
             if progressView then readQuestHeading(i)
-            else row.heading:SetText(english and section.englishTitle or section.title) end
+            else row.heading:SetText(atlas.covenantLabels(english and section.englishTitle or section.title)) end
             if not groups then
                 local complete = updateRowCompletion(row, observation)
                 if not progressView and not complete and not firstIncomplete then firstIncomplete = i end
             end
         end
+        refreshQuestLinks()
         if groups then
-            readCollectionProgress()
-            refreshQuestRows()
+            refreshCollection()
         elseif not progressView then
             expanded[firstIncomplete or 1] = true
         end
         self:Show()
+        self:Raise()
         if missingHeadings and next(missingHeadings) then
             local selection = missingHeadings
             C_Timer.After(2, function()

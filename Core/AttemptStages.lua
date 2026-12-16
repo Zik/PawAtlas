@@ -1,6 +1,8 @@
 local _, atlas = ...
 local events = CreateFrame("Frame")
 local stages, bags, pendingUses, itemSpells = {}, {}, {}, {}
+local changedBag, recheckAllBags
+local unconfirmedBags = {}
 local stagesByMethod, npcStages, specialSpells = {}, {}, {}
 local encounterStages, useStages, mapVisits, gossipStages, archaeologyRaces = {}, {}, {}, {}, {}
 local objectNodes = {}
@@ -113,8 +115,13 @@ local function eligible(definition, heldBeforeLoot, ignoreHeldItem)
     end
     if definition.requiredRenown then
         local requirement = definition.requiredRenown
-        local info = C_MajorFactions and safe(C_MajorFactions.GetMajorFactionData, requirement.factionID)
-        if type(info) ~= "table" or not number(info.renownLevel) or info.renownLevel < requirement.level then return false end
+        local api = C_MajorFactions
+        local level = api and safe(api.GetCurrentRenownLevel, requirement.factionID)
+        if not number(level) then
+            local info = api and safe(api.GetMajorFactionData, requirement.factionID)
+            level = type(info) == "table" and info.renownLevel
+        end
+        if not number(level) or level < requirement.level then return false end
     end
     for _, quest in ipairs(definition.requiresCompletedQuestId or {}) do
         if not (C_QuestLog and safe(C_QuestLog.IsQuestFlaggedCompleted, quest)) then return false end
@@ -653,7 +660,9 @@ function atlas.captureMountAcquisition(mount)
     if saved or islandMount(mount.id) or timeRiftSource(mount.id) then return saved end
     local definitions = atlas.attemptStages[mount.id]
     local reward = definitions and definitions.reward
-    if reward and (reward.unverifiedEligibility or reward.requiresLootSource) then return end
+    -- A chest reward may also be purchased. Only a receipt paired with a
+    -- counted opening can identify its winning roll.
+    if reward and (reward.unverifiedEligibility or reward.requiresLootSource or reward.deferNodeName) then return end
     local guaranteed = atlas.guaranteedRewards and atlas.guaranteedRewards[mount.id]
     local reagent = guaranteed and guaranteed.reagent
     -- A quest starter or egg has a different roll from learning the mount.
@@ -800,9 +809,15 @@ local function waitingForContainer(key, awaitBagUpdate)
     return false
 end
 
+function atlas.hasPendingNodeLoot()
+    return cast ~= nil and cast.pendingNodes ~= nil and not cast.lootHasSource and not lootCounted
+end
+
 function atlas.mountLootAttemptsPending(id)
     if timeRiftSource(id) and timeRifts.receiptPending(id) then return true end
     local reward = atlas.attemptStages[id] and atlas.attemptStages[id].reward
+    local node = atlas.hasPendingNodeLoot() and cast.pendingNodes[reward]
+    if node and node.receipt then return true end
     local receipts = npcItemLoot.routeReceipts
     local receipt = reward and reward.requiresLootSource and receipts and receipts[reward.item]
     if lootChatOpen and receipt and receipt.expires > now() then return true end
@@ -969,6 +984,23 @@ local function onItemReceived(message, lineID)
         local waiting = waitingForContainer(key, island)
         if timeRiftSource(id) then
             if quantity or pushed then timeRifts.receive(item, quantity ~= nil) end
+        elseif owner.node then
+            -- Manual looting can leave the window open long past the generic
+            -- receipt timer. Keep this receipt with its own opening instead.
+            local reserved = cast and cast.pendingNodes and cast.pendingNodes[owner.node]
+            local recent = not (npcItemLoot.closed and cast) and npcItemLoot.expires and npcItemLoot.expires > now()
+            local loot = reserved or (lootChatOpen or recent) and npcItemLoot.items[key]
+            if firstReceipt and quantity and not loot and not itemLootOpen and not lootCounted
+                and not (cast and cast.lootHasSource) then
+                -- Autoloot chat can precede the first loot event by a frame.
+                loot = { expires = now() + .1 }
+                npcItemLoot.earlyNodes = npcItemLoot.earlyNodes or {}
+                npcItemLoot.earlyNodes[owner.node] = loot
+            end
+            if firstReceipt and quantity and loot and not loot.receipt then
+                loot.receipt = { item = item, time = serverTime(), confirmedLoot = true }
+                settleNPCItemReceipt(key, loot)
+            end
         elseif owner.requiresLootSource then
             if firstReceipt and quantity and not itemLootOpen and (lootChatOpen or npcItemLoot.expires and npcItemLoot.expires > now()) then
                 local receipts = npcItemLoot.routeReceipts or {}
@@ -1396,6 +1428,13 @@ local function cooldownAvailable(character, definition)
     return false
 end
 
+local function nodeLootRecord(variant)
+    local reserved = cast and cast.pendingNodes and cast.pendingNodes[variant]
+    if reserved then return reserved end
+    local early = npcItemLoot.earlyNodes and npcItemLoot.earlyNodes[variant]
+    return early and early.expires > now() and early or {}
+end
+
 local function increment(entry, variant, amount, credited, character, fromLoot, loot, silent, covered)
     character = character or record()
     if not character or not eligible(variant, loot and loot.heldBeforeLoot)
@@ -1438,9 +1477,15 @@ local function increment(entry, variant, amount, credited, character, fromLoot, 
         if not credited then atlas.recordBrokerAttempt(targets) end
     end
     local count = rift and atlas.rawStageAttempts(definition.key) or total(definition.key)
+    if fromLoot and variant.deferNodeName then
+        -- Reuse the loot window's successful total for chat arriving after close.
+        loot = nodeLootRecord(variant)
+        npcItemLoot.items[definition.key] = loot
+        npcItemLoot.expires = now() + npcLootReceiptWindow
+    end
     if loot then
         loot.attempts = count
-        if not lootChatOpen then settleNPCItemReceipt(definition.key, loot) end
+        if variant.deferNodeName or not lootChatOpen then settleNPCItemReceipt(definition.key, loot) end
     end
     if rift and method == "USE" then
         timeRifts.countBox(id, count, amount)
@@ -1651,6 +1696,7 @@ local function buildStages()
                     local owners = acquisitionItems[definition.item] or {}
                     acquisitionItems[definition.item] = owners
                     owners[definition.key] = { mount = counterMount,
+                        node = definition.deferNodeName and definition,
                         npcUnique = role == "item" and definition.method == "NPC" and definition.unique,
                         requiresLootSource = definition.requiresLootSource,
                         required = role == "item" and definition.required and definition.required > 1 and definition.required or nil }
@@ -1875,23 +1921,69 @@ local function beginBlockedInteraction(kind)
 end
 
 local function refreshBagBaseline()
+    changedBag, recheckAllBags, unconfirmedBags = nil, true, {}
     for item in pairs(useStages) do
+        local previous = bags[item]
         bags[item] = itemCount(item) or false
+        -- A vendor purchase can be the first time its use spell is available.
+        if (previous == 0 or previous == false) and bags[item] and bags[item] > 0 then resolveItemSpell(item) end
     end
 end
 
-local function scanBags(items, onlyDecreases)
-    local time, allowed = now(), not blocked()
+-- A previously absent box can only appear in a changed bag. Use slot IDs
+-- solely to discover those additions. Unreadable/uncached occupied slots
+-- invalidate the filter, leaving GetItemCount authoritative for every box.
+local function containersInBag(bag)
+    local slots = C_Container.GetContainerNumSlots(bag)
+    if not number(slots) or slots == 0 then return end
+    local absent = 0
+    for _, count in pairs(bags) do
+        if count == 0 then absent = absent + 1 end
+    end
+    if slots + 2 >= absent then return end
+    local free = C_Container.GetContainerNumFreeSlots(bag)
+    if not number(free) then return end
+    local found = {}
+    for slot = 1, slots do
+        local item = C_Container.GetContainerItemID(bag, slot)
+        if not readable(item) then return end
+        if item == nil then free = free - 1
+        elseif not number(item) or item == 0 then return
+        elseif useStages[item] then found[item] = true end
+    end
+    if free == 0 then return found end
+end
+
+local function scanBags(items, onlyDecreases, bag)
+    -- Blocked interactions discard pending uses and rebase on close.
+    if blocked() then return end
+    local additions = bag and C_Container and safe(containersInBag, bag)
+    -- Counts may lag a purchase or a batch whose changed slots were unreadable.
+    local fullScan = recheckAllBags or not additions
+    if not onlyDecreases then recheckAllBags = bag ~= nil and not additions end
+    local time = now()
     local credited = {}
     for item in pairs(items) do
         local previous, uses = bags[item], pendingUses[item]
         local explicit = hasPendingUse(item, time)
         local itemLoot = itemLootUntil > time and not itemLootSettled
         local current
-        if not onlyDecreases or ((explicit or itemLoot) and number(previous) and previous > 0) then current = itemCount(item) end
+        if onlyDecreases then
+            if (explicit or itemLoot) and number(previous) and previous > 0 then current = itemCount(item) end
+        elseif fullScan or previous ~= 0 or additions[item] then
+            current = itemCount(item)
+            -- A visible box can precede its count. Retry across unrelated bags
+            -- until the count arrives or the original bag no longer shows it.
+            if previous == 0 or previous == false then
+                if current and current > 0 then unconfirmedBags[item] = nil
+                elseif additions and additions[item] then unconfirmedBags[item] = bag
+                elseif additions and unconfirmedBags[item] == bag then unconfirmedBags[item] = nil end
+                if current == nil or unconfirmedBags[item] then bags[item], current = false, nil end
+            end
+        end
         if current ~= nil then
             bags[item] = current
-            if allowed and number(previous) and current < previous and (explicit or itemLoot) then
+            if number(previous) and current < previous and (explicit or itemLoot) then
                 local cursor, heldItem = safe(GetCursorInfo)
                 if cursor == "item" and number(heldItem) and heldItem == item then
                     pendingUses[item] = nil
@@ -2125,7 +2217,7 @@ end
 
 local function prepareNPCItemLoot()
     if npcItemLoot.closed or (not lootChatOpen and npcItemLoot.expires and npcItemLoot.expires <= now()) then
-        creatureLoot, npcItemLoot = nil, { items = {} }
+        creatureLoot, npcItemLoot = nil, { items = {}, earlyNodes = npcItemLoot.earlyNodes }
     end
 end
 
@@ -2268,27 +2360,29 @@ local function finishCreatureLoot()
     if character then recordStageCreatureLoot({ [loot.guid] = loot.npc }, character, serverTime()) end
 end
 
-local function onNodeLoot(character, objects, knownObject, fromCreature, time, worldLootOpened, hasSlots, hasSource)
+local function onNodeLoot(character, objects, knownObject, time, worldLootOpened, hasSlots, hasSource)
     local gathering = cast and cast.expires > now() and cast.kind ~= "Fishing"
+    -- A loot window can outlive the cast. Late source evidence still wins.
+    if cast and cast.pendingNodes and hasSource then cast.lootHasSource = true end
     if not gathering and not knownObject then return false end
 
     local opening = gathering and isOpening(cast.kind)
-    local hasObject, seen = next(objects) ~= nil, character.stageLootGUIDs
+    local seen = character.stageLootGUIDs
     if opening then
-        cast.lootCreature = cast.lootCreature or fromCreature
-        cast.lootObject = cast.lootObject or hasObject
         cast.lootOpened = cast.lootOpened or worldLootOpened
         cast.lootHasSlots = cast.lootHasSlots or hasSlots
-        cast.lootHasSource = cast.lootHasSource or hasSource
+        cast.lootHasSource = cast.lootHasSource or hasSource or next(objects) ~= nil
     end
     -- A name confirmed at START also works with autoloot at LOOT_READY.
     -- A dispatch or earlier hover name needs explicit world loot.
-    local namedOpening = opening and cast.finished and cast.lootHasSlots and (cast.namedAtStart or cast.lootOpened)
-        and not cast.lootCreature and cast.node
-    if namedOpening and not cast.lootHasSource and atlas.recordBossRewardLoot then
+    local pendingName = opening and cast.lootHasSlots and not cast.lootHasSource and cast.node
+    local namedOpening = pendingName and cast.finished and (cast.namedAtStart or cast.lootOpened)
+    if namedOpening and atlas.recordBossRewardLoot then
         atlas.recordBossRewardLoot(character, objects, {}, time, cast.node)
     end
-    if not lootCounted and (knownObject or namedOpening) then
+    -- Save the loot check while slots are readable, even if the opening
+    -- finishes later. Several chests with different rewards share one name.
+    if not lootCounted and (knownObject or pendingName) then
         lootCounted = apply("SPECIAL", function(v)
             if not v.nodes then return false end
             if knownObject then
@@ -2296,16 +2390,17 @@ local function onNodeLoot(character, objects, knownObject, fromCreature, time, w
                 -- or opening-cast event is missing.
                 for key, id in pairs(objects) do
                     if contains(v.objects, id) and (not number(seen[key]) or seen[key] <= time) then
-                        return lootMatches(v)
+                        return (cast and cast.pendingNodes and cast.pendingNodes[v]) or lootMatches(v)
                     end
                 end
                 return false
             end
-            if cast.lootObject and v.objects then return false end
-            for key in pairs(objects) do
-                if number(seen[key]) and seen[key] > time then return false end
-            end
-            return nodeMatches(v.nodes, cast.node) and lootMatches(v)
+            if not namedOpening and not v.deferNodeName then return false end
+            if not nodeMatches(v.nodes, pendingName) or not lootMatches(v) then return false end
+            if not v.deferNodeName then return true end
+            cast.pendingNodes = cast.pendingNodes or {}
+            cast.pendingNodes[v] = nodeLootRecord(v)
+            return false
         end, nil, nil, character, true)
     end
     -- A node already counted by name can gain its GUID in LOOT_OPENED.
@@ -2315,6 +2410,16 @@ local function onNodeLoot(character, objects, knownObject, fromCreature, time, w
         end
     end
     return gathering -- Skinning/mining/opening is not another NPC or zone kill.
+end
+
+local function finishNodeLoot()
+    if lootCounted or itemLootOpen or blocked() or not cast or not cast.pendingNodes or cast.lootHasSource
+        or not cast.finished or not (cast.namedAtStart or cast.lootOpened) then return end
+    -- No source arrived in this loot window. Apply the confirmed name once,
+    -- with the same eligibility checks and shared opportunity locks as an ID.
+    apply("SPECIAL", function(v)
+        return cast.pendingNodes[v] and nodeMatches(v.nodes, cast.node)
+    end, nil, nil, nil, true)
 end
 
 local function onLoot(worldLootOpened, autoloot)
@@ -2377,7 +2482,7 @@ local function onLoot(worldLootOpened, autoloot)
         end
     end
     if atlas.recordBossRewardLoot then atlas.recordBossRewardLoot(character, objects, creatures, time) end
-    if onNodeLoot(character, objects, knownObject, next(creatures) ~= nil, time, worldLootOpened, slots > 0, hasSource) then return end
+    if onNodeLoot(character, objects, knownObject, time, worldLootOpened, slots > 0, hasSource) then return end
     recordStageCreatureLoot(creatures, character, time)
 end
 
@@ -2780,8 +2885,8 @@ function atlas.initializeAttemptStages()
             end)
         end
     end
-    for _, name in ipairs({ "LOOT_READY", "LOOT_OPENED", "LOOT_CLOSED", "BAG_UPDATE_DELAYED",
-        "CURSOR_CHANGED",
+    for _, name in ipairs({ "LOOT_READY", "LOOT_OPENED", "LOOT_CLOSED", "LOOT_SLOT_CHANGED", "LOOT_SLOT_CLEARED", "BAG_UPDATE_DELAYED",
+        "CURSOR_CHANGED", "BAG_UPDATE",
         "PLAYER_ENTERING_WORLD", "RESEARCH_ARTIFACT_COMPLETE", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE",
         "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "QUEST_TURNED_IN", "QUEST_LOG_UPDATE",
         "ENCOUNTER_END", "BOSS_KILL", "GOSSIP_SHOW", "GOSSIP_CLOSED", "ZONE_CHANGED_NEW_AREA", "UPDATE_MOUSEOVER_UNIT",
@@ -2798,8 +2903,6 @@ function atlas.initializeAttemptStages()
         events:RegisterEvent("CHALLENGE_MODE_START")
         events:RegisterEvent("CHALLENGE_MODE_RESET")
         events:RegisterEvent("CHALLENGE_MODE_COMPLETED")
-        events:RegisterEvent("LOOT_SLOT_CHANGED")
-        events:RegisterEvent("LOOT_SLOT_CLEARED")
     end
     for _, name in ipairs({ "UNIT_SPELLCAST_SENT", "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_SUCCEEDED",
         "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_FAILED_QUIET", "UNIT_SPELLCAST_INTERRUPTED" }) do
@@ -2863,12 +2966,15 @@ events:SetScript("OnEvent", function(_, event, ...)
         end
     elseif event == "LOOT_SLOT_CHANGED" or event == "LOOT_SLOT_CLEARED" then
         courser.slotChanged((...), event == "LOOT_SLOT_CLEARED")
+        if cast and cast.pendingNodes and not lootCounted then onLoot() end
     elseif event == "LOOT_CLOSED" then
         courser.closeLoot()
         -- A bag update may have already confirmed the open. Only an unresolved
         -- item window or an explicit tracked use needs a follow-up read here.
         if itemLootOpen and not itemLootSettled then scanBags(useStages, true)
         elseif next(pendingUses) then scanBags(pendingUses, true) end
+        finishNodeLoot()
+        npcItemLoot.earlyNodes = nil
         finishCreatureLoot()
         observeLootQuests(not enteredWorld)
         if not npcItemLoot.closed then
@@ -2901,8 +3007,18 @@ events:SetScript("OnEvent", function(_, event, ...)
                 end)
             end
         end
+    elseif event == "BAG_UPDATE" then
+        local bag = ...
+        if not number(bag) or not NUM_TOTAL_BAG_FRAMES or bag > NUM_TOTAL_BAG_FRAMES
+            or (changedBag ~= nil and changedBag ~= bag) then
+            changedBag = false
+        else
+            changedBag = bag
+        end
     elseif event == "BAG_UPDATE_DELAYED" then
-        scanBags(useStages)
+        local bag = changedBag
+        changedBag = nil
+        scanBags(useStages, false, bag)
         finalizePendingAcquisitions(true)
     elseif event == "CHAT_MSG_LOOT" then onItemReceived((...), select(11, ...))
     elseif event == "SHOW_LOOT_TOAST" then

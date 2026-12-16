@@ -32,6 +32,22 @@ function atlas.expeditionSettings()
     return saved.expeditionEnabled == true, saved.expeditionPinned == true, transparency(saved.expeditionTransparency)
 end
 
+local function shouldShowTracker()
+    local saved = settings()
+    if not saved or saved.expeditionEnabled ~= true then return false end
+    if saved.expeditionHideCombat == true and InCombatLockdown and InCombatLockdown() then return false end
+    if IsInInstance and (saved.expeditionHideRaid == true or saved.expeditionHideDungeon == true
+        or saved.expeditionHideArena == true) then
+        local _, kind = IsInInstance()
+        if not (issecretvalue and issecretvalue(kind)) then
+            if kind == "raid" and saved.expeditionHideRaid == true then return false end
+            if kind == "party" and saved.expeditionHideDungeon == true then return false end
+            if kind == "arena" and saved.expeditionHideArena == true then return false end
+        end
+    end
+    return true
+end
+
 function atlas.setExpeditionEnabled(value)
     local enabled = value == true
     settings(true).expeditionEnabled = enabled
@@ -104,10 +120,15 @@ function atlas.setExpeditionSize(width, height)
     applySharedSize()
 end
 
-function atlas.resetExpeditionSize()
+-- A profile can target a larger screen. Only the displayed size is clamped.
+function atlas.restoreExpeditionSize(width, height)
     local saved = settings()
-    if saved then saved.expeditionWidth, saved.expeditionHeight = nil, nil end
+    if saved then saved.expeditionWidth, saved.expeditionHeight = width, height end
     applySharedSize()
+end
+
+function atlas.resetExpeditionSize()
+    atlas.restoreExpeditionSize(nil, nil)
 end
 
 function atlas.updateExpeditionAutoHeight(count)
@@ -207,9 +228,8 @@ local function applyPin(frame, pinned)
     end
     frame:SetResizable(not pinned)
     frame.resizeHandle:SetShown(not pinned)
-    ui.setIcon(frame.lockIcon, pinned and "Lock" or "Unlock")
-    frame.lockIcon:SetDesaturated(true)
-    frame.lockIcon:SetVertexColor(unpack(pinned and ui.gold or ui.muted))
+    ui.setIcon(frame.lockIcon, pinned and "Settings\\locked" or "Settings\\unlocked")
+    frame.lockIcon:SetAlpha(pinned and 1 or .8)
 end
 
 function atlas.setExpeditionPinned(value)
@@ -282,6 +302,7 @@ function atlas.planTargetSummary(mount, stageKey)
     local perAttempt, cumulative, attempts = atlas.dropProbability(mount)
     local reward = atlas.guaranteedRewards and atlas.guaranteedRewards[mount.id]
     local condition = reward and (atlas.getLocale() == "enUS" and reward.englishCondition or L(reward.condition))
+    if condition then condition = atlas.covenantLabels(condition) end
     local item = atlas.itemAttemptProgress(mount)
     local itemStats = item and (item.attempts ~= nil or item.perAttempt ~= nil)
     if item and (item.collection or item.collected ~= nil or (itemStats and (reward or not perAttempt))) then
@@ -428,7 +449,7 @@ function atlas.createExpeditionWindow(name, onTargetClick)
     frame:SetFrameStrata("LOW")
     frame:SetClampedToScreen(true)
     frame:SetMovable(true)
-    frame:EnableMouse(true)
+    ui.captureWindowMouse(frame)
     frame.background = CreateFrame("Frame", nil, frame)
     frame.background:SetAllPoints(frame)
     frame.background:SetFrameLevel(frame:GetFrameLevel())
@@ -450,7 +471,7 @@ function atlas.createExpeditionWindow(name, onTargetClick)
     paw:SetScript("OnClick", function(_, button)
         if button ~= "LeftButton" then return end
         if frame ~= tracker then frame:Hide() end
-        MountAtlasWindow:Show()
+        atlas.showWindow()
     end)
     frame.title = ui.text(grip, 45, 6, width - 91, 31, 17, "", ui.gold)
     frame.title.atlasGameText = true
@@ -481,20 +502,20 @@ function atlas.createExpeditionWindow(name, onTargetClick)
     local lock = CreateFrame("Button", nil, frame)
     lock:SetSize(26, 26)
     lock:SetPoint("TOPRIGHT", frame, "TOPRIGHT", -11, -9)
-    frame.lockIcon = ui.icon(lock, 5, 5, 16, "Unlock")
+    frame.lockIcon = ui.icon(lock, 4, 4, 18, "Settings\\unlocked")
     lock:SetScript("OnClick", function()
         local _, pinned = atlas.expeditionSettings()
         atlas.setExpeditionPinned(not pinned)
     end)
     lock:SetScript("OnEnter", function(self)
-        frame.lockIcon:SetVertexColor(unpack(ui.gold))
+        frame.lockIcon:SetAlpha(1)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         ui.tooltipTitle(L("Закрепление"))
         GameTooltip:Show()
     end)
     local function leaveLock(self)
         local _, pinned = atlas.expeditionSettings()
-        frame.lockIcon:SetVertexColor(unpack(pinned and ui.gold or ui.muted))
+        frame.lockIcon:SetAlpha(pinned and 1 or .8)
         if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end
     lock:SetScript("OnLeave", leaveLock)
@@ -642,8 +663,7 @@ function atlas.createExpeditionWindow(name, onTargetClick)
 end
 
 function atlas.refreshExpeditionTracker()
-    local enabled = atlas.expeditionSettings()
-    if not enabled then
+    if not shouldShowTracker() then
         events:UnregisterEvent(journalEvent)
         events:UnregisterEvent(bagsEvent)
         if tracker then tracker:Hide() end
@@ -664,6 +684,12 @@ function atlas.refreshExpeditionTracker()
     tracker:Show()
 end
 
+function atlas.refreshExpeditionVisibility()
+    if shouldShowTracker() ~= (tracker and tracker:IsShown() or false) then
+        atlas.refreshExpeditionTracker()
+    end
+end
+
 function atlas.queueExpeditionTrackerRefresh()
     if queued or not atlas.expeditionSettings() then return end
     queued = true
@@ -674,9 +700,11 @@ function atlas.queueExpeditionTrackerRefresh()
 end
 
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("PLAYER_REGEN_DISABLED")
+events:RegisterEvent("PLAYER_REGEN_ENABLED")
 events:RegisterEvent("DISPLAY_SIZE_CHANGED")
 events:RegisterEvent("UI_SCALE_CHANGED")
-events:SetScript("OnEvent", function(self, event)
+events:SetScript("OnEvent", function(_, event)
     if event == "DISPLAY_SIZE_CHANGED" or event == "UI_SCALE_CHANGED" then
         for _, frame in ipairs(windows) do
             stopResizing(frame)
@@ -690,8 +718,9 @@ events:SetScript("OnEvent", function(self, event)
                 break
             end
         end
-    else
-        if event == "PLAYER_ENTERING_WORLD" then self:UnregisterEvent(event) end
+    elseif event == journalEvent or (event == "PLAYER_ENTERING_WORLD" and not tracker) then
         atlas.queueExpeditionTrackerRefresh()
+    else
+        atlas.refreshExpeditionVisibility()
     end
 end)

@@ -1,6 +1,55 @@
 local _, atlas = ...
 local ui, L = atlas.ui, atlas.L
 
+local function makeSkipHint(parent, caption, top, width)
+    local row = ui.place(CreateFrame("Frame", nil, parent), parent, 0, top, width, 20)
+    row:EnableMouse(true)
+    row:Hide()
+    local icon = row:CreateTexture(nil, "ARTWORK")
+    icon:SetTexture("Interface\\Common\\Help-i")
+    local reveal = icon:CreateAnimationGroup()
+    local fade = reveal:CreateAnimation("Alpha")
+    fade:SetFromAlpha(0)
+    fade:SetToAlpha(1)
+    fade:SetDuration(.12)
+    fade:SetSmoothing("OUT")
+
+    local function hideTooltip(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end
+    row:SetScript("OnEnter", function(self)
+        if not self.reasons then return end
+        GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        ui.tooltipTitle(L("Пропущено: %d", self.count), unpack(ui.gold))
+        local function reason(key, label)
+            local count = self.reasons[key]
+            if count and count > 0 then
+                GameTooltip:AddDoubleLine(L(label), tostring(count), ui.paper[1], ui.paper[2], ui.paper[3], unpack(ui.gold))
+            end
+        end
+        reason("duplicate", "Повторы в коде")
+        reason("unknown", "Нет в журнале транспорта")
+        reason("excluded", "Исключены из каталога")
+        reason("unavailable", "Нет подходящего источника для плана")
+        GameTooltip:Show()
+    end)
+    row:SetScript("OnLeave", hideTooltip)
+    row:SetScript("OnHide", hideTooltip)
+    function row:update(result)
+        reveal:Stop()
+        hideTooltip(self)
+        self.count = result and result.skipped or 0
+        self.reasons = self.count > 0 and result.skipReasons or nil
+        self:SetShown(self.reasons ~= nil)
+        if self.reasons then
+            icon:ClearAllPoints()
+            ui.place(icon, self, math.ceil(caption:GetStringWidth()) + 4, 2, 16, 16)
+            reveal:Play()
+        end
+    end
+    return row
+end
+
 function atlas.makePlanSharing(parent, changed)
     local width, height, inset = 692, 296, 24
     local leftWidth, right = 314, 380
@@ -142,10 +191,11 @@ function atlas.makePlanSharing(parent, changed)
     name.nextEditBox, name.previousEditBox = input, input
     input.nextEditBox, input.previousEditBox = name, name
     local stats = ui.place(CreateFrame("Frame", nil, import), import, right, 172, rightWidth, 60)
-    local totals = {}
+    local totals, skipHint = {}
     for i, label in ipairs({ "К импорту", "Уже в коллекции", "Пропущено" }) do
         local top = (i - 1) * 20
-        ui.text(stats, 0, top, rightWidth - 60, 20, 14, label, i == 1 and ui.paper or ui.muted)
+        local caption = ui.text(stats, 0, top, rightWidth - 60, 20, 14, label, i == 1 and ui.paper or ui.muted)
+        if i == 3 then skipHint = makeSkipHint(stats, caption, top, rightWidth) end
         totals[i] = ui.text(stats, rightWidth - 60, top, 60, 20, 14, "", i == 1 and ui.gold or ui.paper)
         totals[i]:SetJustifyH("RIGHT")
     end
@@ -156,6 +206,7 @@ function atlas.makePlanSharing(parent, changed)
         totals[1]:SetText(result and tostring(#result.ids) or "—")
         totals[2]:SetText(result and tostring(result.collected) or "—")
         totals[3]:SetText(result and tostring(result.skipped) or "—")
+        skipHint:update(result)
     end
     local confirmImport = ui.action(import, right, 240, rightWidth, 32, "Импортировать", nil, function()
         local id, imported = atlas.importPlan(input:GetText(), name:GetText())
@@ -311,6 +362,7 @@ function atlas.makePlanSharing(parent, changed)
     overlay:SetScript("OnHide", function()
         revision = revision + 1
         lastInputValue = nil
+        skipHint:update()
         code:ClearFocus(); input:ClearFocus(); name:ClearFocus(); planName:ClearFocus()
         profile, activeOnOpen = nil, nil
     end)

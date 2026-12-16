@@ -224,13 +224,16 @@ table.remove(calendarRows,1)
 callback(nil,"CALENDAR_UPDATE_EVENT_LIST");flush()
 assert(#messages==7,"an overlapping alias alone cannot repeat the announcement")
 
-calendarRows = { { id=1808, name="WoW's 22nd Anniversary" } }
+calendarRows = { { id=1587, name="Regional anniversary" } }
 local faction="Alliance"
 function UnitFactionGroup() return faction end
 collected[286],collected[287],loaded[43959],loaded[44083]=false,false,true,true
 callback(nil,"CALENDAR_UPDATE_EVENT_LIST");flush()
 assert(#messages==8 and messages[8]:find("|Hitem:43959:",1,true),
     "an Alliance character only receives the Alliance version of the mount")
+table.insert(calendarRows, { id=1808, name="WoW's 22nd Anniversary" })
+callback(nil,"CALENDAR_UPDATE_EVENT_LIST");flush()
+assert(#messages==8 and atlas.anniversaryActive(), "regional and numbered anniversaries announce one occurrence")
 faction="Horde"
 callback(nil,"CALENDAR_UPDATE_EVENT_LIST");flush()
 assert(#messages==9 and messages[9]:find("|Hitem:44083:",1,true),
@@ -593,7 +596,9 @@ do
         end
     end
     assert(atlas.activeMountHoliday({ id = 781, spell = 1 }) == nil, "the calendar reward requires its exact spell")
-    read({ { id = 1704 }, { id = 1808 } })
+    read({ { id = 1704 }, { id = 1706 }, { id = 1708 }, { id = 1710 } })
+    assert(not atlas.activeVendorHolidays()[1703] and active() == nil, "gaps between regional IDs are not Shadowlands weeks")
+    read({ { id = 1705 }, { id = 1808 } })
     weeks = atlas.activeVendorHolidays()
     assert(weeks[1703] and weeks[1808], "overlapping weekly and holiday vendors keep their own calendar IDs")
     read({ { id = 999999, name = "Timewalking Dungeon Event" } })

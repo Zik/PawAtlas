@@ -282,26 +282,28 @@ local function journalInstanceReference(id, fallback)
     if EJ_GetInstanceInfo then
         local name, _, _, _, _, _, _, reference = EJ_GetInstanceInfo(id)
         local payload = type(reference) == "string" and reference:match("|H([^|]+)|h")
-        if payload and nativeJournalInstanceID(payload) == id then return reference end
-        if type(name) == "string" and name ~= "" then label = name end
+        if type(name) == "string" and name ~= "" and not name:find("[|\r\n]") then label = name end
+        if payload and nativeJournalInstanceID(payload) == id then return reference, label end
     end
 
     local linkTypes = Enum and Enum.JournalLinkTypes
     if not linkTypes or not linkTypes.Instance or not C_EncounterJournal or not C_EncounterJournal.GetEncounterJournalLink
-        or type(label) ~= "string" or label == "" or label:find("[|\r\n]") then return end
+        or type(label) ~= "string" or label == "" or label:find("[|\r\n]") then return nil, label end
     local reference = C_EncounterJournal.GetEncounterJournalLink(linkTypes.Instance, id, label, 0)
     local payload = type(reference) == "string" and reference:match("|H([^|]+)|h")
-    if payload and nativeJournalInstanceID(payload) == id then return reference end
+    if payload and nativeJournalInstanceID(payload) == id then return reference, label end
+    return nil, label
 end
 
-function atlas.sourceJournalInstanceLink(id, label)
+function atlas.sourceJournalInstanceLink(id, label, preferNative)
     id = positiveID(id)
     if not id or type(label) ~= "string" or label == "" or label:find("[|\r\n]") then return end
-    local reference = journalInstanceReference(id, label)
+    local reference, name = journalInstanceReference(id, label)
+    local caption = "[" .. (preferNative and name or label) .. "]"
     if reference then
-        return (reference:gsub("(|h).-|h", function(start) return start .. label .. "|h" end, 1))
+        return (reference:gsub("|h.-|h", function() return "|h" .. caption .. "|h" end, 1))
     end
-    return ("|cff66bbff|Hpawatlasjournal:%d|h%s|h|r"):format(id, label)
+    return ("|cff66bbff|Hpawatlasjournal:%d|h%s|h|r"):format(id, caption)
 end
 
 local function questReference(link, id, displayedText)
@@ -541,7 +543,7 @@ function atlas.linkSource(link, owner, displayedText)
     end
     if kind == "quest" then
         local reference = questReference(link, id, displayedText)
-        if reference then return insertLink(reference) end
+        if reference and sourceLabel(reference) ~= atlas.questPlaceholder(id) then return insertLink(reference) end
         if not (C_QuestLog and C_QuestLog.RequestLoadQuestByID) then return false end
         return awaitLink(id, owner, "QUEST_DATA_LOAD_RESULT")
     end
