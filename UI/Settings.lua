@@ -326,12 +326,9 @@ local function flag(key, default)
     end
 end
 
-local function texture(key)
-    return controls .. "Settings\\" .. key .. ".tga"
-end
 local function settingArt(parent, key, x, y, w, h)
     local icon = ui.place(parent:CreateTexture(nil, "ARTWORK"), parent, x, y, w, h)
-    icon:SetTexture(texture(key))
+    ui.setIcon(icon, "Settings\\" .. key)
     return icon
 end
 local function line(parent, x, y, w)
@@ -347,7 +344,7 @@ local function label(parent, x, y, w, h, size, text, color)
 end
 local switchDuration = .20
 local function makeSwitch(parent, x, y)
-    settingArt(parent, "off", x, y, 38, 20)
+    local base = settingArt(parent, "off", x, y, 38, 20)
     local track = settingArt(parent, "on", x, y, 38, 20)
     track:SetDrawLayer("ARTWORK",1)
     local knob = settingArt(parent, "inactive", x+2, y+2, 16, 16)
@@ -371,6 +368,8 @@ local function makeSwitch(parent, x, y)
         local from, target = pos or 0, on and 1 or 0
         local function draw(t)
             pos = from + (target-from)*t
+            base:SetAlpha(1-pos)
+            knob:SetAlpha(1-pos)
             track:SetAlpha(pos)
             highlight:SetAlpha(pos)
             knob:ClearAllPoints()
@@ -397,7 +396,7 @@ local function makeLock(row, extra, h, spec, refresh)
     end
     return function()
         local locked = spec.get()
-        icon:SetTexture(texture(locked and "locked" or "unlocked"))
+        ui.setIcon(icon, locked and "Settings\\locked" or "Settings\\unlocked")
         button:fit(locked)
         button:SetEnabled(row.available)
     end, button
@@ -405,18 +404,24 @@ end
 
 local width = 737
 local function makeRange(row, spec, h, refresh)
-    local x, w = width - 310, 207
+    local x, w, radius = width - 310, 207, 9
     local low, high = spec.min, spec.max
-    local slider = ui.place(CreateFrame("Slider", nil, row), row, x, (h-26)/2, w, 26)
+    local slider = ui.place(CreateFrame("Slider", nil, row), row, x-radius, (h-26)/2, w+2*radius, 26)
+    -- WoW owns the drag handle. The visible knob can animate independently.
+    local handle = slider:CreateTexture(nil, "ARTWORK")
+    handle:SetColorTexture(1, 1, 1, 0)
+    handle:SetSize(2*radius, 2*radius)
+    slider:SetThumbTexture(handle)
     slider:SetOrientation("HORIZONTAL")
     slider:SetMinMaxValues(low, high)
     slider:SetValueStep(1)
     slider:SetObeyStepOnDrag(true)
     slider:EnableMouse(true)
-    ui.fill(slider, 0, 11, w, 4, { .18, .27, .33 })
-    local fill = ui.fill(slider, 0, 11, 1, 4, ui.gold)
+    local rail = ui.fill(slider, radius, 11, w, 4, { .18, .27, .33 })
+    local fill = ui.fill(slider, radius, 11, 1, 4, { 1, 1, 1 })
+    fill:SetDrawLayer("ARTWORK")
     fill:SetGradient("HORIZONTAL", CreateColor(.78,.48,.16,1), CreateColor(1,.79,.34,1))
-    local thumb = settingArt(slider, "knob", 0, 0, 18, 18)
+    local thumb = settingArt(slider, "knob", 0, 0, 2*radius, 2*radius)
     thumb:SetDrawLayer("OVERLAY")
     local value = label(row, width-89, 0, 70, h, 16, "", ui.gold)
     value:SetJustifyH("RIGHT")
@@ -429,7 +434,7 @@ local function makeRange(row, spec, h, refresh)
         fill:SetWidth(math.max(1, position))
         fill:SetShown(position > 0)
         thumb:ClearAllPoints()
-        thumb:SetPoint("CENTER", slider, "LEFT", position, 0)
+        thumb:SetPoint("CENTER", rail, "LEFT", position, 0)
         value:SetText(math.floor(v+.5) .. (spec.unit or "%"))
     end
     slider:SetScript("OnMouseDown", function() dragging=false end)
@@ -448,7 +453,7 @@ local function makeRange(row, spec, h, refresh)
         dragging = IsMouseButtonDown("LeftButton")
     end)
     if spec.default then
-        local reset = ui.resetButton(row, x-38, (h-32)/2, function()
+        local reset = ui.resetButton(row, x-radius-38, (h-32)/2, function()
             if row.available then spec.set(spec.default); refresh() end
         end)
         row.reset = reset
@@ -472,7 +477,7 @@ local function makeRange(row, spec, h, refresh)
                 goal, shown = nil, nil
             end
         end
-        slider:SetValue(v)
+        if slider:GetValue() ~= v then slider:SetValue(v) end
         syncing = false
         slider:EnableMouse(row.available)
         if goal ~= v then
@@ -587,7 +592,7 @@ local function makeRow(panel, page, parent, spec, x, y, width, h, refresh, first
         -- Extend the mask past internal dividers so only the card corners curve.
         local top, bottom = first and 0 or 8, last and 0 or 8
         local mask = ui.place(row:CreateMaskTexture(), row, 2, 1-top, width-4, h-2+top+bottom)
-        mask:SetTexture(texture("row-mask"), "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+        mask:SetTexture(controls .. "Settings\\row-mask.tga", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
         focus:AddMaskTexture(mask)
         if hover then hover:AddMaskTexture(mask) end
     end
@@ -979,7 +984,7 @@ local function importActions(panel, ask, refresh)
     end
     local function clear()
         ask("Удалить импорт Rarity",
-            "Удалить импортированные счётчики Rarity? Попытки, записанные PawAtlas, и история убийств из WoW сохранятся.",
+            "Удалить импортированные счётчики Rarity? Попытки, записанные PawAtlas, и данные об убийствах, которые отслеживает сама игра, сохранятся.",
             "Удалить", function() if ready() then atlas.clearRarityImport() end end)
     end
     return { name=L("Счётчики попыток"),
@@ -1185,7 +1190,7 @@ function atlas.makeSettings(parent)
     local ask = confirmation(panel, refresh)
     pages = sections(panel, ask, refresh)
     local sidebar = ui.place(CreateFrame("Frame",nil,panel),panel,0,0,236,478)
-    local shade = ui.fill(sidebar, -11, -12, 247, 490, { .02, .07, .11 })
+    local shade = ui.fill(sidebar, -11, -12, 247, 490, { 1, 1, 1 })
     shade:SetGradient("HORIZONTAL",CreateColor(.07,.13,.17,.55),CreateColor(.035,.087,.13,.2))
     ui.fill(sidebar,235,0,1,466,ui.rule):SetAlpha(.8)
     local heading = label(panel, 262, 1, 359, 44, 24, "", ui.paper)
@@ -1245,7 +1250,7 @@ function atlas.makeSettings(parent)
             y = y+17
         end
         local tab = ui.button(sidebar, 1, y, 233, 43, function() panel:selectSection(page.key) end)
-        local beam = ui.fill(tab,0,0,233,43,ui.gold)
+        local beam = ui.fill(tab,0,0,233,43,{ 1, 1, 1 })
         beam:SetGradient("HORIZONTAL",CreateColor(.75,.49,.16,.29),CreateColor(.75,.49,.16,0))
         local mark = ui.fill(tab,0,1,3,41,ui.gold)
         local glyph = settingsIcon(tab,13,9,25,page.tile)

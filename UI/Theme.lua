@@ -1204,7 +1204,13 @@ function ui.setIcon(texture, name)
             texture:SetTexture(native.texture)
             if native.crop then texture:SetTexCoord(unpack(native.crop)) end
         end
-    else texture:SetTexture(controls .. name .. ".tga") end
+    else
+        texture:SetTexture(controls .. name .. ".tga", "CLAMP", "CLAMP", "TRILINEAR")
+        if texture.SetSnapToPixelGrid then
+            texture:SetSnapToPixelGrid(false)
+            texture:SetTexelSnappingBias(0)
+        end
+    end
 end
 
 -- Nine slices keep the bevel and corners crisp at any panel size.

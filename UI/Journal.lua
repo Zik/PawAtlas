@@ -345,6 +345,7 @@ local found = ui.text(page, 258, 70, 33, 22, 12, "", ui.muted)
 found:SetJustifyH("RIGHT")
 found:SetWordWrap(false)
 local catalog = ui.scrollingList(page, 26, 105, 272, 46, 8, true, 10)
+catalog.snapDragToRows = true
 do
     local jump = CreateFrame("Button", nil, catalog)
     jump:SetSize(36, 18)

@@ -112,6 +112,8 @@ function ui.scrollingList(parent, x, y, width, step, capacity, smooth, cornerPad
         if syncing then return end
         if smooth then
             stopScroll()
+            -- Only snap direct input. Wheel animation still uses fractional positions.
+            if list.snapDragToRows then value = math.floor(value + .5) end
             setPosition(value)
         else
             list.offset = math.floor(value + .5)

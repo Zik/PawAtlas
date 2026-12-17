@@ -103,7 +103,7 @@ atlas.addTranslations("enUS", {
     ["Очистить всю статистику"] = "Clear all statistics",
     ["Удалить импорт Rarity"] = "Delete Rarity import",
     ["Удалить"] = "Delete",
-    ["Удалить импортированные счётчики Rarity? Попытки, записанные PawAtlas, и история убийств из WoW сохранятся."] = "Delete the counters imported from Rarity? Attempts recorded by PawAtlas and kill history from WoW will be preserved.",
+    ["Удалить импортированные счётчики Rarity? Попытки, записанные PawAtlas, и данные об убийствах, которые отслеживает сама игра, сохранятся."] = "Delete the counters imported from Rarity? You'll keep attempts recorded by PawAtlas and kill counts tracked by the game itself.",
     ["Очистить"] = "Clear",
     ["Удалить сохранённую статистику попыток всех персонажей, включая импортированные данные? PawAtlas заново учтёт только те убийства, которые отслеживает сама игра."] = "Delete saved attempt statistics for all characters, including imported data? PawAtlas will restore only the kills tracked by the game itself.",
     ["Сообщения в чат"] = "Chat messages",
