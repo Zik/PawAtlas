@@ -3435,6 +3435,13 @@ do
         assert(loadfile(path))("PawAtlas", catalog)
     end
     for _, id in ipairs({ 16, 1313, 537, 538, 539, 540, 1501, 2119, 2192, 2786 }) do notifications.attemptStages[id] = catalog.attemptStages[id] end
+    -- Statistic mounts enter the journal after the receipt index is built.
+    for id, stats in pairs(catalog.killStatistics) do
+        if type(id) == "number" then
+            notifications.killStatistics[id] = stats
+            notifications.attemptStages[id] = catalog.attemptStages[id]
+        end
+    end
     notifications.islandSalvageMounts = {}
     for _, id in pairs(islandItems) do
         notifications.attemptStages[id] = catalog.attemptStages[id]
@@ -4140,6 +4147,102 @@ do
         advance(.5)
         equal(notifications.acquisitionAttempts("mount:9").attempts, 8, "learned success stays fixed")
         assert(not rewardToast:IsShown() and #chat == before + 2, "learning and learned duplicates stay silent")
+    end
+    do
+        notifications.mountRewardItems = catalog.mountRewardItems
+        for id in pairs(catalog.killStatistics) do
+            local reward = catalog.attemptStages[id] and catalog.attemptStages[id].reward
+            if reward and reward.item and not reward.historical and not reward.unverifiedEligibility then
+                equal(notifications.mountDropID(reward.item), id, "resolve statistic loot before the journal loads " .. id)
+            end
+        end
+        local count, before = 20, #chat
+        notifications.savedStatisticAttempts = function() return count end
+        settings.rewardToast, settings.chatMessages, settings.mountCollectionChat = false, false, true
+        loaded[634], mounted[634] = true, false
+        local link = "|cffa335ee|Hitem:116771::::::::90:::::::::|h[Solar Spirehawk]|h|r"
+        receipt(env.LOOT_ITEM_PUSHED_SELF:format(link), 91001)
+        event("BAG_UPDATE_DELAYED")
+        event("SHOW_LOOT_TOAST", "item", link, 1, nil, nil, true)
+        advance(1)
+        equal(notifications.acquisitionAttempts("mount:634"), nil, "direct loot cannot freeze yesterday's statistic")
+        count = 21
+        notifications.notifyKillStatistic(634)
+        advance(.5)
+        equal(chat[before + 1], "PawAtlas: Маунт 634 получен! Попытка №21.", "award before learning with attempt chat off")
+        receipt(env.LOOT_ITEM_SELF:format(link), 91002)
+        mounted[634] = true
+        event("NEW_MOUNT_ADDED", 634)
+        advance(.5)
+        equal(#chat, before + 1, "push, personal toast, regular loot and learning settle one roll")
+        equal(notifications.acquisitionAttempts("mount:634").attempts, 21, "the winning attempt stays frozen")
+
+        loaded[533], mounted[533] = true, false
+        local reins = "|Hitem:" .. catalog.attemptStages[533].reward.item .. "|h[Reins]|h"
+        notifications.notifyKillStatistic(533)
+        count = 22
+        receipt("Another player receives loot: " .. reins .. ".", 91003)
+        event("SHOW_LOOT_TOAST", "item", reins, 1, nil, nil, false)
+        advance(.5)
+        equal(#chat, before + 1, "another player's reward cannot claim our kill")
+        local activePrompt = {}
+        notifications.pendingBonusRoll = function(id) if id == 533 then return activePrompt end end
+        event("SHOW_LOOT_TOAST", "item", reins, 1, nil, nil, true)
+        receipt(env.LOOT_ITEM_SELF:format(reins), 91004)
+        advance(.5)
+        equal(chat[before + 2], "PawAtlas: Маунт 533 получен! Попытка №21.", "ordinary loot during a bonus roll keeps the base count")
+
+        local function bossItem(id)
+            return "|Hitem:" .. catalog.attemptStages[id].reward.item .. "|h[Mount]|h"
+        end
+        loaded[542], mounted[542] = true, true
+        notifications.notifyKillStatistic(542)
+        receipt(env.LOOT_ITEM_PUSHED_SELF:format(bossItem(542)), 91005)
+        equal(notifications.acquisitionAttempts("mount:542"), nil, "a known mount without saved history is not a first win")
+
+        loaded[515], mounted[515] = true, false
+        notifications.notifyKillStatistic(515)
+        local bonus = {}
+        notifications.pendingBonusRoll = function(id) if id == 515 then return bonus end end
+        event("SHOW_LOOT_TOAST", "item", bossItem(515), 1, nil, nil, true)
+        receipt(env.LOOT_ITEM_BONUS_ROLL_SELF_MULTIPLE:format(bossItem(515), 1), 91006)
+        equal(notifications.acquisitionAttempts("mount:515"), nil, "bonus receipt must not use the base kill")
+        count = 23
+        notifications.notifyKillStatistic(515, false, bonus, "item")
+        equal(notifications.acquisitionAttempts("mount:515").attempts, 23, "the winning bonus roll uses its own number")
+
+        loaded[473], mounted[473] = true, false
+        notifications.notifyKillStatistic(473, false, {}, "item")
+        count = 24
+        notifications.notifyKillStatistic(473)
+        event("SHOW_LOOT_TOAST", "item", bossItem(473), 1, nil, nil, true)
+        equal(notifications.acquisitionAttempts("mount:473"), nil, "the toast alone cannot distinguish the two rolls")
+        receipt(env.LOOT_ITEM_BONUS_ROLL_SELF_MULTIPLE:format(bossItem(473), 1), 91009)
+        equal(notifications.acquisitionAttempts("mount:473").attempts, 23, "late base statistics cannot replace a bonus award")
+
+        loaded[1040], mounted[1040] = true, false
+        local pair = {}
+        notifications.pendingBossReward = function(id) if id == 1040 then return pair end end
+        receipt(env.LOOT_ITEM_SELF:format(bossItem(1040)), 91007)
+        notifications.cancelBossRewardAcquisition(1040)
+        notifications.notifyKillStatistic(1040, true)
+        equal(notifications.acquisitionAttempts("mount:1040"), nil, "a wiped pull cannot claim another chest")
+        pair = {}
+        receipt(env.LOOT_ITEM_SELF:format(bossItem(1040)), 91008)
+        notifications.settleBossRewardAcquisition(1040, {})
+        notifications.notifyKillStatistic(1040, true)
+        equal(notifications.acquisitionAttempts("mount:1040"), nil, "only the bound chest can release the receipt")
+        notifications.settleBossRewardAcquisition(1040, pair)
+        count = 25
+        notifications.notifyKillStatistic(1040, true)
+        equal(notifications.acquisitionAttempts("mount:1040").attempts, 25, "the matched chest supplies its own total")
+
+        loaded[69], mounted[69] = true, false
+        receipt(env.LOOT_ITEM_PUSHED_SELF:format(bossItem(69)), 91010)
+        advance(22)
+        notifications.notifyKillStatistic(69)
+        assert(not notifications.acquisitionAttempts("mount:69") and not account.mountLootNotifications[69],
+            "an unconfirmed push cannot reserve a toast or claim a later kill")
     end
     print("PawAtlas collection toast passed: card target, silent hover, queue, and preview dragging")
 end

@@ -596,7 +596,8 @@ events:SetScript("OnEvent", function(self, event, id)
         if seen[id] then return end
         seen[id] = "learned"
         -- Let the receipt and attempt handlers settle before the collection toast.
-        local boss = atlas.pendingBossReward and atlas.pendingBossReward(id)
+        local boss = (atlas.pendingBossReward and atlas.pendingBossReward(id))
+            or (atlas.killStatistics and atlas.killStatistics[id] and atlas.mountLootAttemptsPending(id))
         C_Timer.After(.25, function() received(id, 0, false, boss) end)
     end
 end)

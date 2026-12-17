@@ -25,6 +25,8 @@ local lootChat, lootChatOpen = {}, false
 local queueLootChat
 local pendingAcquisitions = {}
 local pendingMountDrops = {}
+local statisticRolls, bonusRolls = {}, {}
+local statisticReceiptWindow = 21 -- Includes Tracking's final statistic retry at 20s.
 local lastLootPrune, lastCollectionPrune = 0, 0
 local sessionGeneration = 0
 
@@ -728,6 +730,11 @@ function atlas.settleBossRewardAcquisition(id, pair, unbound)
     local pending = pendingAcquisitions[key]
     if not pending or not pending.bossReward
         or (pending.bossReward ~= pair and pending.bossReward ~= unbound) then return end
+    if pending.waitForStatistic then
+        -- Tracking emits the final account total immediately after this pair.
+        pending.bossReward = nil
+        return
+    end
     pendingAcquisitions[key] = nil
     if pending.expires <= now() then return end
     local owner = acquisitionItems[pending.item][key]
@@ -737,7 +744,7 @@ end
 function atlas.cancelBossRewardAcquisition(id)
     local target = id and "mount:" .. id
     for key, pending in pairs(pendingAcquisitions) do
-        if pending.bossReward and (not target or target == key) then pendingAcquisitions[key] = nil end
+        if (pending.bossReward or pending.paired) and (not target or target == key) then pendingAcquisitions[key] = nil end
     end
 end
 
@@ -773,7 +780,7 @@ local function finalizePendingAcquisitions(inventoryUpdated)
     for key, pending in pairs(pendingAcquisitions) do
         if pending.expires <= now() then
             pendingAcquisitions[key] = nil
-        elseif not pending.waitForLootCount then
+        elseif not pending.waitForLootCount and not pending.waitForStatistic then
             local count = pending.minimumAttempts and total(key)
             local counted = not pending.minimumAttempts or (number(count) and count >= pending.minimumAttempts)
             if counted then
@@ -872,13 +879,14 @@ for _, key in ipairs({ "LOOT_ITEM_SELF", "LOOT_ITEM_SELF_MULTIPLE",
         else lootPrefixes[prefix] = #prefix end
         local pushed = key:find("PUSHED", 1, true) ~= nil
         personalReceipts[#personalReceipts + 1] = { pattern = ownLootPattern(template), pushed = pushed,
+            bonus = key:find("BONUS_ROLL", 1, true) ~= nil,
             drop = not pushed and not key:find("CREATED", 1, true), multiple = key:find("MULTIPLE", 1, true) ~= nil }
     end
 end
 
 local function ownLootReceipt(message)
-    -- Regular self-loot confirms receipt. Crafted and pushed item messages
-    -- also cover other inventory changes and do not seed collection history.
+    -- A push can be a purchase or a direct award. It needs separate proof
+    -- of a winning attempt and cannot seed collection history by itself.
     local normalized, links = message:gsub("|c%x%x%x%x%x%x%x%x|Hitem:.-|h.-|h|r", "\001", 1)
     if links == 0 then normalized, links = message:gsub("|cn[%w_]+:|Hitem:.-|h.-|h|r", "\001", 1) end
     if links == 0 then normalized = message:gsub("|Hitem:.-|h.-|h", "\001", 1) end
@@ -886,9 +894,9 @@ local function ownLootReceipt(message)
         local match = normalized:match(receipt.pattern)
         if match then
             if not receipt.drop then return nil, true, receipt.pushed end
-            if not receipt.multiple then return 1, true end
+            if not receipt.multiple then return 1, true, false, receipt.bonus end
             local quantity = tonumber(match)
-            if quantity and quantity >= 1 then return quantity, true end
+            if quantity and quantity >= 1 then return quantity, true, false, receipt.bonus end
         end
     end
 end
@@ -934,7 +942,9 @@ function atlas.beginMountDrop(id, item, lineID, waitForJournal)
     local account = MountAtlasAccountDB
     local shown = type(account) == "table" and account.mountLootNotifications
     local previous = atlas.acquisitionAttempts("mount:" .. id)
-    if not (type(shown) == "table" and shown[id]) and not (previous and previous.source == "rarity") then return false end
+    local checkOwnership = waitForJournal and atlas.killStatistics and atlas.killStatistics[id]
+    if not checkOwnership and not (type(shown) == "table" and shown[id])
+        and not (previous and previous.source == "rarity") then return false end
     if pendingMountDrops[id] then return false end
     pendingMountDrops[id] = { item = item, previous = previous, waitForJournal = waitForJournal }
     return true
@@ -967,6 +977,74 @@ local function uncollected(id)
     if type(owned) == "boolean" then return not owned end
 end
 
+-- Direct boss loot can reach the bags before the statistic, with no loot
+-- window. Pair either event order without sampling or incrementing the counter.
+local function matchingRoll(id, bonus)
+    local normal, extra = statisticRolls[id], bonusRolls[id]
+    if bonus == false then return normal end
+    if bonus then
+        if extra and (bonus == true or extra.prompt == bonus) then return extra end
+        return
+    end
+    -- A bag push or a toast has no roll type. If both are possible, wait
+    -- for the typed chat receipt instead of guessing which attempt won.
+    local time = now()
+    if not extra or extra.expires <= time then return normal end
+    if not normal or normal.expires <= time then return extra end
+end
+
+local function settleStatisticDrop(id, key)
+    local pending = pendingAcquisitions[key]
+    if not pending or not pending.waitForStatistic or pending.bossReward then return end
+    local roll = matchingRoll(id, pending.bonus)
+    if not roll or roll.used then return end
+    local time = now()
+    if pending.expires <= time or roll.expires <= time then return end
+    roll.used, pendingAcquisitions[key] = true, nil
+    -- Do not reserve a repeat award or play a sound for a purchase or a wipe.
+    if atlas.notifyMountItemLoot then atlas.notifyMountItemLoot(pending.item, true, true, pending.lineID) end
+    rememberReceivedAcquisition(key, roll.attempts, pending)
+end
+
+local function receiveStatisticDrop(item, owners, lineID, receipt, bonus)
+    for key, owner in pairs(owners) do
+        local id = owner.statistic
+        if id and atlas.mountDropID(item) == id then
+            if not receipt then return true end
+            local time, pending, typed = now(), pendingAcquisitions[key], bonus ~= nil
+            if bonus ~= false and atlas.pendingBonusRoll then bonus = atlas.pendingBonusRoll(id) or bonus end
+            if pending and pending.expires > time then
+                -- A typed receipt takes precedence over a toast received
+                -- while the player was rolling for bonus loot.
+                if typed and not pending.typed then
+                    pending.bonus, pending.typed = bonus, true
+                    settleStatisticDrop(id, key)
+                end
+                return true
+            end
+            if uncollected(id) == false then return true end
+            local pair = atlas.pendingBossReward and atlas.pendingBossReward(id)
+            local roll = matchingRoll(id, bonus)
+            -- Personal loot toasts and chat can describe the same item.
+            if roll and roll.used and roll.expires > time and not pair then return true end
+            pendingAcquisitions[key] = { item = item, lineID = lineID, time = serverTime(), confirmedLoot = true,
+                waitForStatistic = true, expires = time + statisticReceiptWindow, bonus = bonus, typed = typed,
+                bossReward = pair, paired = atlas.tracksBossVictory and atlas.tracksBossVictory(id) }
+            settleStatisticDrop(id, key)
+            return true
+        end
+    end
+end
+
+local function onPersonalLootToast(item)
+    if timeRifts.byItem[item] then
+        timeRifts.receive(item, true)
+        if atlas.notifyMountItemLoot then atlas.notifyMountItemLoot(item, true) end
+    elseif acquisitionItems[item] then
+        receiveStatisticDrop(item, acquisitionItems[item], nil, true)
+    end
+end
+
 local function onItemReceived(message, lineID)
     if not readable(message) or type(message) ~= "string" then return end
     local selfPrefix = false
@@ -981,11 +1059,13 @@ local function onItemReceived(message, lineID)
     local collection = collectionReceipts[item]
     -- Only a complete personal receipt can award an item. Links in group-roll
     -- messages or the loot window do not identify the eventual recipient.
-    local quantity, selfLoot, pushed = ownLootReceipt(message)
+    local quantity, selfLoot, pushed, bonus = ownLootReceipt(message)
     if not selfLoot then return end
     local recipients
     local firstReceipt = (collection or prerequisites or owners) and number(lineID) and lineID > 0
         and firstLootReceipt("collection:" .. lineID, 60)
+    local receipt = (quantity or pushed) and (firstReceipt or not number(lineID) or lineID <= 0)
+    if owners and receiveStatisticDrop(item, owners, lineID, receipt, bonus) then return end
     if firstReceipt then
         if quantity and collection then recordCollectionReceipt(item, quantity) end
         for id, announceLoot in pairs(prerequisites or {}) do
@@ -1389,8 +1469,9 @@ function atlas.notifyAnniversaryAttempt(id, boss)
     end, nil, true)
 end
 
-function atlas.notifyKillStatistic(id, fromLoot)
-    if notificationGuard or not attemptChatEnabled() then return end
+function atlas.notifyKillStatistic(id, fromLoot, bonus, rewardType)
+    local announce = not notificationGuard and attemptChatEnabled()
+    if not announce and not number(id) then return end
     -- Tracking calls once per confirmed increase after saving the statistic and
     -- the imported delta. Keep that total without sampling the API again.
     local count = total(id, true)
@@ -1401,7 +1482,7 @@ function atlas.notifyKillStatistic(id, fromLoot)
         return
     end
     local message
-    retryAttemptMessage(function()
+    local function deliver()
         local needed = uncollected(id)
         if needed == false then return true end
         if not needed then return false end
@@ -1412,7 +1493,13 @@ function atlas.notifyKillStatistic(id, fromLoot)
             message = mountAttemptMessage(mount, count)
         end
         return not message or message()
-    end, nil, fromLoot)
+    end
+    if announce then retryAttemptMessage(deliver, nil, fromLoot) end
+    if number(id) and count > 0 and (not bonus or rewardType == "item") then
+        local rolls = bonus and bonusRolls or statisticRolls
+        rolls[id] = { attempts = count, expires = now() + statisticReceiptWindow, prompt = bonus }
+        settleStatisticDrop(id, "mount:" .. id)
+    end
 end
 
 function atlas.preserveStageDailyLocks(character)
@@ -1721,10 +1808,13 @@ local function buildStages()
                     or (mount and usesExistingCounter(mount, definition or {}))))
             if definition and definition.item and not definition.historical then
                 local counterMount = role == "reward" and mount and usesExistingCounter(mount, definition) and mount or nil
-                if counterMount or (not existing and supported(definition)) then
+                -- The full journal is loaded later. Statistic rewards already
+                -- have a stable mount ID even when no catalog row exists yet.
+                local statistic = role == "reward" and atlas.killStatistics and atlas.killStatistics[id] and id
+                if statistic or counterMount or (not existing and supported(definition)) then
                     local owners = acquisitionItems[definition.item] or {}
                     acquisitionItems[definition.item] = owners
-                    owners[definition.key] = { mount = counterMount,
+                    owners[definition.key] = { mount = counterMount, statistic = statistic,
                         node = definition.deferNodeName and definition,
                         npcUnique = role == "item" and definition.method == "NPC" and definition.unique,
                         requiresLootSource = definition.requiresLootSource,
@@ -2882,6 +2972,7 @@ function atlas.resetAttemptStageSession()
     lootChat, lootChatOpen = {}, false
     pendingUses, visits, gossipOpen = {}, {}, {}
     pendingStageMessages, pendingAcquisitions, pendingMountDrops = {}, {}, {}
+    statisticRolls, bonusRolls = {}, {}
     cast, lastNode, openingHover, lootCounted = nil, nil, nil, false
     creatureLoot, npcItemLoot = nil, { items = {} }
     itemLootUntil, itemLootOpen, itemLootSettled = 0, false, false
@@ -3055,9 +3146,8 @@ events:SetScript("OnEvent", function(_, event, ...)
         if readable(kind) and kind == "item" and readable(link) and type(link) == "string" then
             local item = tonumber(link:match("item:(%d+)"))
             if item then
-                if timeRifts.byItem[item] and number(quantity) and quantity > 0 and readable(personal) and personal == true then
-                    timeRifts.receive(item, true)
-                    if atlas.notifyMountItemLoot then atlas.notifyMountItemLoot(item, true) end
+                if number(quantity) and quantity > 0 and readable(personal) and personal == true then
+                    onPersonalLootToast(item)
                 end
                 apply("LOOT_TOAST", function(v) return contains(v.toastItems, item) end)
             end

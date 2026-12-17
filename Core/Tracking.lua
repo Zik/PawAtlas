@@ -1411,10 +1411,14 @@ local function startBonusRoll()
     activeBonusRoll = prompt
 end
 
+function atlas.pendingBonusRoll(id)
+    if activeBonusRoll and activeBonusRoll.source.mount == id then return activeBonusRoll end
+end
+
 local function finishBonusRoll(rewardType, _, _, _, _, _, _, secondary)
     if not activeBonusRoll or not readable(secondary) or secondary ~= false or not readable(rewardType)
         or (rewardType ~= "item" and rewardType ~= "money" and rewardType ~= "currency") then return end
-    local id = activeBonusRoll.source.mount
+    local roll, id = activeBonusRoll, activeBonusRoll.source.mount
     activeBonusRoll = nil
     local record = characterCounts()
     if not record then return end
@@ -1423,7 +1427,7 @@ local function finishBonusRoll(rewardType, _, _, _, _, _, _, secondary)
     record.bonusRolls[id] = (validNumber(previous) and math.floor(previous) or 0) + 1
     if atlas.recordImportedStatistic then atlas.recordImportedStatistic(id, UnitGUID("player"), 1) end
     if atlas.recordBrokerAttempt then atlas.recordBrokerAttempt(id) end
-    if atlas.notifyKillStatistic then atlas.notifyKillStatistic(id) end
+    if atlas.notifyKillStatistic then atlas.notifyKillStatistic(id, false, roll, rewardType) end
     atlas.queueAttemptRefresh(true)
 end
 
