@@ -208,7 +208,7 @@ function atlas.makePlanSharing(parent, changed)
         totals[3]:SetText(result and tostring(result.skipped) or "—")
         skipHint:update(result)
     end
-    local confirmImport = ui.action(import, right, 240, rightWidth, 32, "Импортировать", nil, function()
+    local confirmImport = ui.action(import, right, 240, rightWidth, 32, "Импортировать", "Settings\\import", function()
         local id, imported = atlas.importPlan(input:GetText(), name:GetText())
         if id then
             profile = { id = id, name = atlas.activePlanName() }
@@ -277,7 +277,7 @@ function atlas.makePlanSharing(parent, changed)
     local removeName = ui.text(remove, 22, 59, 376, 38, 18, "", ui.paper)
     removeName.atlasGameText = true
     removeName:SetMaxLines(1)
-    local confirmRemove = ui.action(remove, 254, 120, 144, 32, "Удалить", nil, function()
+    local confirmRemove = ui.dialogAction(remove, "RIGHT", 20, "Удалить", "Settings\\trash", function()
         if profile and activeOnOpen == atlas.activePlanID() and atlas.deletePlanProfile(profile.id) then
             overlay:Hide()
             changed()
@@ -308,7 +308,7 @@ function atlas.makePlanSharing(parent, changed)
             planName:HighlightText()
         end
     end
-    local confirmName = ui.action(nameForm, 234, 120, 164, 32, "Создать план", nil, submitName)
+    local confirmName = ui.dialogAction(nameForm, "RIGHT", 20, "Создать план", "Plus", submitName)
     confirmName:setActive(true)
     planName:SetScript("OnTextChanged", function(self)
         local enabled = self:GetText():find("%S") ~= nil
@@ -317,7 +317,7 @@ function atlas.makePlanSharing(parent, changed)
         nameError:Hide()
     end)
     planName:SetScript("OnEnterPressed", submitName)
-    local cancel = ui.action(panel, 22, 120, 142, 32, "Отмена", nil, function() overlay:Hide() end)
+    local cancel = ui.dialogAction(panel, "LEFT", 20, "Отмена", "Close", function() overlay:Hide() end)
     local exportTab, importTab
     local function showMode(mode)
         code:ClearFocus(); input:ClearFocus(); name:ClearFocus(); planName:ClearFocus()
@@ -330,6 +330,7 @@ function atlas.makePlanSharing(parent, changed)
         cancel:SetShown(compact)
         if naming then
             heading:SetText(profile and "Переименовать план" or "Создать план")
+            ui.setIcon(confirmName.glyph, profile and "Settings\\rename" or "Plus")
             confirmName.caption:SetText(profile and "Переименовать" or "Создать план")
             nameError:SetText(profile and "Не удалось переименовать план" or "Не удалось создать план")
         else

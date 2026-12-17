@@ -46,14 +46,14 @@ function ui.text(_, _, _, _, _, _, value)
     label:SetText(value)
     return label
 end
-function ui.action(_, _, _, _, _, label, _, action)
+function ui.dialogAction(_, _, _, label, _, action)
     local button = CreateFrame("Button")
     button.click = action
     buttons[label] = button
     return button
 end
-function ui.settingsAction(parent, right, y, height, icon, title, action, _, width)
-    local button = ui.action(parent, right, y, width, height, title, icon, action)
+function ui.settingsAction(parent, right, y, height, icon, title, action)
+    local button = ui.dialogAction(parent, right, y, title, icon, action)
     function button:fit() end
     return button
 end

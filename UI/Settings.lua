@@ -263,16 +263,12 @@ local function makeImportPreview(parent, refresh)
         if atlas.rarityImportProgress() == state then render(state) end
     end
 
-    local cancel = ui.action(dialog, 96, 0, 170, 34, "Отмена", nil, function() overlay:Hide() end)
-    cancel:ClearAllPoints()
-    cancel:SetPoint("BOTTOMLEFT", dialog, "BOTTOMLEFT", 96, 12)
-    confirm = ui.action(dialog, 284, 0, 230, 34, "Подтвердить импорт", nil, function()
+    ui.dialogAction(dialog, "LEFT", 12, "Отмена", "Close", function() overlay:Hide() end)
+    confirm = ui.dialogAction(dialog, "RIGHT", 12, "Подтвердить", "Settings\\import", function()
         if not active or confirming then return end
         confirming = true
         if not atlas.confirmRarityImport(renderProgress) then confirming = false end
-    end, nil, true)
-    confirm:ClearAllPoints()
-    confirm:SetPoint("BOTTOMLEFT", dialog, "BOTTOMLEFT", 284, 12)
+    end, true)
     function overlay:cancelPending()
         if active then
             active, confirming = false, false
@@ -825,7 +821,7 @@ local function characterList(body, page, top, refresh)
     local count = label(body, 3, 5, 385, 34, 17, "", ui.gold)
     iconAction(body, 0, 5, 32, "Settings\\trash", "Очистить всю статистику", function()
         page.ask("Очистить всю статистику",
-            "Удалить сохранённую статистику попыток всех персонажей, включая импортированные данные? История убийств из WoW будет загружена снова.",
+            "Удалить сохранённую статистику попыток всех персонажей, включая импортированные данные? PawAtlas заново учтёт только те убийства, которые отслеживает сама игра.",
             "Очистить", atlas.clearAttemptStatistics)
     end)
     ui.surface(body, 0, 54, width, 345, false, "SourceCard")
@@ -1147,20 +1143,26 @@ end
 
 
 local function confirmation(panel, refresh)
-    local overlay, dialog = ui.journalDialog(panel,"PawAtlasSettingsConfirm",516,215,true)
+    local baseHeight, textHeight = 215, 87
+    local overlay, dialog = ui.journalDialog(panel,"PawAtlasSettingsConfirm",516,baseHeight,true)
     local title = label(dialog, 22, 19, 472, 31, 21, "", ui.gold)
-    local detail = ui.text(dialog, 22, 55, 472, 87, 16, "")
+    local detail = ui.text(dialog, 22, 55, 472, textHeight, 16, "")
     local action
-    local ok = ui.action(dialog, 83, 154, 165, 34, "Сбросить", nil, function()
+    local ok = ui.dialogAction(dialog, "LEFT", 20, "Сбросить", "Reset", function()
         local fn = action
         overlay:Hide()
         if fn then fn(); refresh() end
     end)
-    ui.action(dialog, 268, 154, 165, 34, "Отмена", nil, function() overlay:Hide() end)
+    ui.dialogAction(dialog, "RIGHT", 20, "Отмена", "Close", function() overlay:Hide() end)
     overlay:SetScript("OnHide",function() action=nil end)
-    return function(name, body, accept, fn)
+    return function(name, body, accept, fn, icon)
         title:SetText(name)
+        detail:SetHeight(0)
         detail:SetText(body)
+        local extra = math.max(0, math.ceil(detail:GetStringHeight()) - textHeight)
+        detail:SetHeight(textHeight + extra)
+        dialog:SetHeight(baseHeight + extra)
+        ui.setIcon(ok.glyph, icon or "Settings\\trash")
         ok.caption:SetText(accept)
         action = fn
         overlay:Show()
@@ -1194,7 +1196,7 @@ function atlas.makeSettings(parent)
         local page = active
         if page and page.reset then
             local message = L("Вернуть исходные значения в разделе «%s»?", L(page.title))
-            ask(L("Сбросить раздел?"), message, L("Сбросить"), page.reset)
+            ask(L("Сбросить раздел?"), message, L("Сбросить"), page.reset, "Reset")
         end
     end)
     reset:SetScript("OnEnter", function(self)

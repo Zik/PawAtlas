@@ -94,7 +94,7 @@ for _, name in ipairs({
     "Settings/profiles.tga", "Settings/chevron.tga", "Settings/speaker.tga", "Settings/trash.tga",
     "Settings/save.tga", "Settings/apply.tga", "Settings/code.tga", "Settings/import.tga",
     "Settings/message.tga", "Settings/review.tga", "Settings/summary.tga", "Settings/details.tga",
-    "Settings/navigation.tga",
+    "Settings/navigation.tga", "Settings/rename.tga",
     "TabBook.tga", "TabBookmark.tga", "TabCompass.tga", "TabNeedle.tga", "Loot.tga",
 }) do
     local path = "Media/Controls/" .. name

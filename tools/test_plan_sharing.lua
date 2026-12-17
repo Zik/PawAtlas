@@ -489,9 +489,11 @@ do
             labels[#labels + 1] = label
             return label
         end,
-        action = function(parent, _, _, _, _, text, _, callback)
+        setIcon = function(texture, icon) texture.icon = icon end,
+        action = function(parent, _, _, _, _, text, icon, callback)
             local button = widget("Button", parent)
             button.click = callback
+            button.glyph = icon and { icon = icon }
             button.caption = widget("FontString", button)
             button.caption:SetText(text)
             buttons[text] = button
@@ -499,6 +501,9 @@ do
         end,
     }
     atlas.ui.tab = atlas.ui.action
+    function atlas.ui.dialogAction(parent, _, _, label, icon, action)
+        return atlas.ui.action(parent, nil, nil, nil, nil, label, icon, action)
+    end
     local oldDisplay, oldQuality, oldColor = atlas.displayMountName, atlas.mountDisplayQuality, atlas.qualityColor
     atlas.displayMountName = function(mount) return mount.name end
     atlas.mountDisplayQuality = function() return 4 end
@@ -635,9 +640,11 @@ do
     local planName, confirmName = edits[4], buttons["Создать план"]
     local profile = { id = previousActive, name = entries[previousActive].name }
     dialog:openName()
+    assert(confirmName.glyph.icon == "Plus")
     assert(planName:GetText() == "" and planName.focused and not confirmName.enabled)
     buttons["Отмена"].click()
     dialog:openName(profile)
+    assert(confirmName.glyph.icon == "Settings\\rename")
     assert(planName:GetText() == profile.name and planName.focused and confirmName.caption:GetText() == "Переименовать")
     planName:SetText("|Hbad")
     confirmName.click()

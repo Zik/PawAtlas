@@ -421,12 +421,12 @@ local function makeDialog(panel)
     confirmPanel:SetFrameLevel(confirm:GetFrameLevel() + 1)
     local question = ui.text(confirmPanel, 24, 20, 412, 60, 16, "", ui.gold)
     question:SetJustifyH("CENTER")
-    ui.action(confirmPanel, 42, 103, 176, 33, L("Подтвердить"), nil, function()
+    ui.dialogAction(confirmPanel, "LEFT", 20, L("Подтвердить"), "Settings\\apply", function()
         local action = confirmation
         confirm:Hide()
         if action then action() end
     end)
-    ui.action(confirmPanel, 242, 103, 176, 33, L("Отмена"), nil, function() confirm:Hide() end)
+    ui.dialogAction(confirmPanel, "RIGHT", 20, L("Отмена"), "Close", function() confirm:Hide() end)
     confirm:SetScript("OnHide", function() confirmation = nil end)
     local function ask(message, action)
         confirmation = action

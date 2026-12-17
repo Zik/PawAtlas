@@ -1567,6 +1567,14 @@ local function buttonStrips(parent, x, y, w, h, row, layer)
     end
     return strips
 end
+local function centerActionLabel(button, icon, text, measured, inset)
+    local contentWidth = 18 - 2*inset + 6
+    local width = math.min(measured, math.max(1, button:GetWidth()-contentWidth-12))
+    text:SetWidth(width + 1)
+    icon:ClearAllPoints()
+    icon:SetPoint("LEFT", button, "LEFT", math.floor((button:GetWidth()-contentWidth-width)/2+.5)-inset, 0)
+end
+
 local function actionButton(parent, x, y, w, h, label, icon, callback)
     local button = ui.place(CreateFrame("Button", nil, parent), parent, x, y, w, h)
     button:SetScript("OnClick", callback)
@@ -1575,9 +1583,22 @@ local function actionButton(parent, x, y, w, h, label, icon, callback)
         button.glyph:SetDrawLayer("OVERLAY")
     end
     if label then
-        local left = icon and 30 or 3
-        button.caption = ui.text(button, left, 0, w - left - 3, h, 14, label)
+        button.caption = ui.text(button, 3, 0, w - 6, h, 14, label)
         button.caption:SetJustifyH("CENTER")
+        if icon then
+            local text = button.caption
+            button.glyph:SetSize(18, 18)
+            text:SetMaxLines(1)
+            text:SetWordWrap(false)
+            text:ClearAllPoints()
+            text:SetPoint("LEFT", button.glyph, "RIGHT", 6, 0)
+            local function layout()
+                centerActionLabel(button, button.glyph, text, math.ceil(text:GetUnboundedStringWidth()), 0)
+            end
+            hooksecurefunc(text, "SetText", layout)
+            button:HookScript("OnShow", layout)
+            layout()
+        end
     end
     return button
 end
@@ -1951,6 +1972,15 @@ function ui.action(parent, x, y, w, h, label, icon, callback, field, warmFill)
     return button
 end
 
+-- Anchor paired actions to the middle, including dialogs that resize on open.
+function ui.dialogAction(parent, side, bottom, label, icon, callback, warmFill)
+    local button = ui.action(parent, 0, 0, 168, 34, label, icon, callback, nil, warmFill)
+    local left = side == "LEFT"
+    button:ClearAllPoints()
+    button:SetPoint(left and "BOTTOMRIGHT" or "BOTTOMLEFT", parent, "BOTTOM", left and -9 or 9, bottom)
+    return button
+end
+
 -- Align the icon and caption as one unit. Reserve both lock labels so a click
 -- never moves the button, even when their translated lengths differ.
 function ui.settingsAction(parent, right, y, h, art, title, action, alternate, fixedWidth)
@@ -1982,11 +2012,8 @@ function ui.settingsAction(parent, right, y, h, art, title, action, alternate, f
             self:SetWidth(fixedWidth or 24 + contentWidth + math.max(normalWidth, alternateWidth))
         elseif state == second then return end
         state = second
-        local w = math.min(second and alternateWidth or normalWidth, self:GetWidth()-contentWidth-12)
         text:SetText(second and alternate or title)
-        text:SetWidth(w + 1)
-        icon:ClearAllPoints()
-        icon:SetPoint("LEFT", self, "LEFT", math.floor((self:GetWidth()-contentWidth-w)/2+.5)-inset, 0)
+        centerActionLabel(self, icon, text, second and alternateWidth or normalWidth, inset)
     end
     button:fit()
     button:HookScript("OnShow", function() button:fit(state) end)
