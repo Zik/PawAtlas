@@ -3,6 +3,8 @@ local _, atlas = ...
 local prefix = "PawAtlasColl1"
 local linkType = "pawatlascollection"
 local shareDuration, requestTimeout = 600, 12
+local chunkDelay, retryDelay = .3, 5
+local queueLimit = math.floor((requestTimeout - 1) / chunkDelay)
 local chunkSize, maxMountID = 200, 16384
 local maxSnapshotSize = math.ceil(maxMountID / 6)
 local maxChunks = math.ceil(maxSnapshotSize / chunkSize)
@@ -15,7 +17,7 @@ local scopes = {
     CHAT_MSG_GUILD = "guild",
     CHAT_MSG_SAY = "public", CHAT_MSG_YELL = "public", CHAT_MSG_CHANNEL = "public",
 }
-local draft, published, incoming, outgoing
+local draft, published, incoming, recent
 local sequence = 0
 local bnRoutes = {}
 
@@ -170,10 +172,22 @@ local function decodeSnapshot(owner, encoded)
     return { owner = owner, collected = collected, count = count }
 end
 
-local function finish(request, snapshot)
+local function notify(request, snapshot)
+    for callback in pairs(request.callbacks) do callback(snapshot) end
+end
+
+local function finish(request, encoded)
     if incoming ~= request then return end
     incoming = nil
-    request.callback(snapshot)
+    local snapshot = encoded and decodeSnapshot(request.owner, encoded)
+    local now = GetTime()
+    if snapshot and now < request.retryAt then
+        recent = { owner = request.owner, peer = request.peer, encoded = encoded, expires = request.retryAt }
+        C_Timer.After(request.retryAt - now, function()
+            if recent and GetTime() >= recent.expires then recent = nil end
+        end)
+    end
+    notify(request, snapshot)
 end
 
 local function audience(scope, target)
@@ -221,35 +235,47 @@ local function audience(scope, target)
     return next(members) and members or nil
 end
 
+local function nextChunk(offer)
+    offer.waiting = nil
+    local transfer = offer.queue[1]
+    if not transfer then return end
+    if published ~= offer or GetTime() >= offer.expires or not canSend() then
+        offer.queue = {}
+        return
+    end
+    local index = transfer.index
+    local chunk = transfer.data:sub((index - 1) * chunkSize + 1, index * chunkSize)
+    local message = ("D:%s:%d:%d:%s"):format(transfer.nonce, index, transfer.count, chunk)
+    if not send(transfer.owner, message) or index == transfer.count then
+        table.remove(offer.queue, 1)
+    else
+        transfer.index = index + 1
+    end
+    -- Keep the same send interval across recipients, even for one-chunk snapshots.
+    offer.waiting = true
+    C_Timer.After(chunkDelay, function() nextChunk(offer) end)
+end
+
 local function reply(owner, nonce)
     local offer = published
     local now = GetTime()
-    if outgoing or not offer or now >= offer.expires
+    if not offer or now >= offer.expires
         or (not offer.public and not offer.audience[owner]) or not canSend() then return end
     local previous = offer.requests[owner]
     if previous and (previous.nonce == nonce or now < previous.retryAt) then return end
+    local queued = 0
+    for _, transfer in ipairs(offer.queue) do
+        if transfer.owner == owner then return end
+        queued = queued + transfer.count - transfer.index + 1
+    end
+    if queued >= queueLimit then return end
     local data = encodeSnapshot()
     if not data then return end
-    offer.requests[owner] = { nonce = nonce, retryAt = now + 5 }
-    local transfer = { index = 1, count = math.max(1, math.ceil(#data / chunkSize)) }
-    outgoing = transfer
-    local function nextChunk()
-        if outgoing ~= transfer then return end
-        if published ~= offer or GetTime() >= offer.expires then
-            outgoing = nil
-            return
-        end
-        local index = transfer.index
-        local chunk = data:sub((index - 1) * chunkSize + 1, index * chunkSize)
-        local message = ("D:%s:%d:%d:%s"):format(nonce, index, transfer.count, chunk)
-        if not send(owner, message) or index == transfer.count then
-            outgoing = nil
-            return
-        end
-        transfer.index = index + 1
-        C_Timer.After(0.3, nextChunk)
-    end
-    nextChunk()
+    local count = math.max(1, math.ceil(#data / chunkSize))
+    if queued + count > queueLimit then return end
+    offer.requests[owner] = { nonce = nonce, retryAt = now + retryDelay }
+    offer.queue[#offer.queue + 1] = { owner = owner, nonce = nonce, data = data, index = 1, count = count }
+    if not offer.waiting then nextChunk(offer) end
 end
 
 local function receive(message, sender, battleNet)
@@ -286,7 +312,7 @@ local function receive(message, sender, battleNet)
     request.chunks[index] = data
     request.received = request.received + 1
     if request.received == total then
-        finish(request, decodeSnapshot(request.owner, table.concat(request.chunks)))
+        finish(request, table.concat(request.chunks))
     end
 end
 
@@ -354,12 +380,23 @@ function atlas.requestSharedCollection(owner, callback)
         callback(nil)
         return false
     end
+    if incoming and sameIdentity(peer, incoming.peer) and sameIdentity(owner, incoming.owner) then
+        incoming.callbacks[callback] = true
+        return true
+    end
+    -- A second click can arrive after a short response, inside the sender's cooldown.
+    if recent and GetTime() >= recent.expires then recent = nil end
+    if recent and sameIdentity(peer, recent.peer) and sameIdentity(owner, recent.owner) then
+        callback(decodeSnapshot(owner, recent.encoded))
+        return true
+    end
     sequence = sequence + 1
     local nonce = ("%d%06d"):format(GetServerTime(), sequence % 1000000)
-    local request = { owner = owner, peer = peer, callback = callback, nonce = nonce, chunks = {}, received = 0 }
+    local request = { owner = owner, peer = peer, callbacks = { [callback] = true }, nonce = nonce,
+        chunks = {}, received = 0, retryAt = GetTime() + retryDelay }
     local previous = incoming
     incoming = request
-    if previous then previous.callback(nil) end
+    if previous then notify(previous) end
     if incoming ~= request then return false end
     if not send(peer, "Q:" .. nonce) then
         finish(request)
@@ -430,7 +467,7 @@ frame:SetScript("OnEvent", function(_, event, message, sender, channel, author, 
     local recipients = audience(scope, target)
     if recipients then
         published = { expires = GetTime() + shareDuration, audience = recipients,
-            public = scope == "public", requests = {} }
+            public = scope == "public", requests = {}, queue = {} }
     end
 end)
 

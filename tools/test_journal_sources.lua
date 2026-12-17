@@ -3374,6 +3374,31 @@ do
         for _, text in ipairs({ "3905", "35383", "61225", "npc:1", "item:14339", "|Hitem:1:180858|h[Silverwind Larion]|h" }) do
             assert(not matches(1404, text), "coordinates, flags, point indices and link metadata must not match: " .. text)
         end
+        local points = {
+            { npc = 245692, boss = "Аш'ан Усиленный", englishBoss = "Ash'an the Empowered" },
+            { npc = 242025, boss = "Крушитель черепов Харак", englishBoss = "Skullcrusher Harak" },
+        }
+        for _, text in ipairs({ "npc:242025", "#242025", "242025", "Крушитель черепов Харак",
+            "Skullcrusher Harak", "|Hpawatlasnpcid:2760:242025|h[Harak]|h" }) do
+            equal(atlas.catalogPointIndex(points, atlas.searchQuery(text)), 2, "search waypoint " .. text)
+        end
+        equal(atlas.catalogPointIndex(points, atlas.searchQuery("item:242025")), nil, "typed IDs stay distinct")
+        local merchants = {
+            { npc = 241928, boss = "Chel the Chip" }, { npc = 248658, boss = "Chel the Chip" },
+        }
+        equal(atlas.catalogPointIndex(merchants, atlas.searchQuery("Chel the Chip")), nil, "leave a shared name to rotation")
+        equal(atlas.catalogPointIndex(merchants, atlas.searchQuery("npc:248658")), 2, "choose a specific vendor")
+        local swarmite = { id = 2177, spell = 447185, kind = "Торговец",
+            journalSourceRaw = "Vendor: Lady Vinazian\nZone: Azj-Kahet\n\nVendor: Y'tekhi\nZone: Azj-Kahet" }
+        local sellers = atlas.mountSourceChoices(swarmite)
+        equal(#sellers, 2, "two Aquamarine Swarmite sellers")
+        for _, text in ipairs({ "npc:220867", "И'теки", "Y'tekhi" }) do
+            local choice = assert(atlas.catalogSourceChoice(sellers, atlas.searchQuery(text)), text)
+            equal(choice.vendor.npc, 220867, "second vendor page " .. text)
+        end
+        local lady = assert(atlas.catalogSourceChoice(sellers, atlas.searchQuery("npc:223750")))
+        equal(lady.vendor.npc, 223750, "back to first vendor")
+        equal(atlas.catalogSourceChoice(sellers, atlas.searchQuery("Azj-Kahet")), nil, "shared zone leaves default source")
         local exact = atlas.searchQuery("Midnight")
         exact.mountIDs = { [1404] = true }
         assert(atlas.matchesMountSearch(atlas.mountByID(1404), exact) and not atlas.matchesMountSearch(atlas.mountByID(875), exact),
@@ -4010,6 +4035,9 @@ do
         equal(atlas.attemptStages[1313].item.rate, 50, "exchange does not change the scale drop chance")
         local choices = atlas.mountSourceChoices(warserpent)
         equal(#choices, 2, "the native seller has a separate scale source")
+        equal(atlas.catalogSourceChoice(choices, atlas.searchQuery("npc:157162")), choices[2], "select the scale drop tab")
+        equal(atlas.catalogSourceChoice(choices, atlas.searchQuery("Rei Lun")), choices[2], "find scale source by name")
+        equal(atlas.catalogSourceChoice(choices, atlas.searchQuery("npc:160711")), choices[1], "return to the seller tab")
         equal(atlas.sourceWindowKey(warserpent, choices[1]), nil, "the vendor does not depend on the assault")
         local scale = choices[2]
         equal(atlas.sourceWindowKey(warserpent, scale), "mogu", "the scale drops during the mogu assault")
@@ -4432,6 +4460,20 @@ do
     local garrison, loot = { routes[2], routes[3] }, {}
     atlas.addVerifiedDropSource({ id = 125 }, loot, true, false)
     local cache = atlas.mountSourceChoices(assert(atlas.mountByID(1237)))
+    do
+        local mounts, clock = atlas.mounts, debugprofilestop
+        local categories, elapsed = {}, 0
+        local turtle = assert(atlas.mountByID(312))
+        atlas.mounts = { turtle, assert(atlas.mountByID(1237)) }
+        debugprofilestop = function() elapsed = elapsed + 1; return elapsed end
+        local cursor = atlas.indexSourceCategories(categories, 1, 1)
+        equal(cursor, 2, "source index yields at its frame budget")
+        assert(categories[turtle].fishing and categories[turtle].loot, "multiple routes contribute to the filter")
+        equal(categories[atlas.mounts[2]], nil, "the next mount is deferred")
+        equal(atlas.indexSourceCategories(categories, cursor, 1), nil, "source index finishes on the next slice")
+        assert(categories[atlas.mounts[2]], "the second mount is indexed")
+        atlas.mounts, debugprofilestop = mounts, clock
+    end
     local sellers = { { vendor = { faction = "Horde" } }, { vendor = { faction = "Alliance" } } }
     local points = { sellers[1].vendor, sellers[2].vendor }
     for index, faction in ipairs({ "Alliance", "Horde" }) do

@@ -79,6 +79,7 @@ local function sharedAttemptTotal(raw, source, delta, overlap)
     return math.max(raw, source + math.max(0, delta - overlap))
 end
 
+local initializeOverlap
 function atlas.initializeIslandImports()
     local db = importData()
     if not db then return end
@@ -92,6 +93,7 @@ function atlas.initializeIslandImports()
         end
     end
     if next(history) then db.islandHistory = history end
+    initializeOverlap(db)
 end
 
 function atlas.withImportedIslandAttempts(mount, rawTotal)
@@ -169,30 +171,104 @@ function atlas.rarityFactionRewardVariants(id)
     if alliance and horde and alliance.item ~= horde.item and alliance.npcs[1] ~= horde.npcs[1] then return variants end
 end
 
-local function importedDelta(entry)
+local function sumCounts(counts)
     local delta = 0
-    for _, value in pairs(type(entry.deltaByGUID) == "table" and entry.deltaByGUID or {}) do
+    for _, value in pairs(type(counts) == "table" and counts or {}) do
         delta = delta + (number(value) or 0)
     end
     return delta
 end
 
 local function unmergedDelta(entry)
-    return math.max(0, importedDelta(entry) - (number(entry.overlap) or 0))
+    return math.max(0, sumCounts(entry.deltaByGUID) - (number(entry.overlap) or 0))
 end
 
-local function factionLocalCounts(variants)
+local function factionLocalCounts(variants, snapshot)
     local counts = { [variants[1].item] = 0, [variants[2].item] = 0 }
+    local byItem = snapshot and { [variants[1].item] = {}, [variants[2].item] = {} }
     local characters = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.characters
     for guid, character in pairs(type(characters) == "table" and characters or {}) do
         local attempts = type(character) == "table" and character.factionRewardAttempts
         if type(attempts) == "table" and not atlas.isCharacterSuppressed(guid) then
             for item, count in pairs(counts) do
-                counts[item] = count + (number(attempts[item]) or 0)
+                local value = number(attempts[item]) or 0
+                counts[item] = count + value
+                if byItem and value > 0 then byItem[item][guid] = value end
             end
         end
     end
-    return counts
+    return counts, byItem
+end
+
+-- Rarity gives an account total. Record only how much each character could
+-- have contributed when it rose, without assigning ambiguous rolls to anyone.
+local function overlapLimits(counts, baseline, previous, increase)
+    local limits = {}
+    for guid, count in pairs(type(counts) == "table" and counts or {}) do
+        local delta = (number(count) or 0) - (baseline and number(baseline[guid]) or 0)
+        if type(previous) == "table" then delta = math.min(delta, (number(previous[guid]) or 0) + increase) end
+        if delta > 0 then limits[guid] = delta end
+    end
+    return limits
+end
+
+-- Each snapshot can cover only rolls that already existed, plus subsequent
+-- growth of the source. Keep a bound only if a subset of characters could
+-- exceed it: a fully covered period, or growth no larger than Rarity's,
+-- needs no extra snapshot. Never mutate the saved bounds during preview.
+local function advanceOverlap(entry, previous, source, delta, counts, baseline)
+    local increase = source - previous
+    local overlap = math.min(delta, (number(entry.overlap) or 0) + increase)
+    local limits = overlap > 0 and overlapLimits(counts, baseline, entry.overlapLimits, increase) or nil
+    local bounds
+    local function retain(at, earlier)
+        local growth = source - at
+        if growth >= overlap or type(earlier) ~= "table" then return end
+        local extra = 0
+        for guid, count in pairs(limits) do
+            local before = number(earlier[guid]) or 0
+            if before + growth < overlap then extra = extra + math.max(0, count - before) end
+        end
+        if extra > growth then
+            bounds = bounds or {}
+            bounds[#bounds + 1] = { source = at, limits = earlier }
+        end
+    end
+    if overlap < delta then
+        for _, bound in ipairs(entry.overlapBounds or {}) do retain(bound.source, bound.limits) end
+        retain(previous, entry.overlapLimits)
+    end
+    entry.source, entry.overlap, entry.overlapLimits, entry.overlapBounds = source, overlap, limits, bounds
+end
+
+initializeOverlap = function(db)
+    -- Older saves have only the aggregate. Keep it intact and prevent later
+    -- attempts from being attributed to that earlier import.
+    local function needsLimits(entry)
+        return type(entry) == "table" and (number(entry.overlap) or 0) > 0 and type(entry.overlapLimits) ~= "table"
+    end
+    for id, entry in pairs(importedEntries() or {}) do
+        if needsLimits(entry) then entry.overlapLimits = overlapLimits(entry.deltaByGUID) end
+        local variants = type(entry) == "table" and type(entry.factionHistory) == "table" and atlas.rarityFactionRewardVariants(id)
+        if variants then
+            for item, history in pairs(entry.factionHistory) do
+                if needsLimits(history) then
+                    local _, byItem = factionLocalCounts(variants, true)
+                    history.overlapLimits = byItem[item]
+                end
+            end
+        end
+    end
+    local function shared(history, hasMount, localAttempts)
+        for id, entry in pairs(type(history) == "table" and history or {}) do
+            if hasMount(id) and needsLimits(entry) and type(entry.baseline) == "table" then
+                local _, _, counts = localAttempts({ id = id }, entry.baseline, true)
+                entry.overlapLimits = overlapLimits(counts, entry.baseline)
+            end
+        end
+    end
+    shared(db.islandHistory, isIslandMount, atlas.localIslandAttempts)
+    shared(db.riftHistory, isTimeRiftMount, atlas.localRiftAttempts)
 end
 
 local function factionAttempts(entry, raw, counts)
@@ -290,17 +366,37 @@ function atlas.recordImportedAttempt(mount, guid, npc)
 end
 
 function atlas.removeImportedCharacterDelta(guid)
+    local function removeOverlap(entry, remaining)
+        local limits = entry.overlapLimits
+        if type(limits) == "table" then
+            limits[guid] = nil
+            remaining = math.min(remaining, sumCounts(limits))
+        end
+        local overlap = math.min(remaining, number(entry.overlap) or 0)
+        local bounds = entry.overlapBounds
+        if type(bounds) == "table" then
+            for i = #bounds, 1, -1 do
+                local bound = bounds[i]
+                bound.limits[guid] = nil
+                local growth = entry.source - bound.source
+                overlap = math.min(overlap, sumCounts(bound.limits) + growth)
+                if growth >= overlap then table.remove(bounds, i) end
+            end
+            if #bounds == 0 then entry.overlapBounds = nil end
+        end
+        entry.overlap = overlap
+    end
     for id, entry in pairs(importedEntries() or {}) do
         if type(entry) == "table" then
             if type(entry.deltaByGUID) == "table" and entry.deltaByGUID[guid] then
                 entry.deltaByGUID[guid] = nil
-                if number(entry.overlap) then entry.overlap = math.min(entry.overlap, importedDelta(entry)) end
+                if number(entry.overlap) then removeOverlap(entry, sumCounts(entry.deltaByGUID)) end
             end
             local variants = type(entry.factionHistory) == "table" and atlas.rarityFactionRewardVariants(id)
             if variants then
                 local counts = factionLocalCounts(variants)
                 for item, history in pairs(entry.factionHistory) do
-                    history.overlap = math.min(counts[item] or 0, number(history.overlap) or 0)
+                    removeOverlap(history, counts[item] or 0)
                 end
             end
         end
@@ -317,7 +413,7 @@ function atlas.removeImportedCharacterDelta(guid)
                 local overlap = number(entry.overlap) or 0
                 if overlap > 0 then
                     local _, delta = localAttempts({ id = id }, entry.baseline)
-                    entry.overlap = math.min(delta, overlap)
+                    removeOverlap(entry, delta)
                 end
             end
         end
@@ -664,6 +760,16 @@ local function collectCandidates(groups, known, bySpell, byItem, stagesByItem, s
             end
             local spellMount = bySpell[identifier(source.spellId)]
             local itemMount = byItem[itemID]
+            if source.type == "MOUNT" and source.method == "SPECIAL" and spellMount then
+                -- A known mount spell must agree with the reward item even
+                -- when its counter is indexed only by stage (Dreamseed caches).
+                if itemMount and itemMount ~= spellMount then return skip("unit_mismatch", source.name) end
+                for key, entry in pairs(stagesByItem[itemID] or {}) do
+                    if entry.role == "reward" and not stageOwners[key][spellMount.id] then
+                        return skip("unit_mismatch", source.name)
+                    end
+                end
+            end
             local strictlyMapped = itemMount and (atlas.rarityFactionRewardVariants(itemMount.id) or isTimeRiftMount(itemMount.id))
             local mount = strictlyMapped and itemMount or spellMount or itemMount
             if not mount and itemID and C_MountJournal.GetMountFromItem then
@@ -848,7 +954,7 @@ local function copyFields(source)
     return result
 end
 
-local function mergeFactionHistory(entry, incoming, localCounts)
+local function mergeFactionHistory(entry, incoming, localCounts, byItem)
     local replacement = copyFields(entry)
     local changed = false
     local histories = {}
@@ -863,8 +969,7 @@ local function mergeFactionHistory(entry, incoming, localCounts)
         if count > source then
             -- A higher snapshot can include new local kills of this creature.
             -- Keep the coverage for repeats and leave the other faction untouched.
-            history = { overlap = math.min(localCounts[item], (number(history.overlap) or 0) + count - source),
-                source = count }
+            advanceOverlap(history, source, count, localCounts[item], byItem[item])
             changed = true
         end
         histories[item] = history
@@ -875,7 +980,7 @@ end
 local function projectedStatistic(id, plan, raw)
     local snapshot = plan.statistics[id]
     local observation, samples
-    if atlas.planRarityStatistic then observation, samples = atlas.planRarityStatistic(id, plan.snapshots) end
+    if atlas.planRarityStatistic then observation, samples = atlas.planRarityStatistic(id, plan.snapshots, plan.statisticScan) end
     if snapshot then
         raw = (raw or 0) + snapshot.after - (snapshot.before or 0)
     end
@@ -890,7 +995,7 @@ local function mergeCounterHistory(entry, incoming, raw, observation, estimate)
     local compatible = type(entry) == "table" and (entry.encounterEstimate == true) == (estimate == true)
     local floor = compatible and number(entry.total)
     local increase = observation and observation.increase or 0
-    local delta = floor and importedDelta(entry) + increase or 0
+    local delta = floor and sumCounts(entry.deltaByGUID) + increase or 0
     local overlap = floor and number(entry.overlap) or 0
     local history = floor and floor + math.max(0, delta - overlap)
     local previous = history and math.max(number(raw) or 0, history) or raw
@@ -902,10 +1007,10 @@ local function mergeCounterHistory(entry, incoming, raw, observation, estimate)
     local replacement = { total = incoming, source = incoming, deltaByGUID = {}, encounterEstimate = estimate or nil }
     if history and incoming < history then
         replacement = copyFields(entry)
-        replacement.total, replacement.source = incoming, incoming
         replacement.deltaByGUID = copyFields(entry.deltaByGUID)
         if increase > 0 then addImportedDelta(replacement, observation.guid, increase) end
-        replacement.overlap = math.min(delta, overlap + incoming - floor)
+        advanceOverlap(replacement, floor, incoming, delta, replacement.deltaByGUID)
+        replacement.total = incoming
     end
     return replacement, previous, math.max(previous or 0, incoming)
 end
@@ -918,7 +1023,7 @@ local function prepareImport(checkpoint)
     local characters = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.characters
     local imported, replacements, collections, islandHistory, acquisitions, unattributed = {}, {}, {}, {}, {}, 0
     plan.replacements, plan.collectionPatch, plan.islandPatch, plan.acquisitionPatch = replacements, collections, islandHistory, acquisitions
-    plan.observations, plan.samples = {}, {}
+    plan.observations, plan.samples, plan.statisticScan = {}, {}, {}
     local localInputs = { island = {}, rift = {}, reward = {}, collection = {}, stage = {} }
     plan.localInputs = localInputs
 
@@ -929,7 +1034,7 @@ local function prepareImport(checkpoint)
     local function prepareSharedHistory(sources, savedImport, localAttempts, inputs, patch, changeKind)
         for id, incoming in pairs(sources) do
             local entry, source = savedImport(db, id)
-            local raw, delta, baseline = localAttempts(plan.known[id], entry and entry.baseline, not entry)
+            local raw, delta, baseline = localAttempts(plan.known[id], entry and entry.baseline, not entry or incoming > source)
             if entry then
                 entry = copyFields(entry)
                 entry.baseline = copyFields(entry.baseline)
@@ -941,8 +1046,7 @@ local function prepareImport(checkpoint)
             inputs[id] = { raw = raw, delta = delta }
             if incoming > source then
                 -- Both add-ons can observe the same new attempts.
-                entry.overlap = math.min(delta, overlap + incoming - source)
-                entry.source = incoming
+                advanceOverlap(entry, source, incoming, delta, baseline, entry.baseline)
             end
             patch[id] = entry
             local total = sharedAttemptTotal(raw, entry.source, delta, number(entry.overlap) or 0)
@@ -964,9 +1068,10 @@ local function prepareImport(checkpoint)
         end
         local previous, total, localCounts, coverage
         if type(incoming) == "table" then
-            localCounts = factionLocalCounts(atlas.rarityFactionRewardVariants(id))
+            local byItem
+            localCounts, byItem = factionLocalCounts(atlas.rarityFactionRewardVariants(id), true)
             previous = factionAttempts(entries[id], number(raw), localCounts)
-            replacements[id], coverage = mergeFactionHistory(entries[id], incoming, localCounts)
+            replacements[id], coverage = mergeFactionHistory(entries[id], incoming, localCounts, byItem)
             total = factionAttempts(replacements[id], number(raw), localCounts)
         else
             replacements[id], previous, total = mergeCounterHistory(entries[id], incoming, raw, observation, estimate)

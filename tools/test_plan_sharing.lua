@@ -906,6 +906,14 @@ do
                 local unknown, missingFaction = testAtlas.planOpportunityProgress(mount, "Alt")
                 assert(not unknown and missingFaction, "legacy alt without faction stays unknown")
                 assert(testAtlas.planCharacterStatus(mount, "Alt") == "unknown", "old total cannot override missing faction")
+                for _, npc in ipairs(mount.npcs) do environment.MountAtlasDB.lastAttempts[key(npc)] = 1500 end
+                local done, total = testAtlas.planDisplayProgress(mount)
+                assert(done == 1 and total == 2, "one full character and an unknown alt must not display 20/20")
+                characters.Alt.faction = side
+                done, total = testAtlas.planDisplayProgress(mount)
+                assert(done == 21 and total == 40, "known factions restore the full opportunity counts")
+                characters.Alt.faction = nil
+                environment.MountAtlasDB.lastAttempts = {}
                 for _, point in ipairs(testAtlas.mountLocations(mount, "Alt")) do
                     assert(not testAtlas.npcSourceFactions[point.npc], "unknown faction cannot select either faction target")
                 end

@@ -1087,11 +1087,7 @@ function atlas.makePlanner(parent, openMount, openExpansion)
                 showSourceProgress(row, progress.completedAttempts, progress.totalAttempts)
             end
         else
-            local counts = atlas.planSummary(mount)
-            local done, total = counts.done, counts.total
-            if counts.totalAttempts > total then
-                done, total = counts.completedAttempts, counts.totalAttempts
-            end
+            local done, total = atlas.planDisplayProgress(mount)
             complete = total > 0 and done == total
             fraction = total > 0 and done / total or 0
             local progress = L("Выполнено: %d / %d", done, total)

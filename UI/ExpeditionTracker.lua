@@ -357,11 +357,9 @@ function atlas.planLootCompletion(mount, guid)
         if state == "attempt" then return L("Попытка использована"), true, expires end
         return
     end
-    local counts = atlas.planSummary(mount)
-    local done, total = counts.done, counts.total
-    if counts.totalAttempts > counts.total then done, total = counts.completedAttempts, counts.totalAttempts end
+    local done, total, expires = atlas.planDisplayProgress(mount)
     if done > 0 then
-        return L("Выполнено: %d / %d", done, total), done == total and counts.done == counts.total, counts.expires
+        return L("Выполнено: %d / %d", done, total), done == total, expires
     end
 end
 

@@ -1242,17 +1242,24 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         end
         if event == "QUEST_LOG_UPDATE" or event == "QUEST_TURNED_IN" or event == "BAG_UPDATE_DELAYED"
             or event == "CURRENCY_DISPLAY_UPDATE" or (criteriaChanged and not self.guide.collection) then
-            local linked = references.quest and (event == "QUEST_LOG_UPDATE" or event == "QUEST_TURNED_IN")
+            local questEvent = event == "QUEST_LOG_UPDATE" or event == "QUEST_TURNED_IN"
+            local linked = references.quest and questEvent
                 and (atlas.guideAutoMarksEnabled() or atlas.warbandQuestProgressEnabled())
+            if questEvent and rows == noteRows and not self.guide.collection and atlas.guideAutoMarksEnabled() then
+                self.guideQuestsQueued = true
+            end
             local refresh = self.hasQuestProgress and event ~= "CURRENCY_DISPLAY_UPDATE"
-                or self.hasLiveProgress and atlas.guideAutoMarksEnabled() or linked
+                or self.hasLiveProgress and atlas.guideAutoMarksEnabled() or linked or self.guideQuestsQueued
             if refresh and not self.questProgressQueued then
                 self.questProgressQueued = true
                 C_Timer.After(0, function()
                     self.questProgressQueued = nil
+                    local questUpdate = self.guideQuestsQueued
+                    self.guideQuestsQueued = nil
                     if not self:IsShown() then return end
                     refreshQuestLinks()
-                    if not (self.hasQuestProgress or self.hasLiveProgress) then return end
+                    local marked = questUpdate and rows == noteRows and atlas.observeGuideQuests(self.mount.id)
+                    if not (self.hasQuestProgress or self.hasLiveProgress or marked) then return end
                     refreshMissingHeadings()
                     refreshCompletion()
                 end)
@@ -1298,6 +1305,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         local keepFolded = self.folded and self.mount and self.mount.id == mount.id and guide.covenant
         if self.folded then setFolded(false) end
         local progressView = guide.entry == "questProgress"
+        if not progressView and not guide.collection then atlas.observeGuideQuests(mount.id) end
         local newRows = progressView and questNodes or noteRows
         local sizeKey = guide.branches and "branches" or newRows
         title:SetText(L(progressView and "Этапы задания" or "Примечание") .. " — " .. atlas.displayMountName(mount))

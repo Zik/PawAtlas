@@ -547,23 +547,22 @@ local function makePicker(panel, row, spec, h, refresh)
         spec.set(choice.id)
         refresh()
     end
-    dismiss:SetScript("OnShow", function()
-        arrow:SetUp(true, true)
-        choices.items, choices.offset = spec.items(), 0
+    local function refreshChoices()
+        choices.items = spec.items()
         menu:SetSize(w, math.min(#choices.items,capacity)*31+12)
         choices:redraw()
+    end
+    dismiss:SetScript("OnShow", function()
+        arrow:SetUp(true, true)
+        choices.offset = 0
+        refreshChoices()
     end)
     dismiss:SetScript("OnHide", function() arrow:SetUp(false, true) end)
     row:HookScript("OnHide", function() dismiss:Hide() end)
     return function()
         local current = spec.get()
-        if valueIcon then
-            integrationIcon(valueIcon, current.addon, current.icon)
-            if dismiss:IsShown() then
-                choices.items = spec.items()
-                choices:redraw()
-            end
-        end
+        if valueIcon then integrationIcon(valueIcon, current.addon, current.icon) end
+        if dismiss:IsShown() then refreshChoices() end
         value:SetText(current.name)
         ui.setFont(value, 15, current.path)
         picker:SetEnabled(row.available)
@@ -1374,6 +1373,7 @@ function atlas.makeSettings(parent)
     end
     LibStub("LibSharedMedia-3.0").RegisterCallback(panel, "LibSharedMedia_Registered", function(_, kind)
         if kind=="font" or kind=="sound" then index = nil end
+        if kind=="sound" and active == lookup.notifications then sync() end
     end)
     atlas.refreshFontSettings, atlas.refreshWindowScaleSetting = sync, sync
     atlas.refreshGameTooltipSettings, atlas.refreshEventReminderSettings = sync, sync

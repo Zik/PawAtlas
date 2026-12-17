@@ -1,6 +1,7 @@
 local _, atlas = ...
 local events = CreateFrame("Frame")
-local pendingSteps, queued
+local pendingSteps, queued, questSweep
+local byQuest, byGuide = {}, {}
 local requested = {}
 local eventKinds = {
     QUEST_LOG_UPDATE = "quest", QUEST_TURNED_IN = "quest", BAG_UPDATE_DELAYED = "bag",
@@ -55,6 +56,22 @@ function atlas.setGuideStepMarked(mountID, section, marked)
     saveStep("guideSteps", mountID, section, marked)
 end
 
+local function indexEntry(index, id, entry)
+    if type(id) ~= "number" then return end
+    local entries = index[id] or {}
+    entries[entry] = true
+    index[id] = entries
+end
+
+local function indexQuest(step, entry)
+    if type(step) == "table" and not step.id then
+        for _, option in ipairs(step) do indexQuest(option, entry) end
+    else
+        local id = type(step) == "table" and (step.weeklyFlag or step.finalQuest or step.id) or step
+        indexEntry(byQuest, id, entry)
+    end
+end
+
 local function indexPendingSteps()
     pendingSteps = { quest = {}, mount = {}, achievement = {}, criterion = {}, standing = {},
         pet = {}, toy = {}, talent = {}, building = {}, bag = {} }
@@ -73,60 +90,108 @@ local function indexPendingSteps()
                 or section.completionAll then kind = "quest"
             elseif section.countComplete then kind = "bag" end
             if kind and not section.liveProgress and not stepValue("guideAutoSteps", id, section) then
-                local list = pendingSteps[kind]
-                list[#list + 1] = { id = id, section = section }
+                local entry = { id = id, section = section }
+                pendingSteps[kind][entry] = true
+                if kind == "quest" then
+                    indexEntry(byGuide, id, entry)
+                    indexQuest(section.completionAll or section.completionStep or section.progressQuest or section.completionFlag, entry)
+                end
             end
         end
+    end
+end
+
+local function observe(kind, entries)
+    local pending = pendingSteps[kind]
+    local observation = kind == "quest" and { character = {}, account = {}, questScope = {} } or kind == "criterion" and {} or nil
+    local changed
+    for entry in pairs(entries) do
+        if pending[entry] and atlas.progressGuideSectionCompleted(entry.section, observation) == true then
+            saveStep("guideAutoSteps", entry.id, entry.section, true)
+            pending[entry] = nil
+            changed = true
+        end
+    end
+    return changed
+end
+
+function atlas.observeGuideQuests(mountID)
+    if byGuide[mountID] and atlas.guideAutoMarksEnabled() then
+        return observe("quest", byGuide[mountID])
     end
 end
 
 local function observeSteps()
     queued = nil
     local changed
-    for kind in pairs(requested) do
+    for kind, entries in pairs(requested) do
         requested[kind] = nil
-        if atlas.guideAutoMarksEnabled() then
-            local list = pendingSteps[kind]
-            local observation = kind == "quest" and { character = {}, account = {} } or kind == "criterion" and {} or nil
-            for i = #list, 1, -1 do
-                local entry = list[i]
-                if atlas.progressGuideSectionCompleted(entry.section, observation) == true then
-                    saveStep("guideAutoSteps", entry.id, entry.section, true)
-                    table.remove(list, i)
-                    changed = true
-                end
-            end
-        end
+        if atlas.guideAutoMarksEnabled() and observe(kind, entries) then changed = true end
     end
     if changed and atlas.refreshOpenGuideMarks then atlas.refreshOpenGuideMarks() end
 end
 
-local function queueObservation(kind)
-    if #pendingSteps[kind] == 0 then return end
-    requested[kind] = true
+local function queueObservation(kind, subset)
+    local pending = pendingSteps[kind]
+    if not next(pending) then return end
+    if not subset then
+        requested[kind] = pending
+    elseif requested[kind] ~= pending then
+        local entries = requested[kind] or {}
+        for entry in pairs(subset) do entries[entry] = true end
+        requested[kind] = entries
+    end
     if queued then return end
     queued = true
     C_Timer.After(0, observeSteps)
 end
 
+-- Hidden flags can change without a turn-in. Keep one trailing check during
+-- a burst of log updates, even when the journal never becomes quiet.
+local function queueQuestSweep()
+    if questSweep or not next(pendingSteps.quest) then return end
+    local function run()
+        if questSweep ~= run then return end
+        questSweep = nil
+        queueObservation("quest")
+    end
+    questSweep = run
+    C_Timer.After(3, run)
+end
+
 function atlas.applyGuideAutoMarks()
+    questSweep = nil
     if atlas.guideAutoMarksEnabled() then
         if not pendingSteps then indexPendingSteps() end
+        events:RegisterEvent("PLAYER_LOGOUT")
         for event in pairs(eventKinds) do events:RegisterEvent(event) end
         for kind in pairs(pendingSteps) do queueObservation(kind) end
     else
+        events:UnregisterEvent("PLAYER_LOGOUT")
         for event in pairs(eventKinds) do events:UnregisterEvent(event) end
     end
     if atlas.refreshOpenGuideMarks then atlas.refreshOpenGuideMarks() end
 end
 
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
-events:SetScript("OnEvent", function(_, event)
+events:SetScript("OnEvent", function(_, event, id)
     if event == "PLAYER_ENTERING_WORLD" then atlas.applyGuideAutoMarks()
+    elseif event == "PLAYER_LOGOUT" then
+        if (questSweep or requested.quest) and atlas.guideAutoMarksEnabled() then
+            questSweep, requested.quest = nil, nil
+            observe("quest", pendingSteps.quest)
+        end
     elseif pendingSteps and eventKinds[event] then
         local kind = eventKinds[event]
-        queueObservation(kind)
-        if kind == "achievement" then queueObservation("criterion") end
-        if kind == "quest" then queueObservation("bag") end
+        if kind == "quest" then
+            if event == "QUEST_TURNED_IN" and not (issecretvalue and issecretvalue(id)) and byQuest[id] then
+                queueObservation("quest", byQuest[id])
+            end
+            queueQuestSweep()
+            queueObservation("bag")
+        else
+            queueObservation(kind)
+            if kind == "achievement" then queueObservation("criterion") end
+        end
     end
 end)

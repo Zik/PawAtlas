@@ -53,6 +53,7 @@ function UnitGUID(unit) if unit == "player" then return player end end
 function UnitClass(unit) if unit == "player" then return "Localized class", playerClass end end
 function GetTime() return now end
 function GetServerTime() return now end
+LOOT_ITEM_SELF = "You receive loot: %s."
 function GetInstanceInfo() return "Raid", "raid", 16, nil, nil, nil, nil, 101 end
 function GetStatistic(id)
     equal(id, 12763, "King Dazar kill statistic ID")
@@ -1375,6 +1376,7 @@ do
     start()
     defeat(1)
     loot("Creature-0-1-2441-1-180863-00008")
+    assert(not atlas.pendingBossReward(1481), "an active Mythic lock cannot leave a receipt waiting on a new pull")
     equal(atlas.rawStageAttempts(key), 5, "baseline Mythic cannot count another encounter before the instance lock expires")
     now = now + 2800
     start()
@@ -1382,12 +1384,52 @@ do
     loot("Creature-0-1-2441-1-180863-00009")
     equal(atlas.rawStageAttempts(key), 6, "baseline Mythic counts victory and loot in a new lock")
     GetNumSavedInstances, GetSavedInstanceInfo = oldSavedCount, oldSavedInfo
+    do
+        mode = 2
+        start()
+        local oldAfter, delayed, announced = C_Timer.After, nil, 0
+        C_Timer.After = function(delay, callback)
+            if delay == .1 then delayed = callback else oldAfter(delay, callback) end
+        end
+        atlas.announceMountLootAward = function(id, item)
+            assert(id == 1481 and item == 186638)
+            announced = announced + 1
+        end
+        local receipt = "You receive loot: |Hitem:186638|h[Gearglider]|h."
+        loot("Creature-0-1-2441-1-180863-00010")
+        fire("CHAT_MSG_LOOT", receipt)
+        defeat(0)
+        assert(not atlas.mountLootAttemptsPending(1481) and not atlas.pendingBossReward(1481),
+            "a wipe releases the old receipt immediately")
+        start()
+        fire("CHAT_MSG_LOOT", receipt)
+        now = now + 21
+        assert(delayed)()
+        assert(not atlas.mountLootAttemptsPending(1481) and not atlas.acquisitionAttempts(key),
+            "an unmatched receipt expires without recording a winning roll")
+        start()
+        fire("CHAT_MSG_LOOT", receipt)
+        now = now + .15
+        assert(delayed)()
+        assert(atlas.mountLootAttemptsPending(1481) and not atlas.acquisitionAttempts(key),
+            "personal loot before the first loot window belongs to the active encounter")
+        loot("Creature-0-1-2441-1-180863-00011")
+        fire("CHAT_MSG_LOOT", receipt)
+        assert(delayed)()
+        assert(atlas.mountLootAttemptsPending(1481) and not atlas.acquisitionAttempts(key) and announced == 0,
+            "a receipt with an unfinished boss pair must not freeze the previous roll")
+        now = now + .2
+        defeat(1)
+        equal(atlas.acquisitionAttempts(key).attempts, 7, "the delayed victory settles the exact winning roll")
+        assert(announced == 1 and not atlas.mountLootAttemptsPending(1481), "only one announcement for both victory events")
+        C_Timer.After, atlas.announceMountLootAward = oldAfter, nil
+    end
     mode = 8
     defeat(1)
-    equal(atlas.rawStageAttempts(key), 6, "a keystone boss alone does not confirm a chest")
+    equal(atlas.rawStageAttempts(key), 7, "a keystone boss alone does not confirm a chest")
     loot("GameObject-0-1-2441-1-526977-0000a")
     loot("GameObject-0-1-2441-1-526977-0000a")
-    equal(atlas.rawStageAttempts(key), 7, "a keystone reward chest counts exactly once")
+    equal(atlas.rawStageAttempts(key), 8, "a keystone reward chest counts exactly once")
 
     local legacyCorpse = "Creature-0-1-720-1-52409-00007"
     mode, map = 15, 720
@@ -3410,7 +3452,7 @@ do
     equal(next(statisticMounts), 2119, "the Stonevault prerequisite attempt can credit the Broker's numeric mount ID")
     do
         local targets, faction, messages = nil, nil, {}
-        local handlers, sample, deltas = {}, 10, {}
+        local handlers, sample, deltas, reads = {}, 10, {}, 0
         local probe = { mounts = {}, attemptStages = { [286] = catalog.attemptStages[286], [287] = catalog.attemptStages[287] },
             killStatistics = { [286] = catalog.killStatistics[286], [287] = catalog.killStatistics[287] },
             addTranslations = function() end,
@@ -3419,7 +3461,10 @@ do
             recordBrokerAttempt = function(ids) targets = ids end }
         local trackingEnv = setmetatable({ MountAtlasDB = {}, MountAtlasAccountDB = {},
             UnitGUID = function() return "player" end, UnitFactionGroup = function() return faction end,
-            GetStatistic = function(id) return id == 1753 and sample or 0 end }, { __index = _G })
+            GetStatistic = function(id)
+                if id == 1753 then reads = reads + 1; return sample end
+                return 0
+            end }, { __index = _G })
         setfenv(assert(loadfile("Core/AttemptStages.lua")), trackingEnv)("PawAtlas", probe)
         probe.statisticStageMountIDs = notifications.statisticStageMountIDs
         probe.notifyKillStatistic = function(id) messages[id] = true end
@@ -3436,6 +3481,7 @@ do
         probe.initializeTracking()
         faction, messages = "Horde", {}
         handlers.PLAYER_REGEN_DISABLED("PLAYER_REGEN_DISABLED")
+        equal(reads, 1, "both factions share one native reading within a scan")
         sample = sample + 1
         equal(probe.rawKills({ id = 286 }), 11, "the native account floor is shared, as in Rarity CE")
         equal(probe.rawKills({ id = 287 }), 11, "the current faction reads the same eight source statistics")
@@ -5802,6 +5848,14 @@ do
     local function chainText(chain, branch)
         return probe.warbandQuestChainText(chain, branch, probe.ui.classColoredName)
     end
+    nodeState(71195, false, false, false)
+    equal(markText(71195, false), env.ACCOUNT_COMPLETED_QUEST_NOTICE, "a pending turn-in cannot identify the player as another character")
+    assert(not link(71195) and not chainText({ quests = { 71195 } }), "the player's own snapshot cannot override a late live flag")
+    unknownFlags[71195] = true
+    nodeState(71195, false, false, false)
+    assert(not chainText({ quests = { 71195 } }), "no progress is inferred while the player's live flag is unknown")
+    unknownFlags[71195], personal[71195] = nil, true
+    nodeState(71195, true, true, false)
     equal(chainText(yasha), "Ближе всего: |cffc69b6dB|r — 3/6", "a single leader stays on one line after reload")
     assert(not chainText({ quests = { 71209 } }), "no leaders when everyone has zero progress")
     local tied = { quests = { 71196, 71198 } }
@@ -5833,6 +5887,7 @@ do
     equal(markText(alternatives, true), named(mage), "a hidden player is excluded even when their live flag is complete")
     nodeState(71199, false, false, false) -- The only matching snapshot is hidden.
     equal(probe.warbandQuestChainText(yasha), "Ближе всего: A — 2/6", "hidden alt excluded from best progress")
+    personal = { [71196] = true }
     for _, name in ipairs({ "C", "D", "E" }) do current = name; event("QUEST_TURNED_IN", 71196) end
     equal(chainText(guide, guide.branches[1]), "Ближе всего: 1/1\n|cff3fc7ebA|r\nC\nD\nЕщё 1 персонаж",
         "only three leaders are shown for the selected branch, even with missing class data")
@@ -5867,6 +5922,7 @@ do
     account.settings.showWarbandQuestProgress = false
     probe.refreshWarbandQuestProgress()
     event("QUEST_TURNED_IN", 71209)
+    personal[71198] = true
     equal(markText(71198, true), named(unknownClass .. "E — Realm"), "opt-out hides other known characters on personal marks")
     nodeState(71196, false, false, false)
     assert(not account.characters.E.completedMountQuests[71209] and not probe.warbandQuestChainText(yasha), "opt-out stops recording and hides hints")

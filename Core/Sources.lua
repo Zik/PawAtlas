@@ -2128,6 +2128,28 @@ function atlas.mountSourceChoices(mount)
     return classifySourceChoices(mount, choices)
 end
 
+-- Only source keys are needed by the filter. Leave card tabs, waypoints and prices to the selected card.
+function atlas.catalogSourceCategories(mount)
+    local available = {}
+    for _, choice in ipairs(atlas.mountSourceChoices(mount)) do
+        local key = choice.classification.key
+        if key then available[key] = true end
+    end
+    return available
+end
+
+function atlas.indexSourceCategories(cache, cursor, budget)
+    local deadline = debugprofilestop and debugprofilestop() + budget
+    local last = math.min(#atlas.mounts, cursor + 23)
+    for i = cursor, last do
+        local mount = atlas.mounts[i]
+        if not cache[mount] then cache[mount] = atlas.catalogSourceCategories(mount) end
+        cursor = i + 1
+        if deadline and debugprofilestop() >= deadline then break end
+    end
+    if cursor <= #atlas.mounts then return cursor end
+end
+
 do
     local events = CreateFrame("Frame")
     for _, event in ipairs({ "PERKS_PROGRAM_OPEN", "PERKS_PROGRAM_DATA_REFRESH",

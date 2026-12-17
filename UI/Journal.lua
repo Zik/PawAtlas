@@ -34,9 +34,9 @@ frame:HookScript("OnHide", frame.stopWindowDrag)
 frame:Hide()
 do
     atlas.windowMovementTransparencyMax = 80
-    local fadeDuration, moving = .2, nil
+    local fadeDuration, eventMoving = .2, false
     local startAlpha, targetAlpha, elapsed
-    local hoverTicker, hovered
+    local movementTicker, fadePercent
 
     local function transparency(value)
         if type(value) ~= "number" or value ~= value then return 50 end
@@ -55,39 +55,55 @@ do
         if elapsed == 1 then self:SetScript("OnUpdate", nil) end
     end
 
-    local function stopWatchingHover()
-        if hoverTicker then hoverTicker:Cancel() end
-        hoverTicker, hovered = nil, nil
-    end
-
-    local function checkHover()
-        if hovered ~= frame:IsMouseOver() then atlas.refreshWindowMovementAlpha() end
-    end
-
-    function atlas.refreshWindowMovementAlpha(instant)
-        if not frame:IsShown() then return end
-        if moving == nil then
-            local speed = GetUnitSpeed and GetUnitSpeed("player")
-            if not (issecretvalue and issecretvalue(speed)) and type(speed) == "number" then moving = speed > 0 end
+    local function playerMoving()
+        -- Skyriding can continue without movement keys or a new movement event.
+        if C_PlayerInfo and C_PlayerInfo.GetGlidingInfo then
+            local gliding = C_PlayerInfo.GetGlidingInfo()
+            if not (issecretvalue and issecretvalue(gliding)) and gliding then return true end
         end
-        local enabled, percent = atlas.windowMovementSettings()
+        local speed = GetUnitSpeed and GetUnitSpeed("player")
+        if not (issecretvalue and issecretvalue(speed)) and type(speed) == "number" then
+            return speed > 0
+        end
+        return eventMoving
+    end
+
+    local function updateMovement(instant)
         local alpha = 1
-        if enabled and moving and percent > 0 then
-            -- Check the whole window, including interactive children that receive their own mouse events.
-            hovered = frame:IsMouseOver()
-            if not hovered then alpha = 1 - percent / 100 end
-            if not hoverTicker then hoverTicker = C_Timer.NewTicker(.08, checkHover) end
-        else
-            stopWatchingHover()
+        if fadePercent > 0 and playerMoving() and not frame:IsMouseOver() then
+            alpha = 1 - fadePercent / 100
         end
+        if not instant and targetAlpha == alpha then return end
+        targetAlpha = alpha
         local current = frame:GetAlpha()
         if instant or current == alpha then
             frame:SetScript("OnUpdate", nil)
             if current ~= alpha then frame:SetAlpha(alpha) end
-        elseif alpha ~= targetAlpha or not frame:GetScript("OnUpdate") then
-            startAlpha, targetAlpha, elapsed = current, alpha, 0
+        else
+            startAlpha, elapsed = current, 0
             frame:SetScript("OnUpdate", updateAlpha)
         end
+    end
+
+    local function stopWatchingMovement()
+        if movementTicker then movementTicker:Cancel() end
+        movementTicker = nil
+    end
+
+    local function checkMovement()
+        updateMovement(false)
+    end
+
+    function atlas.refreshWindowMovementAlpha(instant)
+        if not frame:IsVisible() then return end
+        local enabled, percent = atlas.windowMovementSettings()
+        fadePercent = enabled and percent or 0
+        if fadePercent == 0 then
+            stopWatchingMovement()
+        elseif not movementTicker then
+            movementTicker = C_Timer.NewTicker(.08, checkMovement)
+        end
+        updateMovement(instant)
     end
 
     function atlas.setWindowMovementTransparency(value)
@@ -102,13 +118,12 @@ do
     events:RegisterEvent("PLAYER_STOPPED_MOVING")
     events:RegisterEvent("PLAYER_ENTERING_WORLD")
     events:SetScript("OnEvent", function(_, event)
-        if event == "PLAYER_ENTERING_WORLD" then moving = nil
-        else moving = event == "PLAYER_STARTED_MOVING" end
-        atlas.refreshWindowMovementAlpha()
+        eventMoving = event == "PLAYER_STARTED_MOVING"
+        if movementTicker then checkMovement() end
     end)
     frame:HookScript("OnShow", function() atlas.refreshWindowMovementAlpha(true) end)
     frame:HookScript("OnHide", function(self)
-        stopWatchingHover()
+        stopWatchingMovement()
         self:SetScript("OnUpdate", nil)
         self:SetAlpha(1)
     end)
@@ -565,8 +580,15 @@ do
         filtered = value
         toggle:setActive(filtered or menu:IsShown())
     end
-    menu:HookScript("OnShow", function() toggle:setActive(true) end)
-    menu:HookScript("OnHide", function() toggle:setActive(filtered) end)
+    menu:HookScript("OnShow", function()
+        toggle:setActive(true)
+        sourceMenu.open = true
+        sourceMenu:prepare()
+    end)
+    menu:HookScript("OnHide", function()
+        sourceMenu.open = nil
+        toggle:setActive(filtered)
+    end)
 
     function catalog:isFavoritesOnly()
         return not shared and self.favoritesOnly == true
@@ -1306,15 +1328,19 @@ do
             if hasOtherRoute then self.marketSource = market.view
             else table.insert(choices, 1, market) end
         end
+        local requested = atlas.catalogSourceChoice(choices, catalog.pointSearch)
         local grouped, firstRoute = {}, nil
         for _, choice in ipairs(choices) do
             local key = choice.tabKey
             local list = grouped[key] or {}
             list[#list + 1] = choice
+            if choice == requested then
+                self.active, vendorIndex, self.awaitingVendorCalendar = key, #list, nil
+            end
             grouped[key] = list
             firstRoute = firstRoute or (not choice.classification.requirement and choice.tabKey)
         end
-        local selectDefault = reset or not grouped[self.active]
+        local selectDefault = not requested and (reset or not grouped[self.active])
         if selectDefault then
             self.active = firstRoute or choices[1].tabKey
             vendorIndex, self.awaitingVendorCalendar = 0, nil
@@ -1392,22 +1418,41 @@ do
         return grouped[self.active]
     end
 end
+function sourceMenu:prepare()
+    if not sourceFilter and not self.open then return end
+    if not self.categories then
+        self.categories = { cursor = 1 }
+    end
+    local cache = self.categories
+    if not cache.cursor or cache.pending or not page:IsVisible() then return end
+    local function step()
+        cache.pending = nil
+        if self.categories ~= cache or not page:IsVisible() or not sourceFilter and not self.open then return end
+        cache.cursor = atlas.indexSourceCategories(cache, cache.cursor, sourceFilter and 3 or 1)
+        if cache.cursor then
+            cache.pending = true
+            C_Timer.After(0, step)
+        end
+        if sourceFilter and (not cache.cursor or not cache.nextRefresh or GetTime() >= cache.nextRefresh) then
+            cache.nextRefresh = GetTime() + .25
+            catalog.needsRefresh = true
+            if not search.pending then refresh() end
+        end
+    end
+    cache.pending = true
+    C_Timer.After(0, step)
+end
 function sourceMenu:matches(mount, key)
     if not key then return true end
     if (key == "purchase" and atlas.auctionHouseItem(mount))
         or (key == "achievement" and mount.hasAchievement)
         or (key == "quest" and (mount.hasQuest or atlas.questAcquisitionChain(mount))) then return true end
-    self.categories = self.categories or setmetatable({}, { __mode = "k" })
     local available = self.categories[mount]
-    if not available then
-        available = {}
+    if not available and mount == selected then
+        available = atlas.catalogSourceCategories(mount)
         self.categories[mount] = available
-        for _, choice in ipairs(buildSourceChoices(mount)) do
-            local route = choice.classification
-            if route.key then available[route.key] = true end
-        end
     end
-    return available[key] == true
+    return available and available[key] == true
 end
 local function groupName(group)
     local name = atlas.vendorTargetLabel(group, atlas.displayName)
@@ -1777,7 +1822,8 @@ local counter = ui.text(sourcePager, 23, 0, 46, 21, 12, "", ui.muted)
 counter:SetJustifyH("CENTER")
 local navigationReserve = 118
 local function cycle(delta, pointOnly)
-    if not pointOnly and #sourceChoices > 1 then
+    local changingSource = not pointOnly and #sourceChoices > 1
+    if changingSource then
         vendorIndex = (vendorIndex - 1 + delta) % #sourceChoices + 1
         locationIndex = 0
     else
@@ -1788,7 +1834,7 @@ local function cycle(delta, pointOnly)
     cardTabs.awaitingVendorCalendar = nil
     ui.hideTooltipIn(card)
     setFooter()
-    atlas.refreshDetails()
+    atlas.refreshDetails(not changingSource)
 end
 ui.pagerArrow(sourcePager, 0, 23, 21, -1, cycle)
 ui.pagerArrow(sourcePager, 69, 23, 21, 1, cycle)
@@ -3036,6 +3082,10 @@ local function refreshSources(collected, choices)
     end
 
     local navigationPoints, navigationKind = locations()
+    if catalog.pointSearch then
+        locationIndex = atlas.catalogPointIndex(navigationPoints, catalog.pointSearch) or locationIndex
+        catalog.pointSearch = nil
+    end
     locationIndex = atlas.sourcePageIndex(navigationPoints, locationIndex)
     locationIndex = math.max(1, math.min(locationIndex, #navigationPoints))
     local navigationPoint = navigationPoints[locationIndex]
@@ -3464,14 +3514,7 @@ local function selectMount(mount, queryChanged, selectionOnly)
     if selected ~= mount or queryChanged then
         ui.hideTooltipIn(card, summary.kind.blackMarket, summary.kind.auction)
         locationIndex = 0
-        if searchQuery.key ~= "" and mount and mount.locations then
-            for i, loc in ipairs(atlas.mountLocations(mount, UnitGUID("player"), true)) do
-                if atlas.matchesSearch(atlas.searchKey(loc.boss .. " " .. loc.place), searchQuery) then
-                    locationIndex = i
-                    break
-                end
-            end
-        end
+        catalog.pointSearch = mount and searchQuery.key ~= "" and searchQuery or nil
         setFooter()
     end
     if not (selected and mount and selected.id == mount.id and selected.spell == mount.spell) then card.load = nil end
@@ -3718,10 +3761,10 @@ refresh = function(preferredMount)
     hint:SetShown(text == "" and not search:HasFocus())
     clear:SetShown(text ~= "" or expansionFilter ~= nil)
     hint:SetText(expansionFilter and expansionFilter.name or "Поиск по каталогу")
-    catalog.loadingLabel:SetShown(catalog.loading)
     local sortMode, reversed = catalog:sortMode(), catalog:sortReversed()
     catalog:updateSortArrow(sortMode, reversed)
     if catalog.loading then
+        catalog.loadingLabel:Show()
         atlas.setCatalogSearchActive(nil)
         found:SetText("")
         collectionStatus:Hide()
@@ -3742,6 +3785,7 @@ refresh = function(preferredMount)
         sourceMenu.journalRevision, sourceMenu.categories = atlas.journalSourceRevision, nil
         catalog.needsRefresh = true
     end
+    sourceMenu:prepare()
     local queryChanged = lastKey ~= key or catalog.lastSearchMountIDs ~= searchQuery.mountIDs
     if not shared and (catalog.favoritesDirty or catalog.favoriteCollection ~= collection) then catalog:syncFavorites() end
     local favorites = not shared and catalog.favorites
@@ -3812,8 +3856,10 @@ refresh = function(preferredMount)
     lastKey, lastFilter, lastSourceFilter, lastSourceSubtype, lastFrequency = key, activeFilter, sourceFilter, sourceSubtype, frequency
     catalog.items = matches
     local n = #matches
-    showEmpty(n == 0 and not collectionStatus:IsShown())
-    found:SetText(collectionStatus:IsShown() and "" or tostring(n))
+    local preparing = n == 0 and not collectionStatus:IsShown() and sourceFilter and sourceMenu.categories.cursor ~= nil
+    catalog.loadingLabel:SetShown(preparing == true)
+    showEmpty(n == 0 and not preparing and not collectionStatus:IsShown())
+    found:SetText((preparing or collectionStatus:IsShown()) and "" or tostring(n))
     selectMount(keep and wanted or matches[1], queryChanged)
     if catalog.revealAfterLoading then
         if selected == catalog.revealAfterLoading then catalog:reveal(selected) end

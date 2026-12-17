@@ -18,6 +18,7 @@ local anniversaryLootByQuest, anniversaryLootByNPC = {}, {}
 local anniversarySamples, anniversaryGUID = {}, nil
 local rewardObjects, rewardCorpses, raidChestNames = {}, {}, {}
 local rewardVictories, rewardVictoryMounts, legacyRaidCorpseRoutes = {}, {}, {}
+local activeRewardEncounters = {}
 local completionMounts = { ACHIEVEMENT_EARNED = {}, QUEST_TURNED_IN = {} }
 local enteredWorld
 -- BfA expedition Map.db2 IDs tracked by Rarity: Collector's Edition.
@@ -166,11 +167,16 @@ local function readStatistic(id)
     if validNumber(value) then return math.floor(value) end
 end
 
-local function readStatistics(ids, observed)
+local unavailableStatistic = {}
+local function readStatistics(ids, observed, scan)
     if not GetStatistic then return end
     local total, samples = 0, {}
     for _, id in ipairs(ids) do
-        local value = readStatistic(id)
+        local value = scan and scan[id]
+        if value == nil then
+            value = readStatistic(id)
+            if scan then scan[id] = value == nil and unavailableStatistic or value end
+        elseif value == unavailableStatistic then value = nil end
         samples[id] = value
         -- One difficulty can still be loading while another records a kill.
         total = total + math.max(value or 0, observed and observed[id] or 0)
@@ -460,7 +466,7 @@ function atlas.seedImportedStatistics(guid, statistics)
     end
 end
 
-function atlas.planRarityStatistic(id, snapshot)
+function atlas.planRarityStatistic(id, snapshot, scan)
     local guid = activeCharacterGUID()
     if not guid or atlas.tracksBossLoot(id) then return end
     local characters = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.characters
@@ -478,7 +484,7 @@ function atlas.planRarityStatistic(id, snapshot)
         for key, value in pairs(observed.pending) do pending[key] = value end
         observed.pending = pending
     end
-    local count, samples = readStatistics(ids, observed)
+    local count, samples = readStatistics(ids, observed, scan)
     if count == nil then return end
     -- Read native growth against its own baseline. Rarity may already have
     -- sampled the same victory in accountWideStatistics.
@@ -518,10 +524,12 @@ end
 local function syncStatistics()
     local record = characterCounts()
     if not record then return end
-    local changed, credited = false, {}
+    -- Several rewards can use the same statistic. Only the API reading is
+    -- shared within a scan; each reward keeps its own history and eligibility.
+    local changed, credited, scan = false, {}, {}
     for id, statistics in pairs(atlas.killStatistics) do
         local count, samples
-        if not atlas.tracksBossLoot(id) then count, samples = readStatistics(statistics, statisticSamples[id]) end
+        if not atlas.tracksBossLoot(id) then count, samples = readStatistics(statistics, statisticSamples[id], scan) end
         -- An unavailable API must not erase the last valid character snapshot.
         if saveStatistic(record, id, count, samples, credited) then changed = true end
     end
@@ -749,6 +757,7 @@ end
 
 function atlas.clearAttemptStatistics()
     if atlas.cancelRarityImport then atlas.cancelRarityImport() end
+    activeRewardEncounters = {}
     if type(MountAtlasAccountDB) ~= "table" then MountAtlasAccountDB = {} end
     local account = MountAtlasAccountDB
     account.statisticsGeneration = (validNumber(account.statisticsGeneration)
@@ -1514,6 +1523,28 @@ local function pendingRewardKey(id, map, mode, save)
     return id
 end
 
+local function activeRewardEncounter(id, map, mode, save)
+    local encounter = activeRewardEncounters[id]
+    if encounter and encounter.map == map and encounter.mode == mode
+        and (not encounter.save or not save or encounter.save == save) then return encounter end
+end
+
+-- Only wait for an unfinished pair in this visit. A different raid save or
+-- another difficulty (including a keystone chest) has its own reward.
+function atlas.pendingBossReward(id)
+    if not rewardVictoryMounts[id] then return end
+    local character = characterCounts()
+    local pending = character and character.pendingBossRewards
+    local _, _, mode, _, _, _, _, map = GetInstanceInfo()
+    if not validNumber(mode) or not validNumber(map) then return end
+    local save = strictRaidSave(map, mode)
+    local key = pendingRewardKey(id, map, mode, save)
+    local pair = type(pending) == "table" and (pending[key] or pending[id])
+    if type(pair) == "table" and pair.map == map and pair.mode == mode
+        and not pair.complete and active(pair.expires, GetServerTime()) then return pair end
+    return activeRewardEncounter(id, map, mode, save)
+end
+
 local function restorePendingBossRewards(character, reloadingUI)
     local pending = character and character.pendingBossRewards
     if type(pending) ~= "table" then return end
@@ -1617,7 +1648,12 @@ local function observeBossReward(character, route, mode, save, time, lootKey, cr
             if active(candidate.expires, time) then unbound = candidate end
         end
     end
-    if active(seen[lockKey], time) or (lootKey and active(seen[lootKey], time)) then return end
+    if active(seen[lockKey], time) then
+        activeRewardEncounters[id] = nil
+        if atlas.cancelBossRewardAcquisition then atlas.cancelBossRewardAcquisition(id) end
+        return
+    end
+    if lootKey and active(seen[lootKey], time) then return end
     if pair and unbound and not pair.complete then
         pair.victory = pair.victory or unbound.victory
         pair.loot = pair.loot or unbound.loot
@@ -1629,9 +1665,13 @@ local function observeBossReward(character, route, mode, save, time, lootKey, cr
         pair = pair or unbound
     end
     if not pair then
-        pair = { map = map, mode = mode, expires = rewardLockExpiry(map, mode, raid, time),
-            importOffset = atlas.bossImportOffset and atlas.bossImportOffset(id) or 0 }
+        -- An early personal receipt may already refer to the pull. Persist
+        -- it only once the first loot or victory signal actually arrives.
+        pair = activeRewardEncounter(id, map, mode, save) or { map = map, mode = mode }
+        pair.save, pair.expires = nil, rewardLockExpiry(map, mode, raid, time)
+        pair.importOffset = atlas.bossImportOffset and atlas.bossImportOffset(id) or 0
     end
+    activeRewardEncounters[id] = nil
     pending[key] = pair
     if pair.complete then return end
     -- A missing loot key just binds the signals already observed in this visit.
@@ -1646,6 +1686,7 @@ local function observeBossReward(character, route, mode, save, time, lootKey, cr
     if raid or mode == 23 then seen[lockKey] = pair.expires end
     seen[victoryKey] = nil
     pair.complete = true
+    if atlas.settleBossRewardAcquisition then atlas.settleBossRewardAcquisition(id, pair, unbound) end
     notifyRewardLoot(id)
 end
 
@@ -1672,7 +1713,7 @@ local function bindPendingBossRewards()
     end
 end
 
-local function recordRewardVictory(encounter, difficulty, starting)
+local function recordRewardVictory(encounter, difficulty, state)
     if not validNumber(encounter) or not validNumber(difficulty) then return end
     local routes = rewardVictories[encounter]
     if not routes then return end
@@ -1686,13 +1727,15 @@ local function recordRewardVictory(encounter, difficulty, starting)
             if not character then return end
             if type(character.stageAttempts) ~= "table" then character.stageAttempts = {} end
             if type(character.stageLootGUIDs) ~= "table" then character.stageLootGUIDs = {} end
-            if starting then
+            if state then
+                if atlas.cancelBossRewardAcquisition then atlas.cancelBossRewardAcquisition(route.id) end
+                activeRewardEncounters[route.id] = state == "start" and { map = map, mode = difficulty, save = save } or nil
                 if type(character.pendingBossRewards) == "table" then
                     local pending = character.pendingBossRewards
                     pending[pendingRewardKey(route.id, map, difficulty, save)] = nil
                     pending[route.id] = nil
                 end
-                if not route.raidChest and difficulty ~= 23 then
+                if state == "start" and not route.raidChest and difficulty ~= 23 then
                     local key = rewardVictoryKey(route.id, map, difficulty, false)
                     character.stageLootGUIDs[key], character.stageLootGUIDs[key .. ":loot"] = nil, nil
                 end
@@ -1715,6 +1758,8 @@ local function onEvent(event, ...)
             recordRewardVictory(encounter, difficulty)
             countEncounter(encounter, difficulty)
             requestLockoutsAfterKill()
+        elseif readable(success) and success == 0 then
+            recordRewardVictory(encounter, difficulty, "failed")
         end
     elseif event == "BOSS_KILL" then
         local encounter, difficulty = ..., select(3, GetInstanceInfo())
@@ -1724,7 +1769,7 @@ local function onEvent(event, ...)
         requestLockoutsAfterKill()
     elseif event == "ENCOUNTER_START" then
         local encounter, _, difficulty = ...
-        recordRewardVictory(encounter, difficulty, true)
+        recordRewardVictory(encounter, difficulty, "start")
     elseif event == "PARTY_KILL" then
         onPartyKill(...)
     elseif event == "UNIT_DIED" then
@@ -1786,6 +1831,8 @@ local function onEvent(event, ...)
         anniversarySamples, anniversaryGUID = {}, nil
         sampleAnniversaryLoot(false)
         local _, reloadingUI = ...
+        activeRewardEncounters = {}
+        if not reloadingUI and atlas.cancelBossRewardAcquisition then atlas.cancelBossRewardAcquisition() end
         local character = characterCounts()
         restorePendingBossRewards(character, reloadingUI)
         restoreRaidCorpseLocks(character)
@@ -1831,7 +1878,8 @@ local function onEvent(event, ...)
             C_Timer.After(.1, function()
                 questRefreshPending = false
                 sampleAnniversaryLoot(true)
-                refresh()
+                if atlas.refreshQuestPlanSnapshot then atlas.refreshQuestPlanSnapshot() end
+                if atlas.refreshDetails then atlas.refreshDetails() end
             end)
         end
     elseif event == "PLAYER_LOGOUT" then

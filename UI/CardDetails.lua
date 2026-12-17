@@ -1572,6 +1572,8 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         content = atlas.cardItemIcons(atlas.sourceItemLinks(ui.unavailableText(content)))
         local badgeLines
         content, badgeLines = ui.heldContainerLines(content, atlas.heldSourceContainers(mount, choice, rowItem))
+        -- Size square icons like the price icons before wrapping and measuring the card.
+        content = ui.scaleInlineIcons(content)
         atlas.trackCardItemLinks(content)
         if journalText.atlasRawText ~= content then
             local owner = GameTooltip:GetOwner()

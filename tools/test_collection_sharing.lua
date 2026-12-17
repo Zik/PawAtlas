@@ -236,6 +236,58 @@ assert(not bob.atlas.requestSharedCollection(alice.name, callback))
 bob.sendResult = nil
 assert(calls == 5 and result == nil)
 
+do
+    local host = client("Host", { [1] = true, [3142] = true })
+    local first, second = client("First", {}), client("Second", {})
+    host.chatType = "SAY"
+    assert(host.atlas.shareCollectionLink())
+    host.emit("CHAT_MSG_SAY", host.draft, host.name)
+    local start = #packets
+    local results = {}
+    local function expect(index)
+        return function(snapshot)
+            assert(snapshot and snapshot.count == 2 and snapshot.collected[3142], "viewer receives the whole collection")
+            assert(not results[index], "one completion per viewer")
+            results[index] = snapshot
+        end
+    end
+    assert(first.atlas.requestSharedCollection(host.name, expect(1)))
+    assert(second.atlas.requestSharedCollection(host.name, expect(2)))
+    local a, b = packets[start + 1], packets[start + 2]
+    host.addon(a.text, a.sender)
+    host.addon(b.text, b.sender)
+    first.addon(packets[start + 3].text, host.name)
+    assert(first.atlas.requestSharedCollection(host.name, expect(3)), "second click joins the first request")
+    host.addon(b.text, b.sender)
+    host.addon("Q:923", b.sender)
+    assert(#packets == start + 3, "one immediate chunk, no second question or duplicate reply")
+    advance(.61)
+    assert(#packets == start + 5, "a queued reader does not bypass pacing")
+    advance(1)
+    assert(#packets == start + 8, "two three-chunk snapshots")
+    for i = start + 4, start + 8 do
+        local packet = packets[i]
+        local reader = i <= start + 5 and first or second
+        assert(packet.target == reader.name)
+        reader.addon(packet.text, packet.sender)
+    end
+    assert(results[1] and results[2] and results[3])
+    results[1].collected[3142] = nil
+    assert(first.atlas.requestSharedCollection(host.name, expect(4)))
+    assert(results[4] and #packets == start + 8, "reopening within the cooldown uses a fresh copy")
+    advance(12)
+    assert(first.atlas.requestSharedCollection(host.name, function() end))
+    assert(#packets == start + 9, "expired responses are not reused")
+    host.addon("Q:924", first.name)
+    host.addon("Q:925", second.name)
+    local pending = #packets
+    host.draft, host.chatType, host.target = "", "WHISPER", second.name
+    assert(host.atlas.shareCollectionLink())
+    host.emit("CHAT_MSG_WHISPER_INFORM", host.draft, second.name)
+    advance(12)
+    assert(#packets == pending, "a replacement publication drops the active and queued transfers")
+end
+
 alice.draft, alice.chatType, alice.group = "", "PARTY", { bob.name }
 assert(alice.atlas.shareCollectionLink())
 alice.emit("CHAT_MSG_PARTY", alice.draft, eve.name)

@@ -1032,8 +1032,31 @@ end
 
 -- Source eligibility can change when previously missing journal rows arrive.
 -- Character-specific NPC alternatives are still evaluated at capture time.
-local snapshotSources, snapshotRevision
+local snapshotSources, questSnapshotSources, snapshotRevision
 local lastLockoutsReady = false
+local function captureSource(record, key, mount, now, questCache, planned)
+    if mount and (mount.planRoute == "anniversary" or not accountLootSources[mount.id]) then
+        local previous = record.planStatus[key]
+        local nextStatus = snapshot(mount, now, questCache, planned, previous)
+        if nextStatus and (nextStatus.opportunities or nextStatus.state ~= "unknown" or type(previous) ~= "table"
+            or not number(previous.expires) or previous.expires <= now) then
+            record.planStatus[key] = nextStatus
+        end
+    end
+end
+
+-- Ordinary opportunities read live quest flags on display and are saved on
+-- logout. World bosses use stored status, and covenant changes can hide a
+-- previously observed personal lock. Neither needs a new raid save scan.
+function atlas.refreshQuestPlanSnapshot()
+    if not questSnapshotSources then return end
+    local db, guid = savedAccount(), playerGUID()
+    local record = db and guid and type(db.characters) == "table" and db.characters[guid]
+    if type(record) ~= "table" or type(record.planStatus) ~= "table" then return end
+    local now, questCache = GetServerTime(), {}
+    for key, mount in pairs(questSnapshotSources) do captureSource(record, key, mount, now, questCache) end
+end
+
 function atlas.capturePlanSnapshot(ready)
     lastLockoutsReady = ready == true
     atlas.refreshBossLockouts(lastLockoutsReady)
@@ -1052,25 +1075,23 @@ function atlas.capturePlanSnapshot(ready)
         end
     end)
     if not snapshotSources or snapshotRevision ~= atlas.journalSourceRevision then
-        snapshotSources, snapshotRevision = {}, atlas.journalSourceRevision
+        snapshotSources, questSnapshotSources, snapshotRevision = {}, {}, atlas.journalSourceRevision
         for _, mount in ipairs(atlas.mounts) do
             local frequency = atlas.lootFrequencies and atlas.lootFrequencies[mount.id]
             if not accountLootSources[mount.id] and (frequency == "daily" or frequency == "weekly"
                 or frequency == "warfront" or frequency == "rotation"
                 or (atlas.isBossLockoutSource and atlas.isBossLockoutSource(mount))) then
                 snapshotSources[tostring(mount.id)] = mount
+                local world = atlas.worldBossLocks and atlas.worldBossLocks[mount.id]
+                local definition = opportunitySource(mount)
+                if (world and world.quest) or (definition and (definition.requiredCovenantID or definition.requiresCovenant)) then
+                    questSnapshotSources[tostring(mount.id)] = mount
+                end
             end
         end
     end
     local function capture(key, mount)
-        if mount and (mount.planRoute == "anniversary" or not accountLootSources[mount.id]) then
-            local previous = record.planStatus[key]
-            local nextStatus = snapshot(mount, now, questCache, planned[key], previous)
-            if nextStatus and (nextStatus.opportunities or nextStatus.state ~= "unknown" or type(previous) ~= "table"
-                or not number(previous.expires) or previous.expires <= now) then
-                record.planStatus[key] = nextStatus
-            end
-        end
+        captureSource(record, key, mount, now, questCache, planned[key])
     end
     for key, mount in pairs(snapshotSources) do capture(key, mount) end
     for key in pairs(planned) do
@@ -1187,6 +1208,10 @@ function atlas.planSummary(mount)
                 end
             elseif mount.planRoute == "anniversary" then
                 withoutAttempts = withoutAttempts + 1
+            else
+                -- A missing faction can hide a whole set of opportunities.
+                -- The known attempts alone cannot represent the Warband total.
+                counts.incompleteAttemptTotal = true
             end
         end
     end
@@ -1196,4 +1221,12 @@ function atlas.planSummary(mount)
         counts.unknownAttempts = counts.unknownAttempts + withoutAttempts
     end
     return counts
+end
+
+function atlas.planDisplayProgress(mount)
+    local counts = atlas.planSummary(mount)
+    if not counts.incompleteAttemptTotal and counts.totalAttempts > counts.total then
+        return counts.completedAttempts, counts.totalAttempts, counts.expires
+    end
+    return counts.done, counts.total, counts.expires
 end

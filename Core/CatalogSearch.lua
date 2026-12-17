@@ -94,6 +94,81 @@ end
 -- Most uncached IDs belong to one mount. Allocate a set only for shared IDs.
 local names = { item = {}, spell = {}, quest = {}, achievement = {}, npc = {},
     currency = {}, faction = {}, zone = {}, journal = {}, encounter = {}, pet = {}, covenant = {} }
+
+-- Use the card's final list, including compacted vendor stops and faction restrictions.
+-- Do not request names for every NPC just to choose an initial waypoint.
+function atlas.catalogPointIndex(points, query, owners)
+    if not owners and #points < 2 or not query or query.mountIDs or query.key == "" or query.expansion then return end
+    for _, term in ipairs(query.terms or {}) do
+        if term.id and (term.kind == "npc" or not term.kind) then
+            local match
+            for i, point in ipairs(points) do
+                if point.npc == term.id then
+                    if not owners then return i end
+                    if match and owners[i] ~= owners[match] then return end
+                    match = i
+                end
+            end
+            if match then return match end
+        end
+    end
+    local found, best, ambiguous = nil, 0
+    local function consider(i, value)
+        if type(value) ~= "string" or value == "" then return end
+        local key = atlas.searchKey(value)
+        if not atlas.matchesSearch(key, query) then return end
+        local score = (key == query.key or key == query.layout) and 2 or 1
+        if score > best then
+            found, best, ambiguous = i, score, false
+        elseif score == best and i ~= found then
+            if owners then ambiguous = ambiguous or owners[i] ~= owners[found]
+            elseif not points[i].npc or points[i].npc ~= points[found].npc then ambiguous = true end
+        end
+    end
+    for i, point in ipairs(points) do
+        local npc = point.npc
+        local giver = atlas.questGiverNames and atlas.questGiverNames[npc]
+        local aliases = atlas.sourceNpcNames and atlas.sourceNpcNames[npc]
+        local reference = atlas.referenceNames and atlas.referenceNames.npc and atlas.referenceNames.npc[npc]
+        consider(i, point.boss or point.name)
+        consider(i, point.englishBoss or point.englishName)
+        consider(i, point.npcName)
+        consider(i, point.englishNpcName)
+        consider(i, names.npc[npc])
+        if giver then consider(i, giver.name); consider(i, giver.englishName) end
+        if aliases then consider(i, aliases[1]); consider(i, aliases[2]) end
+        if reference then consider(i, reference[1]); consider(i, reference[2]) end
+    end
+    if not found and not owners then
+        for i, point in ipairs(points) do
+            consider(i, point.place)
+            consider(i, point.englishPlace)
+        end
+    end
+    -- A common word or shared vendor name must not override rotation/faction defaults.
+    if not ambiguous then return found end
+end
+
+-- A merchant may be another page in the same tab, or a drop can be on a different tab.
+function atlas.catalogSourceChoice(choices, query)
+    if #choices < 2 or not query or query.mountIDs or query.key == "" or query.expansion then return end
+    local points, owners = {}, {}
+    local function add(choice, point)
+        if point and point.npc then
+            points[#points + 1], owners[#owners + 1] = point, choice
+        end
+    end
+    for _, choice in ipairs(choices) do
+        add(choice, choice.vendor or choice.view)
+        local waypoints = choice.waypoints or choice.vendor and choice.vendor.waypoints
+        if waypoints then
+            for _, point in ipairs(waypoints) do add(choice, point) end
+        end
+    end
+    local index = atlas.catalogPointIndex(points, query, owners)
+    return index and owners[index]
+end
+
 local async = { item = true, spell = true, quest = true, achievement = true, npc = true }
 local function watchName(mount, kind, id)
     local cache = names[kind]

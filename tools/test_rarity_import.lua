@@ -783,11 +783,16 @@ do
     sources[1178].attempts = 23
     change(run(), 1178, "coverage", 23, 23)
     equal(run().updated, 0, "the same coverage is unchanged on reimport")
-    assert(atlas.removeAccountCharacter(removed))
-    equal(attempts(1178), 23, "removing a character preserves Rarity's account history")
     finishIsland(1813)
+    local other = "Player-other-island"
+    MountAtlasAccountDB.characters[other] = { islandExpeditionCompletions = 1 }
+    sources[1178].attempts = 24
+    change(run(), 1178, "coverage", 25, 25)
+    assert(atlas.removeAccountCharacter(removed))
+    equal(attempts(1178), 25, "one later snapshot cannot absorb both fresh island runs")
+    assert(atlas.removeAccountCharacter(other))
     GetInstanceInfo = previousInstance
-    equal(attempts(1178), 24, "removing a character does not consume the next known local attempt")
+    equal(attempts(1178), 24, "removing a covered character preserves the other character's later run")
     equal(attempts(1212), 33, "another completion adds to the updated Rarity snapshot")
     equal(atlas.islandExpeditionCompletions(), 6, "mixed history does not increase the raw expedition count")
     equal(atlas.rawStageAttempts(legacyKey), 3, "mixed history does not increase the raw salvage count")
@@ -918,6 +923,12 @@ do
         sources[id] = { type = "MOUNT", method = "SPECIAL", spellId = spell,
             itemId = atlas.attemptStages[id].reward.item, attempts = 10 }
     end
+    local conflicting = copy(sources[1815])
+    conflicting.spellId, conflicting.attempts = dreamSpells[1816], 18
+    Rarity.db.profile = { groups = { mounts = { conflicting } } }
+    local rejected = run()
+    assert(rejected.updated == 0 and rejected.skipReasons.unit_mismatch == 1,
+        "known mount spell and Dreamseed reward item identify different mounts")
     Rarity.db.profile = { groups = { mounts = sources } }
     equal(run().updated, 7, "all seven Dreamseed Cache histories remain importable")
     local key = "mount:1815"
@@ -1126,11 +1137,17 @@ do
     atlas.recordImportedAttempt(mounts[1205], coveredAlt, kaldoreiHorde.npcs[1])
     kaldoreiHorde.attempts = 6
     change(run(), 1205, "coverage", 9, 9)
-    assert(atlas.removeAccountCharacter(coveredAlt))
-    equal(atlas.kills(mounts[1205]), 9, "removing the covered alt keeps import and the other faction's local history")
     faction = "Horde"
     lootRare(kaldoreiHorde.npcs[1], 304)
-    equal(atlas.kills(mounts[1205]), 10, "removed coverage cannot consume a later kill")
+    local other = "Player-other-horde"
+    MountAtlasAccountDB.characters[other] = { kills = { [countKey] = 1 } }
+    atlas.recordImportedAttempt(mounts[1205], other, kaldoreiHorde.npcs[1])
+    kaldoreiHorde.attempts = 7
+    change(run(), 1205, "coverage", 11, 11)
+    assert(atlas.removeAccountCharacter(coveredAlt))
+    equal(atlas.kills(mounts[1205]), 11, "one increase cannot absorb two later same-faction kills")
+    assert(atlas.removeAccountCharacter(other))
+    equal(atlas.kills(mounts[1205]), 10, "removing the covered alt cannot consume a newer same-faction kill")
     local localKills = MountAtlasAccountDB.characters[player].kills
     localKills[countKey] = localKills[countKey] + 8
     equal(atlas.kills(mounts[1205]), 12, "unattributed older local kills remain an independent lower bound")
@@ -1199,12 +1216,25 @@ do
     change(run(), id, "coverage", 46, 46)
     rows[1].attempts = 48
     change(run(), id, "reward", 46, 48)
+    local lateAlt = "Player-rift-alt"
+    MountAtlasAccountDB.characters[lateAlt] = { stageAttempts = { ["rift:" .. id] = 2 } }
+    rows[1].attempts = 50
+    change(run(), id, "coverage", 50, 50)
+    character.stageAttempts["mount:" .. id] = 4
+    local other = "Player-other-rift"
+    MountAtlasAccountDB.characters[other] = { stageAttempts = { ["rift:" .. id] = 1 } }
+    rows[1].attempts = 51
+    change(run(), id, "coverage", 52, 52)
+    assert(atlas.removeAccountCharacter(lateAlt))
+    equal(atlas.withImportedRiftAttempts({ id = id }), 52, "only one of two later rift attempts can be covered")
+    assert(atlas.removeAccountCharacter(other))
+    equal(atlas.withImportedRiftAttempts({ id = id }), 51, "a later box cannot overlap the removed alt's rifts")
     assert(atlas.clearRarityImport())
     for _, id in ipairs(ids) do
         local reward = atlas.attemptStages[id].reward
-        equal(atlas.withImportedRiftAttempts({ id = id }), id == ids[1] and 5 or 3, "clearing imports preserves native totals")
+        equal(atlas.withImportedRiftAttempts({ id = id }), id == ids[1] and 6 or 3, "clearing imports preserves native totals")
         equal(atlas.acquisitionAttempts(reward.key).attempts, 1, "clearing imports preserves verified rift loot")
-        equal(atlas.timeRiftAttemptProgress({ id = id }).boxes, id == ids[1] and 3 or 2, "clearing imports preserves local box openings")
+        equal(atlas.timeRiftAttemptProgress({ id = id }).boxes, id == ids[1] and 4 or 2, "clearing imports preserves local box openings")
     end
     assert(atlas.clearAttemptStatistics())
     equal(character.factionRewardAttempts, nil, "an explicit full statistics reset clears native source attribution")
@@ -1386,7 +1416,21 @@ do
     native.attempts = 9
     change(run(), 1, "coverage", 10, 10)
     equal(run().updated, 0, "matched ordinary history is unchanged after confirming coverage")
+    local entry = MountAtlasAccountDB.rarityImport.entries[rare.id]
+    equal(entry.overlapLimits[secondAlt], 2, "only attempts known at import could overlap")
+    entry.overlapLimits = nil
+    atlas.initializeIslandImports()
+    equal(atlas.kills(rare), 10, "loading a legacy aggregate does not invent attempts")
+    local later = "Player-later-alt"
+    MountAtlasAccountDB.characters[later] = { kills = { rare = 1 } }
+    atlas.recordImportedAttempt(rare, later)
+    equal(atlas.kills(rare), 11, "a new character advances the merged total")
+    atlas.initializeIslandImports()
     assert(atlas.removeAccountCharacter(secondAlt))
+    equal(atlas.kills(rare), 10, "removing the covered character preserves a later attempt from another GUID")
+    equal(run().updated, 0, "reimport cannot reassign old coverage")
+    equal(atlas.kills(rare), 10, "the later attempt survives repeated imports")
+    assert(atlas.removeAccountCharacter(later))
     equal(atlas.kills(rare), 9, "only the Rarity-backed share survives removing the covered alt")
 
     trackingEvents.PLAYER_REGEN_DISABLED("PLAYER_REGEN_DISABLED")
@@ -1397,6 +1441,42 @@ do
     equal(atlas.rawKills({ id = 4 }), 5, "the native statistic is saved")
     equal(atlas.kills({ id = 4 }), 12, "the native kill is credited once above the Rarity floor")
     GetStatistic = getStatistic
+end
+
+do
+    assert(atlas.clearAttemptStatistics())
+    local source = { type = "MOUNT", method = "NPC", spellId = 101, attempts = 8 }
+    Rarity.db.profile = { groups = { mounts = { source } } }
+    run()
+    local function add(guid, count)
+        MountAtlasAccountDB.characters[guid] = { kills = { rare = count } }
+        for i = 1, count do atlas.recordImportedAttempt(rare, guid) end
+    end
+    local a, b, c = "Player-early", "Player-later-b", "Player-later-c"
+    add(a, 2)
+    source.attempts = 9
+    change(run(), 1, "coverage", 10, 10)
+    add(b, 1)
+    add(c, 1)
+    source.attempts = 10
+    change(run(), 1, "coverage", 12, 12)
+    assert(atlas.removeAccountCharacter(a))
+    equal(atlas.kills(rare), 11, "only the second increase could cover B and C together")
+    equal(run().updated, 0, "reimport after deletion preserves both time boundaries")
+    assert(atlas.removeAccountCharacter(b))
+    equal(atlas.kills(rare), 10, "the remaining C roll can still be covered")
+    atlas.recordImportedAttempt(rare, c)
+    equal(atlas.kills(rare), 11, "the next roll on C is independent")
+    source.attempts = 11
+    change(run(), 1, "coverage", 11, 11)
+    assert(not MountAtlasAccountDB.rarityImport.entries[rare.id].overlapBounds,
+        "fully covered periods do not accumulate snapshots")
+    assert(atlas.removeAccountCharacter(c))
+    equal(atlas.kills(rare), 11, "removing the final character preserves only the source")
+    MountAtlasAccountDB.rarityImport.entries[rare.id] = { total = 15, source = 14, deltaByGUID = { [player] = 2 } }
+    source.attempts = 16
+    change(run(), 1, "coverage", 17, 17)
+    equal(atlas.kills(rare), 17, "legacy coverage grows from the saved floor even when source was smaller")
 end
 
 do

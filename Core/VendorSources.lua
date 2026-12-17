@@ -272,12 +272,14 @@ local function addVendorWaypoints(mount, group)
                 if (not group.npc or group.npc == coords[1]) and not alternateWintergraspPoint(coords, row[5]) then
                     local mapName = #row[5] > 1 and atlas.mapName and atlas.mapName(coords[2])
                     points[#points + 1] = { npc = coords[1], map = coords[2], x = coords[3], y = coords[4],
+                        npcName = coords[5], englishNpcName = coords[6],
                         boss = atlas.getLocale() == "enUS" and coords[6] or coords[5], place = mapName or group.place }
                 end
             end
             if #points == 1 then
                 local point = points[1]
                 group.npc, group.map, group.x, group.y = point.npc, point.map, point.x, point.y
+                group.npcName, group.englishNpcName = point.npcName, point.englishNpcName
                 group.name = point.boss or group.name
             elseif #points > 1 then
                 group.waypoints = points

@@ -137,6 +137,11 @@ do
     local original = MountAtlasAccountDB
     MountAtlasAccountDB = { existing = true }
     local step = { englishTitle = "First step", completionFlag = { id = 123 } }
+    local hidden = { englishTitle = "Hidden flags", completionAll = { { 456, 457 }, 458 } }
+    local active = { englishTitle = "Open guide", completionStep = { 555, 556 } }
+    local logout = { englishTitle = "Last hidden flag", completionFlag = { id = 777 } }
+    local logoutDone = false
+    local sweep, hiddenQueries, hiddenDone, activeDone = nil, 0, false, false
     local manualOnly = { englishTitle = "Read the directions" }
     local mountStep = { englishTitle = "Collect the mount", completionMount = 100 }
     local confirmed, pending, eventHandler, subscriptions, queries = nil, nil, nil, {}, 0
@@ -145,8 +150,12 @@ do
     local bagStep = { englishTitle = "Collect the bone fragments", countComplete = function() return fragments >= 600 end }
     local token = atlas.mountGuides[2778].sections[2]
     local probe = { mountGuides = { [100] = { sections = { step, manualOnly, mountStep, bagStep } },
+            [102] = { sections = { hidden, logout } }, [103] = { sections = { active } },
             [2778] = { sections = { token } } },
         progressGuideSectionCompleted = function(section)
+            if section == hidden then hiddenQueries = hiddenQueries + 1; return hiddenDone end
+            if section == active then return activeDone end
+            if section == logout then return logoutDone end
             if section == token then return fragments > 0 end
             if section == bagStep then countQueries = countQueries + 1; return section.countComplete() end
             if section == mountStep then mountQueries = mountQueries + 1; return owned end
@@ -160,7 +169,10 @@ do
             UnregisterEvent = function(_, event) subscriptions[event] = nil end,
             SetScript = function(_, _, handler) eventHandler = handler end,
         } end,
-        C_Timer = { After = function(_, callback) assert(not pending); pending = callback end },
+        C_Timer = { After = function(delay, callback)
+            if delay > 0 then assert(not sweep); sweep = callback
+            else assert(not pending); pending = callback end
+        end },
     }, { __index = _G })
     setfenv(assert(loadfile("Core/GuideProgress.lua")), env)("PawAtlas", probe)
     local function flush()
@@ -199,10 +211,23 @@ do
     assert(not probe.guideStepMarked(2778, token))
     probe.setGuideStepMarked(100, step, false)
     confirmed = true
-    eventHandler(nil, "QUEST_TURNED_IN")
+    eventHandler(nil, "QUEST_TURNED_IN", 123)
     eventHandler(nil, "QUEST_LOG_UPDATE")
     flush()
     assert(MountAtlasAccountDB.guideAutoSteps[100][step.englishTitle] and queries == 2 and mountQueries == 1)
+    assert(hiddenQueries == 1 and sweep, "the turn-in inspects only its indexed steps")
+    eventHandler(nil, "QUEST_TURNED_IN", 457)
+    flush()
+    assert(hiddenQueries == 2, "nested alternatives are indexed for immediate turn-ins")
+    activeDone, hiddenDone = true, true
+    for _ = 1, 10 do eventHandler(nil, "QUEST_LOG_UPDATE") end
+    assert(not pending and hiddenQueries == 2, "quest log bursts share one delayed sweep")
+    assert(probe.observeGuideQuests(103) and probe.guideStepMarked(103, active), "the visible guide refreshes immediately")
+    assert(hiddenQueries == 2, "a visible guide does not query other mounts")
+    sweep()
+    sweep = nil
+    flush()
+    assert(hiddenQueries == 3 and probe.guideStepMarked(102, hidden), "a hidden flag is saved without a turn-in")
     owned = true
     eventHandler(nil, "NEW_MOUNT_ADDED")
     eventHandler(nil, "MOUNT_JOURNAL_SEARCH_UPDATED")
@@ -215,7 +240,11 @@ do
     assert(marked and not manual and not probe.guideStepMarked(100, manualOnly))
     confirmed = false
     eventHandler(nil, "QUEST_LOG_UPDATE")
-    assert(not pending and probe.guideStepMarked(100, step))
+    assert(sweep and not pending and probe.guideStepMarked(100, step))
+    logoutDone = true
+    eventHandler(nil, "PLAYER_LOGOUT")
+    sweep()
+    assert(not pending and probe.guideStepMarked(102, logout), "switching characters flushes the last delayed observation once")
     MountAtlasAccountDB.settings.guideAutoMarks = false
     probe.applyGuideAutoMarks()
     assert(not subscriptions.QUEST_TURNED_IN and not subscriptions.BAG_UPDATE_DELAYED)

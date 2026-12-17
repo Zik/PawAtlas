@@ -480,7 +480,7 @@ function atlas.announceMountLootAward(id, item, retry)
     end
 end
 
-local function received(id, retry, fromLoot)
+local function received(id, retry, fromLoot, needsBossProof)
     if fromLoot and seen[id] == "learnedWhileWaiting" then
         -- Give the confirmed learn its own journal window on the existing timer.
         seen[id], retry = "learned", 0
@@ -489,7 +489,7 @@ local function received(id, retry, fromLoot)
     if not ok or not readable(name) or type(name) ~= "string" or name == ""
         or not readable(collected) or type(collected) ~= "boolean" or (not fromLoot and not collected) then
         if retry < 60 then
-            C_Timer.After(.5, function() received(id, retry + 1, fromLoot) end)
+            C_Timer.After(.5, function() received(id, retry + 1, fromLoot, needsBossProof) end)
         else
             if fromLoot then atlas.finishMountDrop(id, true) end
             seen[id] = nil
@@ -501,7 +501,7 @@ local function received(id, retry, fromLoot)
         seen[id] = "loot"
     end
     if atlas.mountLootAttemptsPending(id) then
-        C_Timer.After(.25, function() received(id, retry, fromLoot) end)
+        C_Timer.After(.25, function() received(id, retry, fromLoot, needsBossProof) end)
         return
     end
     if collected and (not fromLoot or seen[id] ~= "learned") and atlas.completePlanTarget then atlas.completePlanTarget(id) end
@@ -512,7 +512,9 @@ local function received(id, retry, fromLoot)
     end
     if not readable(icon) or (type(icon) ~= "number" and type(icon) ~= "string") then icon = 132261 end
     local acquired = atlas.acquisitionAttempts("mount:" .. id)
-    if not acquired then
+    -- A wipe or map change can end the wait without a winning roll. The
+    -- reward still gets its notification, never the previous run's total.
+    if not acquired and not needsBossProof then
         for _, mount in ipairs(atlas.mounts) do
             if mount.id == id then acquired = atlas.captureMountAcquisition(mount); break end
         end
@@ -544,9 +546,8 @@ local function announceMountItem(item, trackedReward, personalDrop, lineID)
         -- Reuse the journal retry for a first personal drop even when its item is cached.
         seen[id] = (known or repeatDrop) and "loot" or "waitingForOwnership"
         if trackedReward then
-            -- Reserve the notification now. The existing .1s loot timer
-            -- settles the tracked award before we display its attempt count.
-            C_Timer.After(.2, function() received(id, 0, true) end)
+            local boss = personalDrop and atlas.tracksBossVictory and atlas.tracksBossVictory(id)
+            C_Timer.After(.2, function() received(id, 0, true, boss) end)
         else
             received(id, 0, true)
         end
@@ -595,6 +596,7 @@ events:SetScript("OnEvent", function(self, event, id)
         if seen[id] then return end
         seen[id] = "learned"
         -- Let the receipt and attempt handlers settle before the collection toast.
-        C_Timer.After(.25, function() received(id, 0) end)
+        local boss = atlas.pendingBossReward and atlas.pendingBossReward(id)
+        C_Timer.After(.25, function() received(id, 0, false, boss) end)
     end
 end)

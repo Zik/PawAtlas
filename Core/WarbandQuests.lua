@@ -278,9 +278,13 @@ local function personallyCompleted(id)
     return personalQuest(id) and questBoolean(C_QuestLog.IsQuestFlaggedCompleted, id) == true
 end
 
-local function characterCompletedStep(character, step, all)
+local function characterCompletedStep(character, step, all, player)
+    if not player or character.name == "—" then return false end
+    -- QUEST_TURNED_IN can reach the saved snapshot before the live flag.
+    -- Only offline characters need a snapshot to establish their progress.
+    if character.guid == player then return matches(step, all, personallyCompleted) end
     local completed = MountAtlasAccountDB.characters[character.guid].completedMountQuests
-    return character.name ~= "—" and type(completed) == "table" and matches(step, all, recorded, completed)
+    return type(completed) == "table" and matches(step, all, recorded, completed)
 end
 
 local function playerGUID()
@@ -309,7 +313,7 @@ function atlas.guideQuestLinkState(id, observation)
     if not player then return end
     if not observation.characters then observation.characters = atlas.accountCharacters() end
     for _, character in ipairs(observation.characters) do
-        if character.guid ~= player and characterCompletedStep(character, id, false) then return "warband" end
+        if character.guid ~= player and characterCompletedStep(character, id, false, player) then return "warband" end
     end
 end
 
@@ -321,9 +325,10 @@ function atlas.warbandQuestNodeState(section, complete, observation)
     -- For a single quest or alternatives the account flag proves the whole step.
     -- Required quests together need a single character's snapshot.
     if not all and matches(step, false, accountCompleted) then return false, true end
+    local player = playerGUID()
     if not observation.characters then observation.characters = atlas.accountCharacters() end
     for _, character in ipairs(observation.characters) do
-        if characterCompletedStep(character, step, all) then return false, true end
+        if character.guid ~= player and characterCompletedStep(character, step, all, player) then return false, true end
     end
     if complete and all and matches(step, true, accountCompleted) then return false, false end
     return complete, false
@@ -362,10 +367,11 @@ function atlas.warbandQuestFinishers(section, personalMark)
     if personalMark == nil and not includeWarband then return end
     local step, all = questCondition(section)
     local player = personalMark and matches(step, all, livePersonalCompletion) and currentPlayer()
+    local guid = player and player.guid or playerGUID()
     local exclude = player and player.guid
     if type(section) == "table" and section.inlineQuest then
         -- An inline campfire already ruled out personal completion using the live flag.
-        exclude = playerGUID()
+        exclude = guid
         if not exclude then return {}, 0 end
     end
     local characters = includeWarband and step and atlas.accountCharacters() or {}
@@ -374,7 +380,7 @@ function atlas.warbandQuestFinishers(section, personalMark)
         finishers[1], count = player, 1
     end
     for _, character in ipairs(characters) do
-        if character.guid ~= exclude and character.name and character.name ~= "" and characterCompletedStep(character, step, all) then
+        if character.guid ~= exclude and character.name and character.name ~= "" and characterCompletedStep(character, step, all, guid) then
             count = count + 1
             if count <= 3 then finishers[count] = character end
         end
@@ -405,14 +411,15 @@ function atlas.warbandQuestChainText(chain, branch, colorName)
             steps[#steps + 1] = { step, all }
         end
     end
+    local player = playerGUID()
+    if not player then return end
     local characters = atlas.accountCharacters()
     local leaders, total, most = {}, 0, 0
     for _, character in ipairs(characters) do
-        local completed = MountAtlasAccountDB.characters[character.guid].completedMountQuests
-        if character.name ~= "—" and type(completed) == "table" then
+        if character.name ~= "—" then
             local count = 0
             for _, step in ipairs(steps) do
-                if matches(step[1], step[2], recorded, completed) then count = count + 1 end
+                if characterCompletedStep(character, step[1], step[2], player) then count = count + 1 end
             end
             if count > most then
                 leaders, total, most = { character }, 1, count

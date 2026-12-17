@@ -658,6 +658,7 @@ function atlas.captureMountAcquisition(mount)
     local key = "mount:" .. mount.id
     local saved = atlas.acquisitionAttempts(key)
     if saved or islandMount(mount.id) or timeRiftSource(mount.id) then return saved end
+    if atlas.pendingBossReward and atlas.pendingBossReward(mount.id) then return end
     local definitions = atlas.attemptStages[mount.id]
     local reward = definitions and definitions.reward
     -- A chest reward may also be purchased. Only a receipt paired with a
@@ -718,6 +719,26 @@ local function rememberReceivedAcquisition(key, attempts, pending)
         islandProgress = { cumulative = cumulative, perAttempt = perAttempt }
     end
     rememberLootAcquisition(key, attempts, pending.item, pending.time, pending.confirmedLoot, islandProgress)
+end
+
+-- The loot window can precede ENCOUNTER_END. A personal receipt belongs
+-- to that pair, not to the total from the preceding run.
+function atlas.settleBossRewardAcquisition(id, pair, unbound)
+    local key = "mount:" .. id
+    local pending = pendingAcquisitions[key]
+    if not pending or not pending.bossReward
+        or (pending.bossReward ~= pair and pending.bossReward ~= unbound) then return end
+    pendingAcquisitions[key] = nil
+    if pending.expires <= now() then return end
+    local owner = acquisitionItems[pending.item][key]
+    rememberReceivedAcquisition(key, owner.mount and atlas.kills(owner.mount) or total(key), pending)
+end
+
+function atlas.cancelBossRewardAcquisition(id)
+    local target = id and "mount:" .. id
+    for key, pending in pairs(pendingAcquisitions) do
+        if pending.bossReward and (not target or target == key) then pendingAcquisitions[key] = nil end
+    end
 end
 
 local function settleNPCItemReceipt(key, loot)
@@ -821,8 +842,10 @@ function atlas.mountLootAttemptsPending(id)
     local receipts = npcItemLoot.routeReceipts
     local receipt = reward and reward.requiresLootSource and receipts and receipts[reward.item]
     if lootChatOpen and receipt and receipt.expires > now() then return true end
-    local pending = pendingAcquisitions["mount:" .. id]
-    return pending ~= nil and pending.expires > now()
+    local key = "mount:" .. id
+    local pending = pendingAcquisitions[key]
+    if pending and pending.expires <= now() then pendingAcquisitions[key] = nil; return false end
+    return pending ~= nil
 end
 
 local function ownLootPattern(template)
@@ -980,6 +1003,8 @@ local function onItemReceived(message, lineID)
     local npcReceipts
     for key, owner in pairs(owners or {}) do
         local _, id = acquisitionReward(key)
+        local pending = pendingAcquisitions[key]
+        if pending and pending.expires <= now() then pendingAcquisitions[key] = nil end
         local island = islandMount(id)
         local waiting = waitingForContainer(key, island)
         if timeRiftSource(id) then
@@ -1021,6 +1046,7 @@ local function onItemReceived(message, lineID)
         elseif not owner.required and not waiting and not pendingAcquisitions[key] then
             -- Inventory and collection events can run before the delayed count.
             pendingAcquisitions[key] = { item = item, waitForLootCount = true,
+                bossReward = quantity and id and atlas.pendingBossReward and atlas.pendingBossReward(id),
                 islandMap = quantity ~= nil and island and itemLootUntil <= now()
                     and atlas.pendingIslandExpeditionMap and atlas.pendingIslandExpeditionMap() or nil,
                 confirmedLoot = quantity ~= nil, expires = now() + 20 }
@@ -1038,10 +1064,13 @@ local function onItemReceived(message, lineID)
         if generation ~= sessionGeneration then return end
         for key, owner in pairs(acquisitionItems[item] or {}) do
             local pending = pendingAcquisitions[key]
-            if pending and pending.waitForLootCount and pending.item == item then
-                local count = owner.mount and atlas.kills(owner.mount) or total(key)
+            if pending and pending.waitForLootCount and pending.item == item and not pending.bossReward then
                 local _, id = acquisitionReward(key)
-                if islandMount(id) and waitingForContainer(key, true) then
+                local pair = id and pending.confirmedLoot and atlas.pendingBossReward and atlas.pendingBossReward(id)
+                local count = not pair and (owner.mount and atlas.kills(owner.mount) or total(key))
+                if pair then
+                    pending.bossReward = pair
+                elseif islandMount(id) and waitingForContainer(key, true) then
                     pending.waitForLootCount, pending.islandMap = nil, nil
                     pending.minimumAttempts = count + 1
                 elseif not pending.islandMap or itemLootUntil > now() then
