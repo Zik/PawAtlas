@@ -1436,9 +1436,10 @@ function ui.icon(parent, x, y, size, name)
     return texture
 end
 
-function ui.crossButton(parent, x, y, width, height, onClick, tooltip, animateClose)
+function ui.crossButton(parent, x, y, width, height, onClick, tooltip, animateClose, glyphSize)
     local button = ui.place(CreateFrame("Button", nil, parent), parent, x, y, width, height)
-    local glyph = ui.icon(button, math.floor((width - 20) / 2), math.floor((height - 20) / 2), 20, "Close")
+    glyphSize = glyphSize or 20
+    local glyph = ui.icon(button, math.floor((width - glyphSize) / 2), math.floor((height - glyphSize) / 2), glyphSize, "Close")
     local turn, halo = 0
     if animateClose then
         halo = button:CreateTexture(nil, "BACKGROUND")
@@ -1457,6 +1458,7 @@ function ui.crossButton(parent, x, y, width, height, onClick, tooltip, animateCl
     local function setHover(hovered)
         if not halo then glyph:SetVertexColor(unpack(hovered and ui.gold or ui.muted)); return end
         local from, goal = turn, hovered and 1 or 0
+        if ui.reduceMotion then draw(goal); return end
         ui.transition(button, hovered and .36 or .25, function(t) draw(from + (goal - from) * t) end)
     end
     local function leave()
@@ -2107,7 +2109,8 @@ function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCapt
     local tab = ui.place(CreateFrame("Button", nil, parent), parent, x, y, w, h)
     local navigation = slideGroup and slideGroup.journalNavigation
     local ornate = navigation or slideGroup and slideGroup.ornate
-    local glyphSize = navigation and 23 or 18
+    local gear = icon == "Settings"
+    local glyphSize = (navigation or gear) and 23 or 18
     local glow = tab:CreateTexture(nil, "BACKGROUND")
     glow:SetPoint("BOTTOM", tab, "BOTTOM", 0, -5)
     glow:SetHeight(14)
@@ -2128,7 +2131,7 @@ function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCapt
     local sliding
     local function layoutContents(width)
         local inset = math.max(4, math.floor((width - 102) / 2))
-        local glyphLeft = label and inset or (width - 18) / 2
+        local glyphLeft = label and inset or (width - glyphSize) / 2
         local captionLeft = icon and inset + 24 or 3
         local captionWidth = width - captionLeft - 3
         if centerCaption and tab.caption then
@@ -2160,7 +2163,7 @@ function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCapt
     end
     tab:setTabWidth(w)
     local active, hovered = false, false
-    local gear, hoverAmount = icon == "Settings", 0
+    local hoverAmount = 0
     local halo
     if navigation or gear then
         halo = tab:CreateTexture(nil, "BACKGROUND")
@@ -2183,7 +2186,7 @@ function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCapt
             local b = muted[3] + (gold[3] - muted[3]) * tint
             tab.glyph:SetVertexColor(r, g, b)
             if gear then
-                tab.glyph:SetRotation(-math.pi / 3 * hover)
+                tab.glyph:SetRotation(-math.pi / 4 * hover)
                 halo:SetAlpha(.22 * tint + .24 * hover)
             else
                 tab.glyphDetail:SetVertexColor(r, g, b)
@@ -2260,7 +2263,7 @@ function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCapt
         hovered = value
         if not gear and not navigation then paint(); return end
         local from, goal = hoverAmount, value and 1 or 0
-        if navigation and ui.reduceMotion then hoverAmount = goal; paint(); return end
+        if ui.reduceMotion then hoverAmount = goal; paint(); return end
         ui.transition(tab, navigation and .18 or value and .36 or .25, function(t)
             hoverAmount = from + (goal - from) * t
             paint()

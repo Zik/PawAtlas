@@ -349,10 +349,11 @@ local catalogTab = ui.tab(frame, 613, 10, 155, 46, "Каталог", "TabBook", 
 local planTab = ui.tab(frame, 772, 10, 151, 46, "Планнер", "TabCompass", function()
     if shared then returnToCollection() else showPage(true) end
 end, nil, true, navUnderline)
-local settingsTab = ui.tab(frame, 937, 11, 48, 44, nil, "Settings", function() atlas.toggleSettings() end)
-settingsTab.divider = ui.fill(frame, 930, 23, 1, 22, ui.rule)
-ui.fill(frame, 989, 23, 1, 22, ui.rule)
-ui.crossButton(frame, 993, 11, 34, 44, function() frame:Hide() end, "Закрыть", true)
+local settingsTab = ui.tab(frame, 933, 11, 48, 44, nil, "Settings", function() atlas.toggleSettings() end)
+settingsTab.divider = ui.fill(frame, 930, 22, 1, 22, ui.rule)
+ui.fill(frame, 982, 22, 1, 22, ui.rule)
+-- Close has a wider transparent margin than the navigation glyphs.
+ui.crossButton(frame, 985, 11, 48, 44, function() frame:Hide() end, "Закрыть", true, 32)
 
 
 local sourceFilter, expansionFilter

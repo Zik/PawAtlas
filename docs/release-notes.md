@@ -1,5 +1,5 @@
-# PawAtlas 0.3.82
+# PawAtlas 0.3.83
 
-🛠️ Багфиксы
+🛠️ Небольшие исправления интерфейса
 
-🛠️ Bug fixes
+🛠️ Minor interface fixes
