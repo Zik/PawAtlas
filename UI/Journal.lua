@@ -351,6 +351,7 @@ local planTab = ui.tab(frame, 772, 10, 151, 46, "Планнер", "TabCompass", 
 end, nil, true, navUnderline)
 local settingsTab = ui.tab(frame, 933, 11, 48, 44, nil, "Settings", function() atlas.toggleSettings() end)
 settingsTab.divider = ui.fill(frame, 930, 22, 1, 22, ui.rule)
+atlas.createCollectionTreeButton(settingsTab, frame)
 ui.fill(frame, 982, 22, 1, 22, ui.rule)
 -- Close has a wider transparent margin than the navigation glyphs.
 ui.crossButton(frame, 985, 11, 48, 44, function() frame:Hide() end, "Закрыть", true, 32)
@@ -696,29 +697,10 @@ do
     end
     favoriteStar(favorites, 6, 1, 22)
     ui.text(favorites, 35, 0, 139, 24, 13, "Только избранные"):SetWordWrap(false)
-    local indicator = ui.icon(favorites, 177, 4, 16, "Settings\\inactive")
-    local center = ui.icon(favorites, 179, 6, 12, "Settings\\inactive")
-    center:SetVertexColor(.09, .11, .14)
-    local fill = favorites:CreateTexture(nil, "OVERLAY")
-    ui.setIcon(fill, "Settings\\active")
-    fill:SetPoint("CENTER", indicator)
-    local amount = 0
-    local function drawFavoriteFill(value)
-        amount = value
-        local size = math.max(1, 16 * value)
-        fill:SetSize(size, size)
-        fill:SetShown(value > 0)
-        indicator:SetShown(value < 1)
-        center:SetShown(value < 1)
-    end
+    local paintFavorites = ui.filterIndicator(favorites, 9)
 
     local sortStar = favoriteStar(sortButton, 2, 4, 17)
     local showingFavorites, comparing
-    local function finishFavoriteFill()
-        ui.stopTransition(favorites)
-        drawFavoriteFill(showingFavorites and 1 or 0)
-    end
-    favorites:HookScript("OnHide", finishFavoriteFill)
     local function drawSortIcon(alpha)
         sortStar:SetAlpha(alpha)
         for _, line in ipairs(sortLines) do line:SetAlpha(1 - alpha) end
@@ -734,16 +716,7 @@ do
         updateSortOptions()
         favorites:SetShown(not isShared)
         sortMenu:SetHeight(sortHeight + (isShared and 0 or 29))
-        ui.stopToggleBurst(favorites)
-        if ui.reduceMotion or not favorites:IsVisible() then
-            finishFavoriteFill()
-        else
-            local start, goal = amount, active and 1 or 0
-            ui.transition(favorites, active and .16 or .15, function(eased)
-                drawFavoriteFill(start + (goal - start) * eased)
-            end)
-            if active then ui.playToggleBurst(favorites, indicator, .064) end
-        end
+        paintFavorites(active)
         if isShared or ui.reduceMotion or not sortButton:IsVisible() then finishSortIcon(); return end
         local from, goal = sortStar:GetAlpha(), active and 1 or 0
         ui.transition(sortButton, .16, function(t) drawSortIcon(from + (goal - from) * t) end, "favoriteTransition")
@@ -1118,6 +1091,68 @@ do
     local function hideTabTooltip(self)
         if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end
+    local function placeSourceBadge(badge, x, y)
+        if badge.anchorX == x then return end
+        badge:ClearAllPoints()
+        badge:SetPoint("CENTER", cardTabs.sourceStrip, "TOPRIGHT", x, y)
+        badge.anchorX = x
+    end
+    local function makeSaleBadge()
+        local badge = CreateFrame("Frame", nil, card)
+        badge:Hide()
+        badge:SetSize(20, 34)
+        badge:SetFrameLevel(card:GetFrameLevel() + 6)
+        badge:EnableMouse(true)
+        -- Only the artwork extends beyond the fixed hit area as the fabric moves.
+        local icon = badge:CreateTexture(nil, "ARTWORK")
+        icon:SetPoint("CENTER")
+        icon:SetSize(28, 38)
+        ui.setIcon(icon, "LimitedOffer")
+        local phase, frameIndex = 0
+        local function draw(index)
+            if frameIndex == index then return end
+            frameIndex = index
+            local col, row = index % 8, math.floor(index / 8)
+            icon:SetTexCoord(col / 8, (col + 1) / 8, row / 8, (row + 1) / 8)
+        end
+        local function stop(self)
+            self:SetScript("OnUpdate", nil)
+            phase = 0
+            draw(0)
+        end
+        local function wave(self, elapsed)
+            if ui.reduceMotion then stop(self); return end
+            phase = (phase + elapsed * 25) % 64
+            draw(math.floor(phase))
+        end
+        function badge:syncMotion()
+            if ui.reduceMotion then stop(self)
+            elseif not self:GetScript("OnUpdate") then self:SetScript("OnUpdate", wave) end
+        end
+        draw(0)
+        badge:SetScript("OnShow", badge.syncMotion)
+        badge:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            ui.tooltipTitle(self.note)
+            GameTooltip:Show()
+        end)
+        badge:SetScript("OnLeave", hideTabTooltip)
+        badge:SetScript("OnHide", function(self)
+            stop(self)
+            hideTabTooltip(self)
+        end)
+        return badge
+    end
+    function cardTabs:updateSaleNote(note, x)
+        if note then self.saleBadge = self.saleBadge or makeSaleBadge() end
+        local badge = self.saleBadge
+        if not badge then return end
+        if badge.mountID ~= selected.id or badge.note ~= note then badge:Hide() end
+        badge.mountID, badge.note = selected.id, note
+        if not note then return end
+        placeSourceBadge(badge, x, -3)
+        if badge:IsVisible() then badge:syncMotion() else badge:Show() end
+    end
     local tabUnderlines = {}
     local function makeTab(label, icon)
         local button = ui.tab(card, 0, 153, 124, 37, label, icon, onTabClick, .72, nil, tabUnderlines)
@@ -1277,8 +1312,10 @@ do
         end)
         return button
     end
-    function cardTabs:updateGuide(mount, details)
+    function cardTabs:updateSourceBadges(mount, details, saleNote)
         local guide = atlas.sourceMountGuide(mount, details.progressChoice)
+        local x = (self.holidayName or self.windowBadge and self.windowBadge:IsShown()) and -41 or -1
+        self:updateSaleNote(saleNote, guide and x - 40 or x)
         if guide then self.mountGuide = self.mountGuide or makeMountGuideButton(details) end
         local button = self.mountGuide
         if not button then return end
@@ -1288,14 +1325,7 @@ do
             window:open(mount, guide)
         end
         button.mount, button.guide = mount, guide
-        if guide then
-            local x = (self.holidayName or self.windowBadge and self.windowBadge:IsShown()) and -41 or -1
-            if button.anchorX ~= x then
-                button:ClearAllPoints()
-                button:SetPoint("CENTER", self.sourceStrip, "TOPRIGHT", x, 2)
-                button.anchorX = x
-            end
-        end
+        if guide then placeSourceBadge(button, x, 2) end
         button:SetShown(guide ~= nil)
         button.updateGlow()
     end
@@ -1316,7 +1346,7 @@ do
         for index, choice in ipairs(choices) do
             local route = choice.classification
             if route.state == "current" and route.stock ~= "outOfRotation" then
-                if choice.blackMarket then
+                if choice.blackMarket or choice.editionShop then
                     marketIndex = index
                 elseif not route.requirement then
                     hasOtherRoute = true
@@ -1971,7 +2001,7 @@ do
         local badge = CreateFrame("Frame", nil, card)
         badge:EnableMouse(true)
         badge:Hide()
-        ui.icon(badge, 3, 3, 16, icon)
+        badge.icon = ui.icon(badge, 3, 3, 16, icon)
         badge:SetScript("OnEnter", function(self)
             if not self.description then return end
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -1984,6 +2014,8 @@ do
         return badge
     end
     local market, auction = marketBadge("Vendor"), marketBadge("Auction")
+    local shop = market:CreateTexture(nil, "ARTWORK")
+    setFieldIcon(shop, "Shop", 0, 1.5, market)
     summary.kind.blackMarket, summary.kind.auction = market, auction
     local respawnTextX = chancePadding + chanceTextOffset
     local respawn = CreateFrame("Frame", nil, card)
@@ -2341,6 +2373,9 @@ do
         local locale = atlas.getLocale()
         market.description = cardTabs.marketSource and cardTabs.marketSource.journalSourceRaw
         local hasMarket = market.description ~= nil
+        local isShop = hasMarket and cardTabs.marketSource.kind == "Магазин"
+        shop:SetShown(isShop)
+        market.icon:SetShown(not isShop)
         local item = atlas.auctionHouseItem(selected)
         auction.description = item and (L("Аукцион") .. ": " .. atlas.cardItemIcons(atlas.sourceItemReference(item)))
         local pagerField = sourcePager:IsShown() and (hasPlace and "place" or "kind")
@@ -3245,7 +3280,7 @@ local function refreshSources(collected, choices)
     local activeOffer = vendorPoint and vendorPoint.priceResolved and vendorPoint or vendor
     cardDetails:update(selected, not interaction and selected.locations and point, activeOffer, choice.view)
     summary:updateRespawn(choice, view, point, navigationKind, cardDetails.sourcePageCount > 1)
-    cardTabs:updateGuide(selected, cardDetails)
+    cardTabs:updateSourceBadges(selected, cardDetails, activeOffer and activeOffer.saleNote)
 
     sourceButton:SetWidth(math.max(54, sourceButton:GetWidth() - cardDetails.sourceInset))
     sourceButton:SetShown(showTarget)
@@ -3504,7 +3539,8 @@ function atlas.refreshDetails(cardOnly)
     local owner = ui.tooltipOwnerIn(card)
     if owner and (owner == sourceButton.hitbox or owner == sourceProgress or owner == summary.respawn
         or owner == oddsArea or owner == chanceTrack or owner == killsHelp
-        or owner == loreArea or owner == summary.kind.blackMarket or owner == summary.kind.auction or owner.atlasSummaryValue)
+        or owner == loreArea or owner == cardTabs.saleBadge
+        or owner == summary.kind.blackMarket or owner == summary.kind.auction or owner.atlasSummaryValue)
         and owner:IsVisible() then
         if owner:IsMouseOver() then owner:GetScript("OnEnter")(owner)
         else GameTooltip:Hide() end
@@ -3924,6 +3960,33 @@ function atlas.openMountCard(mountID, route, itemFilter)
     return true
 end
 
+-- Use the card's vendor selection and waypoint search to locate the offer shown in the tree.
+function atlas.openTreeMount(id, vendor)
+    local event = vendor and atlas.anniversaryRoutes[id]
+    local route = event and event.eventOnly and atlas.anniversaryActive() and "anniversary" or nil
+    -- The same mount may still be showing another holiday or the other faction's seller.
+    if vendor and selected and selected.id == id then
+        vendorMount, locationIndex, catalog.pointSearch = nil, 0, nil
+    end
+    if not atlas.openMountCard(id, route) then return false end
+    if not vendor or vendor == "" or not selected or selected.id ~= id then return true end
+
+    local offer = currentVendor()
+    if not offer or offer.name ~= vendor then
+        catalog.pointSearch = atlas.searchQuery(vendor)
+        locationIndex = 0
+        atlas.refreshDetails(true)
+        offer = currentVendor()
+    end
+    -- Both a retained page and a name match can pick the other faction's waypoint.
+    local side = offer and (offer.faction or offer.waypoints and atlas.sourcePointFaction(offer.waypoints[locationIndex]))
+    if side and side ~= UnitFactionGroup("player") then
+        vendorMount, locationIndex = nil, 0
+        atlas.refreshDetails(true)
+    end
+    return true
+end
+
 local function openExpansion(expansion)
     catalog.activeEventMounts = nil
     catalog.favoritesOnly = false
@@ -3985,6 +4048,7 @@ local function fitWindow()
     local ruleHeight = PixelUtil and PixelUtil.GetNearestPixelSize
         and PixelUtil.GetNearestPixelSize(1, effectiveScale, 1) or math.max(1, 1 / effectiveScale)
     for _, line in ipairs(footerRules) do line:SetHeight(ruleHeight) end
+    if atlas.fitTreeWindow then atlas.fitTreeWindow() end
     if atlas.refreshWindowScaleSetting then atlas.refreshWindowScaleSetting(scale) end
     return scale
 end
@@ -3992,17 +4056,29 @@ local function normalizeWindowScale(value)
     if type(value) ~= "number" or value ~= value then return 100 end
     return math.max(minimumWindowScale, math.min(maximumWindowScale, math.floor(value + .5)))
 end
+local function windowSettings(write)
+    if write then
+        if type(MountAtlasAccountDB) ~= "table" then MountAtlasAccountDB = {} end
+        if type(MountAtlasAccountDB.settings) ~= "table" then MountAtlasAccountDB.settings = {} end
+    end
+    local saved = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.settings
+    return type(saved) == "table" and saved or {}
+end
 function atlas.windowScale()
-    local account = MountAtlasAccountDB
-    local saved = type(account) == "table" and account.settings
-    return normalizeWindowScale(type(saved) == "table" and saved.windowScale)
+    return normalizeWindowScale(windowSettings().windowScale)
 end
 function atlas.setWindowScale(value)
-    if type(MountAtlasAccountDB) ~= "table" then MountAtlasAccountDB = {} end
-    local account = MountAtlasAccountDB
-    if type(account.settings) ~= "table" then account.settings = {} end
-    account.settings.windowScale = normalizeWindowScale(value)
+    windowSettings(true).windowScale = normalizeWindowScale(value)
     return fitWindow()
+end
+function atlas.treeWindowScale()
+    return normalizeWindowScale(windowSettings().treeWindowScale)
+end
+function atlas.setTreeWindowScale(value)
+    windowSettings(true).treeWindowScale = normalizeWindowScale(value)
+    if atlas.fitTreeWindow then atlas.fitTreeWindow() end
+    if atlas.refreshWindowScaleSetting then atlas.refreshWindowScaleSetting() end
+    return atlas.effectiveTreeWindowScale()
 end
 function atlas.effectiveWindowScale()
     return frame:GetScale()
@@ -4177,7 +4253,6 @@ function atlas.centerWindow()
     frame:stopWindowDrag()
     frame:ClearAllPoints()
     frame:SetPoint("CENTER", UIParent, "CENTER")
-    atlas.showWindow()
 end
 do
     local function handleSlash(message)
@@ -4186,6 +4261,9 @@ do
             atlas.showMinimapButton()
         elseif command:match("^minimap%s+hide$") then
             atlas.hideMinimapButton()
+        elseif command == "center" then
+            atlas.centerWindow()
+            atlas.resetTreeWindowPosition()
         elseif command == "" then atlas.toggleWindow() end
     end
     for _, alias in ipairs({ "paw", "pawatlas" }) do

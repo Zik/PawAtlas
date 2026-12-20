@@ -930,7 +930,7 @@ function ui.captureWindowMouse(frame)
     frame:SetScript("OnMouseWheel", function() end)
 end
 
-function ui.journalDialog(parent, name, width, height, closeOnOutside)
+function ui.journalDialog(parent, name, width, height, closeOnOutside, escapeOwner)
     local overlay = CreateFrame("Frame", name, parent)
     overlay:SetAllPoints(parent:GetParent())
     overlay:SetFrameLevel(parent:GetFrameLevel() + 60)
@@ -955,14 +955,25 @@ function ui.journalDialog(parent, name, width, height, closeOnOutside)
     ui.journalPanel(dialog, 0)
     -- OnHide clears pending actions. Do not reopen a stale confirmation with the journal.
     parent:HookScript("OnHide", function() overlay:Hide() end)
-    if UISpecialFrames then table.insert(UISpecialFrames, name) end
+    if UISpecialFrames and escapeOwner then
+        -- CloseSpecialWindows hides every registered window. Share one slot so
+        -- Escape returns to the journal, even if the player is in combat.
+        local function replace(from, to)
+            for i, current in ipairs(UISpecialFrames) do
+                if current == from then UISpecialFrames[i] = to; return end
+            end
+        end
+        overlay:HookScript("OnShow", function() replace(escapeOwner, name) end)
+        overlay:HookScript("OnHide", function() replace(name, escapeOwner) end)
+    elseif UISpecialFrames then table.insert(UISpecialFrames, name) end
     return overlay, dialog
 end
 
-function ui.text(parent, x, y, w, h, size, value, color, guideFont)
+function ui.text(parent, x, y, w, h, size, value, color, guideFont, treeFont)
     local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontNormal")
     ui.place(fs, parent, x, y, w, h)
     fs.atlasGuideFont = guideFont
+    fs.atlasTreeFont = treeFont
     ui.setFont(fs, size)
     ui.bindText(fs)
     fs:SetJustifyH("LEFT")
@@ -1412,12 +1423,9 @@ function ui.rewardFrame(parent, x, y, w, h)
     ui.place(texture, parent, x, y, w, h)
     texture:SetTexture(controls .. "CollectionRewardFrame.tga")
     texture:SetVertexColor(.76, .76, .76)
-    -- Reuse the approved three-toed emblem instead of redrawing it in the frame.
-    local emblemSize = math.floor(h * .226 + .5)
-    local emblem = parent:CreateTexture(nil, "BACKGROUND", nil, 1)
-    ui.place(emblem, parent, x + (w - emblemSize) / 2, y + 8, emblemSize, emblemSize)
-    emblem:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Brand\\RewardPaw.tga")
-    emblem:SetVertexColor(.85, .85, .85)
+    local paw = ui.brandIcon(parent, x + w / 2 - 18, y + 3, 36)
+    paw:SetDrawLayer("BACKGROUND", 1)
+    paw:SetVertexColor(.96, .79, .55)
 end
 
 function ui.laurels(owner, x, y, width, height, branchWidth)
@@ -1743,6 +1751,46 @@ function ui.playToggleBurst(button, anchor, delay)
             else spark.dot:Hide() end
         end
     end, "toggleBurst")
+end
+
+function ui.filterIndicator(button, right)
+    local ring = button:CreateTexture(nil, "ARTWORK")
+    ui.setIcon(ring, "Settings\\inactive")
+    ring:SetSize(16, 16)
+    if right then ring:SetPoint("RIGHT", button, "RIGHT", -right, 0)
+    else ring:SetPoint("CENTER") end
+    local center = button:CreateTexture(nil, "ARTWORK")
+    ui.setIcon(center, "Settings\\inactive")
+    center:SetSize(12, 12)
+    center:SetPoint("CENTER", ring)
+    center:SetVertexColor(.09, .11, .14)
+    local fill = button:CreateTexture(nil, "OVERLAY")
+    ui.setIcon(fill, "Settings\\active")
+    fill:SetPoint("CENTER", ring)
+    local amount, goal = 0, 0
+    local function draw(value)
+        amount = value
+        local diameter = math.max(1, 16 * value)
+        fill:SetSize(diameter, diameter)
+        fill:SetShown(value > 0)
+        ring:SetShown(value < 1)
+        center:SetShown(value < 1)
+    end
+    local function finish()
+        ui.stopTransition(button)
+        draw(goal)
+    end
+    button:HookScript("OnHide", finish)
+    return function(active)
+        ui.stopToggleBurst(button)
+        goal = active and 1 or 0
+        if ui.reduceMotion or not button:IsVisible() then finish(); return end
+        local start = amount
+        ui.transition(button, active and .16 or .15, function(eased)
+            draw(start + (goal - start) * eased)
+        end)
+        if active then ui.playToggleBurst(button, ring, .064) end
+    end
 end
 
 function ui.flatButtonSkin(button, primary, warmFill)
@@ -2296,7 +2344,7 @@ function ui.check(parent, x, y)
     return badge
 end
 
-function ui.resetButton(parent, x, y, callback)
+function ui.resetButton(parent, x, y, callback, tooltip)
     local button = ui.place(CreateFrame("Button", nil, parent), parent, x, y, 32, 32)
     local icon = ui.icon(button, 4, 4, 24, "Reset")
     icon:SetAlpha(.8)
@@ -2304,7 +2352,7 @@ function ui.resetButton(parent, x, y, callback)
     button:SetScript("OnEnter", function(self)
         icon:SetAlpha(1)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        ui.tooltipTitle(atlas.L("По умолчанию"))
+        ui.tooltipTitle(atlas.L(tooltip or "По умолчанию"))
         GameTooltip:Show()
     end)
     local function clearHover(self)

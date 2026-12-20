@@ -1397,7 +1397,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             self.sourceInset = width + 14
         end
         local sourceMount = vendor and { id = mount.id, spell = mount.spell, faction = vendor.faction,
-            journalSourceRaw = vendor.conditions or "", vendorName = vendor.name,
+            journalSourceRaw = vendor.cardConditions or vendor.conditions or "", vendorName = vendor.name,
             vendorPriceResolved = vendor.priceResolved } or sourceView or mount
         local sourcePages = compact and not vendor and atlas.covenantSourcePages(sourceMount)
         self.sourcePageCount = sourcePages and #sourcePages or 0

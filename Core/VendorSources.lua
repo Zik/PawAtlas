@@ -98,15 +98,18 @@ local function covenantVendorMatches(raw, offer)
     return covenant and (vendor or zone)
 end
 
+local function vendorInterfaceActive(offer)
+    if not offer.sinceInterface and not offer.untilInterface then return true end
+    local interface = GetBuildInfo and select(4, GetBuildInfo())
+    if (issecretvalue and issecretvalue(interface)) or type(interface) ~= "number" then return nil end
+    return (not offer.sinceInterface or interface >= offer.sinceInterface)
+        and (not offer.untilInterface or interface < offer.untilInterface)
+end
+
 function atlas.reviewedVendorSource(mount)
     local offer = (atlas.reviewedVendorOffers or {})[mount.id] or (atlas.taleboundOffers or {})[mount.id]
     if not offer or offer.spell ~= mount.spell or type(mount.journalSourceRaw) ~= "string" then return end
-    if offer.sinceInterface or offer.untilInterface then
-        local interface = GetBuildInfo and select(4, GetBuildInfo())
-        if (issecretvalue and issecretvalue(interface)) or type(interface) ~= "number"
-            or offer.sinceInterface and interface < offer.sinceInterface
-            or offer.untilInterface and interface >= offer.untilInterface then return end
-    end
+    if not vendorInterfaceActive(offer) then return end
     local function normalized(value)
         return atlas.normalizeSource(value):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^%s*(.-)%s*$")
     end
@@ -132,7 +135,9 @@ function atlas.reviewedVendorSource(mount)
         if offer.merchants then lines[#lines + 1] = "" end
         lines[#lines + 1] = reviewedVendorConditions(offer)
     end
-    return table.concat(lines, "\n"), offer
+    local source = table.concat(lines, "\n")
+    if offer.saleNote then return source .. "\n" .. atlas.dataName(offer.saleNote), offer, source end
+    return source, offer
 end
 
 function atlas.extraCovenantPurchase(mount)
@@ -659,8 +664,16 @@ function atlas.vendorSources(mount)
     local offer = mount.saddlePurchase
     if offer and offer.season then return { saddleVendor(offer) } end
     local tokenSource, tokenOffer = atlas.vendorTokenSource(mount)
-    local source = atlas.normalizeSource(tokenSource
-        or mount.journalSourceOverride or mount.journalSourceRaw or mount.journalSource or "")
+    local source = tokenSource or mount.journalSourceOverride or mount.journalSourceRaw or mount.journalSource or ""
+    local reviewed, saleNote = mount.reviewedVendorOffer
+    if reviewed and reviewed.saleNote and not tokenSource then
+        -- Separate the note only for the exact reviewed source, before applying a live quote.
+        local full, match, terms = atlas.reviewedVendorSource(mount)
+        if match == reviewed and full == source then
+            source, saleNote = terms, atlas.dataName(reviewed.saleNote)
+        end
+    end
+    source = atlas.normalizeSource(source)
     local paragraphs, paragraph = {}, { lines = {}, vendors = 0 }
     local firstVendor, lastVendor
     local function flush()
@@ -759,7 +772,6 @@ function atlas.vendorSources(mount)
                 npc = seller.npc, map = seller.map, x = seller.x, y = seller.y, conditions = groups[1].conditions }
         end
     end
-    local reviewed = mount.reviewedVendorOffer
     if tokenOffer and #groups == 1 then
         local merchant = atlas.vendorTokenRules[tokenOffer.rule]
         local group = groups[1]
@@ -783,7 +795,13 @@ function atlas.vendorSources(mount)
         end
     end
     for _, group in ipairs(groups) do
+        local journalSeller = group.name
         addVendorWaypoints(mount, group)
+        -- A journal entry can name a whole event (e.g. Lunar Festival). Match
+        -- its reviewed price before applying the actual NPC's live quote.
+        if group.name ~= journalSeller and (atlas.reviewedMissingMerchantPrices or {})[mount.id] then
+            group.conditions = atlas.merchantPriceSource(mount, group.conditions, journalSeller, true)
+        end
         local detail = atlas.journalSourceDetails and atlas.journalSourceDetails[mount.id]
         local extra = detail and detail.spell == mount.spell and detail.additionalRequirement
         if extra and extra.npc == group.npc then
@@ -821,6 +839,13 @@ function atlas.vendorSources(mount)
             quotePoint.name = quotePoint.name or quotePoint.boss or group.name
             quotePoint.conditions = atlas.merchantPriceSource(mount, group.conditions, quotePoint.name)
             quotePoint.priceResolved, quotePoint.formerQuest, quotePoint.redemption = true, group.formerQuest, group.redemption
+        end
+        if saleNote then
+            group.cardConditions = group.conditions
+            group.saleActive = vendorInterfaceActive(reviewed.saleNote)
+            -- An unknown build keeps the documented deadline but cannot confirm a ready purchase.
+            if group.saleActive ~= false then group.saleNote = saleNote end
+            group.conditions = group.conditions .. "\n" .. saleNote
         end
     end
     local offers = groupVendorLocations(groups, terms)

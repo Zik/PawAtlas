@@ -54,6 +54,9 @@ end
 function ui.selectedFontScale()
     return fontScale(type(MountAtlasDB) == "table" and MountAtlasDB.fontScale, ui.fontScales[1], ui.fontScales[#ui.fontScales])
 end
+function ui.selectedTreeFontScale()
+    return fontScale(type(MountAtlasDB) == "table" and MountAtlasDB.treeFontScale, ui.fontScales[1], ui.fontScales[#ui.fontScales])
+end
 ui.guideFontMin, ui.guideFontMax = 80, 150
 function ui.selectedGuideFontScale()
     return fontScale(type(MountAtlasDB) == "table" and MountAtlasDB.guideFontScale, ui.guideFontMin, ui.guideFontMax)
@@ -65,10 +68,18 @@ function ui.selectedFont()
     local id = type(MountAtlasDB) == "table" and MountAtlasDB.font
     return fontsByID[id] or ui.fonts[1]
 end
+function ui.selectedTreeFont()
+    local id = type(MountAtlasDB) == "table" and MountAtlasDB.treeFont
+    return fontsByID[id] or ui.fonts[1]
+end
+local function objectFont(object)
+    return object.atlasTreeFont and ui.selectedTreeFont() or ui.selectedFont()
+end
 function ui.setFont(object, size, fixed)
     registered[object] = { size = size, fixed = fixed }
-    local path = fixed or ui.selectedFont().path
-    size = size * (object.atlasGuideFont and ui.selectedGuideFontScale() or ui.selectedFontScale()) / 100
+    local path = fixed or objectFont(object).path
+    size = size * (object.atlasTreeFont and ui.selectedTreeFontScale()
+        or object.atlasGuideFont and ui.selectedGuideFontScale() or ui.selectedFontScale()) / 100
     local currentPath, currentSize, flags = object:GetFont()
     if currentPath ~= path or currentSize ~= size or (flags and flags ~= "") then object:SetFont(path, size, "") end
 end
@@ -81,7 +92,7 @@ function ui.bindText(object)
         self.atlasRawText = value
         if type(value) == "string" and not self.atlasGameText then value = atlas.L(value) end
         if type(value) == "string" then
-            value = ui.safeText(value, ui.selectedFont().bundled)
+            value = ui.safeText(value, objectFont(self).bundled)
         end
         value = ui.inlineLinks(value)
         if self.atlasWrapLinks and ui.needsInlineWrap(value) then
@@ -107,6 +118,29 @@ function ui.bindText(object)
         setText(self, value)
     end
 end
+local function refreshFontsInUse(treeOnly)
+    for object, entry in pairs(registered) do
+        if not treeOnly or object.atlasTreeFont then
+            ui.setFont(object, entry.size, entry.fixed)
+            if object.atlasRawText ~= nil then object:SetText(object.atlasRawText) end
+        end
+    end
+    if atlas.refreshTreeFonts then atlas.refreshTreeFonts() end
+end
+function ui.applyTreeFont(id, allowMissing)
+    if not fontsByID[id] and not allowMissing then return end
+    if type(MountAtlasDB) ~= "table" then MountAtlasDB = {} end
+    if MountAtlasDB.treeFont == id then return end
+    MountAtlasDB.treeFont = id
+    refreshFontsInUse(true)
+end
+function ui.applyTreeFontScale(value)
+    local scale = fontScale(value, ui.fontScales[1], ui.fontScales[#ui.fontScales])
+    if scale == ui.selectedTreeFontScale() then return end
+    if type(MountAtlasDB) ~= "table" then MountAtlasDB = {} end
+    MountAtlasDB.treeFontScale = scale
+    refreshFontsInUse(true)
+end
 function ui.applyFont(id, allowMissing)
     if id then
         -- Profiles keep the requested ID. selectedFont uses PT Sans until registration.
@@ -114,10 +148,7 @@ function ui.applyFont(id, allowMissing)
         if type(MountAtlasDB) ~= "table" then MountAtlasDB = {} end
         MountAtlasDB.font = id
     end
-    for object, entry in pairs(registered) do
-        ui.setFont(object, entry.size, entry.fixed)
-        if object.atlasRawText ~= nil then object:SetText(object.atlasRawText) end
-    end
+    refreshFontsInUse()
     if atlas.refreshDetails then atlas.refreshDetails() end
     if PawAtlasMountGuide and PawAtlasMountGuide:IsShown() then PawAtlasMountGuide:layout() end
     if atlas.queueExpeditionStatsRefresh then atlas.queueExpeditionStatsRefresh() end

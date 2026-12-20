@@ -457,16 +457,20 @@ do
 end
 do
     local coin = "|TInterface\\MoneyFrame\\UI-GoldIcon:0|t"
-    local linkedCoin = " |Hpawatlascoin:10000|h|TInterface\\MoneyFrame\\UI-GoldIcon:0:0|t|h"
+    local gold = " |TInterface\\MoneyFrame\\UI-GoldIcon:0:0|t"
     local locale = atlas.getLocale
     atlas.getLocale = function() return "ruRU" end
-    local expected = "Цена: 500 000" .. linkedCoin .. " (Не хватает: 484 517" .. linkedCoin .. ")"
+    local expected = "Цена: 500 000" .. gold .. " (Не хватает: 484 517" .. gold .. ")"
     for _, price in ipairs({ "500000", "500 000", "500 000" }) do
         assert(atlas.displaySourceText("Цена: " .. price .. coin .. " (Не хватает: 484517" .. coin .. ")") == expected)
     end
-    assert(atlas.displaySourceText(expected) == expected, "redrawing a price keeps exactly one link per coin")
+    assert(atlas.displaySourceText(expected) == expected, "price and shortage keep plain icons on redraw")
+    local silver, copper = coin:gsub("Gold", "Silver"), coin:gsub("Gold", "Copper")
+    assert(atlas.displaySourceText("Цена: 5000000" .. coin .. " (Не хватает: 4957335" .. coin .. " 88" .. silver .. " 26" .. copper .. ")")
+        == "Цена: 5 000 000" .. gold .. " (Не хватает: 4 957 335" .. gold .. " 88" .. gold:gsub("Gold", "Silver")
+            .. " 26" .. gold:gsub("Gold", "Copper") .. ")")
     atlas.getLocale = locale
-    has(atlas.displaySourceText("Цена: 1000000" .. coin), "1,000,000" .. linkedCoin)
+    has(atlas.displaySourceText("Цена: 1000000" .. coin), "1,000,000" .. gold)
     for _, row in ipairs({ {864, 229385, "Испытание Бань Лу", 46350}, {1545, 395644, '"Шепот ветра"', 72512} }) do
         has(atlas.decorateSource({id=row[1], spell=row[2], journalSourceRaw="Задание: " .. row[3]}), "|Hquest:" .. row[4] .. ":")
         assert(not atlas.decorateSource({id=row[1], spell=row[2], journalSourceRaw="Задание: Другое"}):find("|Hquest:"))

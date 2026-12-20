@@ -317,7 +317,11 @@ local function settingTooltip(control, label, description)
 end
 
 local options = atlas.notificationOptions
-local function prefs() return MountAtlasAccountDB.settings end
+local function prefs()
+    if type(MountAtlasAccountDB) ~= "table" then MountAtlasAccountDB = {} end
+    if type(MountAtlasAccountDB.settings) ~= "table" then MountAtlasAccountDB.settings = {} end
+    return MountAtlasAccountDB.settings
+end
 local function flag(key, default)
     return function()
         local value = prefs()[key]
@@ -596,6 +600,7 @@ local function makeRow(panel, page, parent, spec, x, y, width, h, refresh, first
         if hover then hover:AddMaskTexture(mask) end
     end
     function row:spotlight()
+        if page.slider then page.slider:SetValue(self.groupTop) end
         focus:Show()
         ui.transition(row, 1.5, function(_, t)
             focus:SetAlpha(1-t*t)
@@ -652,22 +657,60 @@ local function makeRow(panel, page, parent, spec, x, y, width, h, refresh, first
         self:SetAlpha(self.available and 1 or .45)
         if extra then extra:SetEnabled(self.available) end
         if lock then lock() end
-        if hint then hint:SetText(type(spec.hint)=="function" and spec.hint() or spec.hint) end
+        if hint then
+            local text = spec.hint
+            if type(text) == "function" then text = text() end
+            hint:SetText(text or "")
+            title:SetHeight(text and 22 or h-10)
+        end
         update(clicked)
     end
     page.rows[#page.rows+1] = row
 end
 
+local function scrollableBody(frame, page)
+    local viewport = CreateFrame("ScrollFrame", nil, frame)
+    viewport:SetAllPoints(frame)
+    local content = CreateFrame("Frame", nil, viewport)
+    content:SetSize(width, frame:GetHeight())
+    viewport:SetScrollChild(content)
+    local slider = ui.place(CreateFrame("Slider", nil, frame), frame, width+3, 0, 10, frame:GetHeight())
+    page.slider = slider
+    ui.fill(slider, 4, 0, 2, frame:GetHeight(), ui.rule)
+    local thumb = slider:CreateTexture(nil, "OVERLAY")
+    thumb:SetSize(4, 24)
+    thumb:SetColorTexture(unpack(ui.gold))
+    slider:SetThumbTexture(thumb)
+    slider:SetOrientation("VERTICAL")
+    slider:SetValueStep(1)
+    slider:SetObeyStepOnDrag(true)
+    slider:EnableMouse(true)
+    slider:SetScript("OnValueChanged", function(_, value) viewport:SetVerticalScroll(value) end)
+    local function wheel(_, delta) slider:SetValue(slider:GetValue() - delta * page.rowHeight) end
+    for _, target in ipairs({ viewport, content, slider }) do
+        target:EnableMouseWheel(true)
+        target:SetScript("OnMouseWheel", wheel)
+    end
+    return content
+end
+
 local function makePage(panel, page, refresh)
     page.rows = {}
-    local body = ui.place(CreateFrame("Frame", nil, panel), panel, 261, 59, width, 418)
+    local body = ui.place(CreateFrame("Frame", nil, panel), panel, 261, 59, width, page.scrollable and 400 or 418)
     body:Hide()
     page.frame = body
     if page.onHide then body:SetScript("OnHide", page.onHide) end
+    if page.scrollable then body = scrollableBody(body, page) end
     local top = 0
     for _, group in ipairs(page.groups or {}) do
-        local y = top + (page.compact and 28 or 32)
-        label(body, 3, top, width, 28, 17, group.name, ui.gold)
+        local y = top
+        if group.name then
+            label(body, 3, top, group.resetPosition and width-38 or width, 28, 17, group.name, ui.gold)
+            if group.resetPosition then
+                ui.resetButton(body, width-32, top-2, group.resetPosition, "Сбросить позицию")
+            end
+            y = top + (page.compact and 28 or 32)
+        end
         local columns = group.columns or 1
         local cellWidth = width / columns
         local heights, total = {}, 0
@@ -685,11 +728,17 @@ local function makePage(panel, page, refresh)
             if column==0 and i>1 then line(card, 17, offset, width-34) end
             local h = heights[lineIndex]
             makeRow(panel, page, card, spec, column*cellWidth, offset, cellWidth, h, refresh, lineIndex==1, lineIndex==#heights)
+            if page.slider then spec.row.groupTop = top end
             if column==columns-1 then offset = offset + h end
         end
         top = y+total+(page.compact and 8 or 16)
     end
     if page.custom then page.custom(body, page, top, refresh) end
+    if page.slider then
+        body:SetHeight(top - 8)
+        page.slider:SetMinMaxValues(0, body:GetHeight() - page.frame:GetHeight())
+        page.slider:SetValue(0)
+    end
 end
 
 
@@ -709,114 +758,170 @@ local function choice(title, get, set, items)
     return { kind="choice", title=title, get=get, set=set, items=items }
 end
 
-local function makeReminderList(parent, x, y, capacity, expansionLogos)
-    local step = 38
-    local list = ui.scrollingList(parent, x, y, 338, step, capacity)
-    local function showRewards(row)
-        local event = row.item
+local function eventArt(icon, event)
+    icon:SetTexture(event.icon or 134400)
+    if event.kind == "timewalking" or event.kind == "timeways" then
+        icon:SetTexCoord(0, 1, 0, 1)
+    elseif event.icon == 2176723 then
+        -- A square crop of Kraulok's head within the 128 × 64 portrait.
+        icon:SetTexCoord(44 / 128, 108 / 128, 0, 1)
+    elseif event.icon == 235442 or event.icon == 235485 then
+        -- Brewfest and Winter Veil use a shorter banner at the top left.
+        icon:SetTexCoord(14 / 128, 78 / 128, 2 / 128, 66 / 128)
+    elseif not event.worldQuest and event.icon then
+        -- Blizzard calendar artwork occupies the first 91 pixels of a 128px tile.
+        icon:SetTexCoord(2 / 128, 89 / 128, 2 / 128, 89 / 128)
+    else
+        icon:SetTexCoord(.08, .92, .08, .92)
+    end
+end
+
+local function eventCard(parent, x, y, w, h, size)
+    local card = ui.place(CreateFrame("Button", nil, parent), parent, x, y, w, h)
+    ui.surface(card, 0, 0, w, h, false, "SourceCard")
+    local icon, border = ui.squareIcon(card, 14, (h-size)/2, size, ui.rule)
+    local logo = ui.place(card:CreateTexture(nil, "ARTWORK"), card, 10, (h-32)/2, 64, 32)
+    local title = label(card, 0, 0, 220, 22, 16, "")
+    title.atlasGameText = true
+    local titleTarget = ui.textTarget(title)
+    local iconTarget = CreateFrame("Button", nil, card)
+    local count = label(card, 0, 0, 160, 18, 13, "", ui.muted)
+    count:ClearAllPoints()
+    count:SetPoint("TOPLEFT", title, "BOTTOMLEFT")
+    local toggle = ui.place(CreateFrame("Button", nil, card), card, w-55, (h-20)/2, 38, 20)
+    toggle:SetScript("OnClick", function()
+        local event = card.event
+        if event and atlas.eventRemindersEnabled() then
+            atlas.setEventReminderGroupMuted(event.key, not event.muted and not event.mixed)
+        end
+    end)
+    local paint = makeSwitch(toggle, 0, 0)
+    local mixed = ui.fill(toggle, 15, 9, 8, 2, ui.gold)
+    mixed:SetDrawLayer("OVERLAY", 2)
+    local function toggleReminder()
+        if toggle:IsEnabled() then toggle:Click() end
+    end
+    card:SetScript("OnClick", toggleReminder)
+    local function showRewards(target)
+        local event = card.event
         if not event then return end
-        if not GameTooltip:IsOwned(row) then GameTooltip:SetOwner(row, "ANCHOR_TOP") end
+        title:SetTextColor(unpack(ui.gold))
+        if not GameTooltip:IsOwned(target) then GameTooltip:SetOwner(target, "ANCHOR_TOP") end
         ui.tooltipTitle(event.name, unpack(ui.gold))
         for _, reward in ipairs(event.rewards) do
-            local icon = ("|T%s:16:16:0:0|t "):format(reward.icon or 134400)
-            local name = ui.inlineName(icon .. atlas.displayName(reward.name))
-            local label = atlas.qualityText(name, atlas.mountDisplayQuality(reward.mount))
-            if reward.achievement then label = L("За достижение — %s", label)
-            elseif reward.currency then label = L("У торговца — %s (%s)", label, atlas.eventVendorCost(reward)) end
-            ui.tooltipLine(label, ui.paper[1], ui.paper[2], ui.paper[3], false)
+            local texture = ("|T%s:16:16:0:0|t "):format(reward.icon or 134400)
+            local name = ui.inlineName(texture .. atlas.displayName(reward.name))
+            local text = atlas.qualityText(name, atlas.mountDisplayQuality(reward.mount))
+            if reward.achievement then text = L("За достижение — %s", text)
+            elseif reward.currency then text = L("У торговца — %s (%s)", text, atlas.eventVendorCost(reward)) end
+            ui.tooltipLine(text, ui.paper[1], ui.paper[2], ui.paper[3], false)
         end
         GameTooltip:Show()
     end
-    local function hideRewards(row)
-        if GameTooltip:IsOwned(row) then GameTooltip:Hide() end
+    local function hideRewards(target)
+        title:SetTextColor(unpack(ui.paper))
+        if GameTooltip:IsOwned(target) then GameTooltip:Hide() end
     end
+    for _, target in ipairs({titleTarget, iconTarget}) do
+        target:SetScript("OnClick", toggleReminder)
+        target:SetScript("OnEnter", showRewards)
+        target:SetScript("OnLeave", hideRewards)
+        target:SetScript("OnHide", hideRewards)
+    end
+
+    function card:bind(event)
+        local same = event and self.event and self.event.key == event.key
+        self.event = event
+        self:SetShown(event ~= nil)
+        if not event then return end
+        local wide = event.kind == "timewalking"
+        local left = wide and 82 or size + 26
+        icon:SetShown(not wide)
+        border:SetShown(not wide)
+        logo:SetShown(wide)
+        eventArt(wide and logo or icon, event)
+        iconTarget:ClearAllPoints()
+        iconTarget:SetAllPoints(wide and logo or border)
+        title:ClearAllPoints()
+        ui.place(title, card, left, h/2-20, w-64-left, 22)
+        title:SetText(event.expansionName or event.name)
+        titleTarget:updateBounds(true)
+        title:SetTextColor(unpack(ui.paper))
+        local total, collected, known = #event.rewards, 0, true
+        for _, reward in ipairs(event.rewards) do
+            if reward.collected == nil then known = false end
+            if reward.collected then collected = collected+1 end
+        end
+        local tint = collected == total and "|cffa1d1ba" or "|cffe0ebf0"
+        count:SetText(L("Собрано") .. "  " .. tint .. (known and collected or "?") .. " / " .. total .. "|r")
+        local enabled = atlas.eventRemindersEnabled()
+        toggle:SetEnabled(enabled)
+        toggle:SetAlpha(enabled and 1 or .38)
+        paint(not event.mixed and not event.muted, same)
+        mixed:SetShown(event.mixed == true)
+        local target = ui.tooltipOwnerIn(card)
+        if target == titleTarget or target == iconTarget then
+            if target:IsMouseOver() then showRewards(target) else hideRewards(target) end
+        end
+    end
+    return card
+end
+
+local function eventGrid(body, capacity)
+    local step = math.floor(310/capacity)
+    local list = ui.scrollingList(body, 0, 108, width+8, step, capacity)
     for _, row in ipairs(list.rows) do
-        ui.fill(row, 0, step - 5, 330, 1, ui.rule):SetAlpha(.55)
-        local inset = expansionLogos and 24 or 0
-        if expansionLogos then
-            row.icon = ui.place(row:CreateTexture(nil, "ARTWORK"), row, 0, 1, 62, 31)
-        else
-            row.icon = ui.squareIcon(row, 4, 2, 30)
+        row:ClearHighlightTexture()
+        row:SetScript("OnClick", nil)
+        for column = 1, 2 do
+            local card = eventCard(row, (column-1)*374, 0, 363, step-7, 36)
+            card:EnableMouseWheel(true)
+            card:SetScript("OnMouseWheel", row:GetScript("OnMouseWheel"))
+            row[column] = card
         end
-        row.name = ui.text(row, inset + 44, 0, 234 - inset, 33, 15, "")
-        row.name.atlasGameText = true
-        row.name:SetMaxLines(2)
-        row.mixed = ui.fill(row, 302, 16, 8, 2, ui.gold)
-        row.mixed:SetDrawLayer("OVERLAY", 2)
-        row:SetScript("OnEnter", showRewards)
-        row:SetScript("OnLeave", hideRewards)
-        row:SetScript("OnHide", hideRewards)
-        row.paint = makeSwitch(row, 287, 7)
     end
-    function list:render(row, event)
-        row.name:SetText(event.expansionName or event.name)
-        row.name:SetTextColor(unpack(event.muted and ui.muted or ui.paper))
-        row.icon:SetTexture(event.icon or 134400)
-        if event.kind == "timewalking" or event.kind == "timeways" then
-            row.icon:SetTexCoord(0, 1, 0, 1)
-        elseif event.icon == 2176723 then
-            -- A square crop of Kraulok's head within the 128 × 64 portrait.
-            row.icon:SetTexCoord(44 / 128, 108 / 128, 0, 1)
-        elseif event.icon == 235442 or event.icon == 235485 then
-            -- Brewfest and Winter Veil use a shorter banner at the top left.
-            row.icon:SetTexCoord(14 / 128, 78 / 128, 2 / 128, 66 / 128)
-        elseif not event.worldQuest and event.icon then
-            -- Blizzard calendar artwork occupies the first 91 pixels of a 128px tile.
-            row.icon:SetTexCoord(2 / 128, 89 / 128, 2 / 128, 89 / 128)
-        else
-            row.icon:SetTexCoord(.08, .92, .08, .92)
-        end
-        row.paint(not event.muted and not event.mixed, row.eventKey == event.key)
-        row.eventKey = event.key
-        row:SetEnabled(atlas.eventRemindersEnabled())
-        row.mixed:SetShown(event.mixed == true)
-        if GameTooltip:IsShown() and GameTooltip:IsOwned(row) then showRewards(row) end
-    end
-    function list:onClick(event)
-        if atlas.setEventReminderGroupMuted then
-            atlas.setEventReminderGroupMuted(event.key, not event.muted and not event.mixed)
-        end
+    function list:render(row, pair)
+        row[1]:bind(pair[1])
+        row[2]:bind(pair[2])
     end
     return list
 end
 
-local function eventLists(body, page, top)
-    local columns = {}
-    local tabs = { { "Праздники", "Мировые боссы" }, { "Путешествия во времени", "Бурные потоки времени" } }
-    for i, groups in ipairs(tabs) do
-        local x = (i-1)*375
-        local box = ui.place(CreateFrame("Frame", nil, body), body, x, top+36, 362, 277)
-        ui.surface(box, 0, 0, 362, 277, false, "SourceCard")
-        local lists = {}
-        local function selectGroup(index)
-            for k, item in ipairs(lists) do item.tab:setActive(k==index); item.list:SetShown(k==index) end
-        end
-        for k, name in ipairs(groups) do
-            local w = i==2 and 189 or 164
-            local tab = ui.tab(body, x+(k==1 and 0 or w), top, k==1 and w or 362-w, 34, name, nil, function() selectGroup(k) end, .65)
-            -- Only expansion logos are wide. The Timeways clock is a square icon.
-            local list = makeReminderList(box, 12, 8, 7, i==2 and k==1)
-            lists[k] = { tab=tab, list=list }
-        end
-        columns[i] = lists
-        selectGroup(1)
+local function eventLists(body, page)
+    local tabs, group, views, category, x = {}, {}, {}, 1, 0
+    local categories = {
+        {142, "Праздники"}, {165, "Мировые боссы"},
+        {216, "Путешествия во времени"}, {214, "Бурные потоки времени"},
+    }
+    line(body, 2, 98, width-4)
+    for i, tab in ipairs(categories) do
+        tabs[i] = ui.tab(body, x, 63, tab[1], 35, tab[2], nil,
+            function() category = i; page:update() end, .7, nil, group)
+        x = x + tab[1]
     end
     function page:update()
-        for _, lists in ipairs(columns) do
-            for _, item in ipairs(lists) do item.list.items = {} end
-        end
+        for i, tab in ipairs(tabs) do tab:setActive(i == category) end
+        local events = {}
         for _, event in ipairs(atlas.eventReminderEvents()) do
-            local i = (event.kind=="timewalking" or event.kind=="timeways") and 2 or 1
-            local k = (event.kind=="timeways" or type(event.worldQuest)=="number") and 2 or 1
-            local items = columns[i][k].list.items
-            items[#items+1] = event
+            local index = event.kind == "timeways" and 4 or event.kind == "timewalking" and 3
+                or type(event.worldQuest) == "number" and 2 or 1
+            if category == index then events[#events+1] = event end
         end
-        table.sort(columns[2][1].list.items, function(a,b) return a.expansionIndex < b.expansionIndex end)
-        for _, lists in ipairs(columns) do
-            for _, item in ipairs(lists) do
-                item.list:SetAlpha(atlas.eventRemindersEnabled() and 1 or .45)
-                item.list:redraw()
-            end
+        if category == 3 then table.sort(events, function(a,b) return a.expansionIndex < b.expansionIndex end) end
+        local capacity = #events == 1 and 1 or #events <= 8 and 4 or 5
+        if not views[capacity] then
+            views[capacity] = capacity == 1 and eventCard(body, 0, 108, width, 70, 42) or eventGrid(body, capacity)
+        end
+        for rows, view in pairs(views) do view:SetShown(rows == capacity) end
+        local view = views[capacity]
+        if capacity == 1 then
+            view:bind(events[1])
+        else
+            if view.category ~= category then view.offset = 0 end
+            view.category = category
+            view.items = {}
+            for i = 1, #events, 2 do view.items[#view.items+1] = {events[i], events[i+1]} end
+            view:redraw()
         end
     end
 end
@@ -1007,6 +1112,10 @@ local function sections(panel, ask, refresh)
         return effective ~= atlas.windowScale() and L("С учётом экрана  ")..effective.."%"
             or L("Меняет размер всего окна PawAtlas.")
     end
+    local function treeWindowHint()
+        local effective = math.floor(atlas.effectiveTreeWindowScale()*100+.5)
+        if effective ~= atlas.treeWindowScale() then return L("С учётом экрана  ")..effective.."%" end
+    end
     local function transparency() return select(2,atlas.windowMovementSettings()) end
     local function pin() return select(2,atlas.expeditionSettings()) end
     local function opacity() return select(3,atlas.expeditionSettings()) end
@@ -1019,6 +1128,8 @@ local function sections(panel, ask, refresh)
     h.limits = function() return select(3, atlas.expeditionSizeLimits()) end
     w.unit,h.unit = "",""
     local font = choice("Шрифт интерфейса",ui.selectedFont,ui.applyFont,function() return ui.fonts end)
+    local treeFont = choice("Шрифт интерфейса",ui.selectedTreeFont,ui.applyTreeFont,font.items)
+    treeFont.above = true
     local pickSound = choice(L("Звук награды"), options.selected, function(id) prefs().rewardSound=id end, options.sounds)
     pickSound.keywords = L("музыка")
     pickSound.when, pickSound.above = soundEnabled, true
@@ -1063,20 +1174,27 @@ local function sections(panel, ask, refresh)
         prefs().windowMovementFade = nil
         atlas.setWindowMovementTransparency(50)
         atlas.setWindowScale(100)
+        atlas.setTreeWindowScale(100)
+        ui.applyTreeFont(ui.fonts[1].id)
+        ui.applyTreeFontScale(100)
     end
     local function clear(keys)
         for _, key in ipairs(keys) do prefs()[key]=nil end
     end
     return {
-        { key="interface", title="Интерфейс", tile=1, rowHeight=50, reset=resetInterface, groups={
+        { key="interface", title="Интерфейс", tile=1, rowHeight=50, scrollable=true, reset=resetInterface, groups={
             { name=L("Шрифт и текст"),font,
               fontSize,
               range("Размер шрифта в гайдах",ui.guideFontMin,ui.guideFontMax,ui.selectedGuideFontScale,ui.applyGuideFontScale,100) },
-            { name=L("Окно аддона"),
+            { name=L("Окно аддона"), resetPosition=atlas.centerWindow,
               range("Масштаб окна",75,125,atlas.windowScale,atlas.setWindowScale,100,nil,windowHint),
               switch("Прозрачность при движении","windowMovementFade",false,atlas.refreshWindowMovementAlpha,nil,
                   L("Окно становится прозрачнее, когда персонаж движется.")),
               range("Степень прозрачности",0,atlas.windowMovementTransparencyMax,transparency,atlas.setWindowMovementTransparency,50,fade) },
+            { name=L("Древо коллекции"), keywords="древо древа дерево дерева tree", resetPosition=atlas.resetTreeWindowPosition,
+              range("Масштаб окна",75,125,atlas.treeWindowScale,atlas.setTreeWindowScale,100,nil,treeWindowHint),
+              treeFont,
+              range("Размер шрифта",ui.fontScales[1],ui.fontScales[#ui.fontScales],ui.selectedTreeFontScale,ui.applyTreeFontScale,100) },
         }},
         { key="tooltips", title="Подсказки в игре", tile=2, rowHeight=40, groups={
             { name=L("Игровые подсказки"),
@@ -1098,7 +1216,7 @@ local function sections(panel, ask, refresh)
                    hint=L("Оставлять цели плана на экране, когда каталог закрыт.")},
               {kind="lock",title=L("Положение трекера"),get=pin,set=atlas.setExpeditionPinned,when=expedition,
                   hint=function() return pin() and L("Трекер закреплён.")
-                      or L("Перетащи трекер за заголовок.") end},
+                      or L("Трекер можно перемещать.") end},
               range(L("Прозрачность фона"),0,atlas.expeditionTransparencyMax,opacity,atlas.setExpeditionTransparency,0,expedition) },
             { name=L("Размер трекера"),w,h,
               action(L("Стандартный размер"),L("Высота подстроится под число целей."),
@@ -1129,8 +1247,8 @@ local function sections(panel, ask, refresh)
             if not options.locked() then atlas.setNotificationPositionUnlocked(false) end
         end },
         { key="events",title="События",tile=5,groups={
-            { name=L("Напоминания в чате"),
-              {kind="switch",title="Напоминания о событиях",get=atlas.eventRemindersEnabled,set=atlas.setEventRemindersEnabled,
+            { {kind="switch",title="Напоминания о событиях",keywords=L("Напоминания в чате"),
+               get=atlas.eventRemindersEnabled,set=atlas.setEventRemindersEnabled,
                hint=L("Сообщать об активных событиях с недостающими наградами.")} },
         },custom=eventLists },
         { key="account",title="Статистика",tile=6,ask=ask,custom=characterList,keywords=L("персонаж отряд скрыть очистить") },
@@ -1281,7 +1399,7 @@ function atlas.makeSettings(parent)
     empty:Hide()
     function results:render(row,item)
         row.caption:SetText(item.title)
-        row.section:SetText(item.section.title)
+        row.section:SetText(item.group or item.section.title)
     end
     function results:onClick(item)
         panel:selectSection(item.section.key)
@@ -1292,8 +1410,8 @@ function atlas.makeSettings(parent)
     local index, hintsDirty
     local function buildIndex()
         local entries = {}
-        local function add(page, title, words, spec, open)
-            entries[#entries+1] = {section=page, title=title, spec=spec, open=open,
+        local function add(page, title, words, spec, open, group)
+            entries[#entries+1] = {section=page, title=title, spec=spec, open=open, group=group,
                 key=atlas.searchKey(L(title).." "..table.concat(words," "))}
         end
         add(lookup.interface, profilesTitle, {L("профиль")}, nil, openProfiles)
@@ -1303,6 +1421,7 @@ function atlas.makeSettings(parent)
                 for _, spec in ipairs(group) do
                     local words = {spec.keywords or ""}
                     if group.columns then words[#words+1] = group.name end
+                    if group.keywords then words[#words+1] = group.name .. " " .. group.keywords end
                     if type(spec.hint)=="string" then words[#words+1] = L(spec.hint) end
                     if spec.extra then words[#words+1] = L(spec.extra[1]) end
                     if spec.lock or spec.kind=="lock" then words[#words+1] = L("закрепить открепить перенести положение") end
@@ -1310,12 +1429,21 @@ function atlas.makeSettings(parent)
                     if spec.items then
                         for _, item in ipairs(spec.items()) do words[#words+1] = L(item.name) end
                     end
-                    add(page, spec.title, words, spec)
+                    add(page, spec.title, words, spec, nil, group.keywords and group.name)
                 end
             end
         end
         hintsDirty = true
         return entries
+    end
+    local function matches(entry, query)
+        if entry.key:find(query,1,true) or (entry.hint and entry.hint:find(query,1,true)) then return true end
+        -- Group and control names can occur in either order, e.g. "tree scale".
+        if not entry.group then return false end
+        for word in query:gmatch("%S+") do
+            if not entry.key:find(word,1,true) then return false end
+        end
+        return true
     end
     local function render(query)
         local finding = query ~= ""
@@ -1348,7 +1476,7 @@ function atlas.makeSettings(parent)
             if hintsDirty and entry.spec and type(entry.spec.hint)=="function" then
                 entry.hint = atlas.searchKey(L(entry.spec.hint()))
             end
-            if entry.key:find(query,1,true) or (entry.hint and entry.hint:find(query,1,true)) then
+            if matches(entry, query) then
                 items[#items+1] = entry
             end
         end
@@ -1360,6 +1488,7 @@ function atlas.makeSettings(parent)
     end
     function panel:selectSection(key)
         active = lookup[key] or pages[1]
+        if active.slider then active.slider:SetValue(0) end
         if search:GetText()~="" then clear() else search:ClearFocus(); render("") end
     end
     search:SetScript("OnTextChanged",function(self) render(atlas.searchKey(self:GetText())) end)

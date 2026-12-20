@@ -145,6 +145,13 @@ function ui.scrollingList(parent, x, y, width, step, capacity, smooth, cornerPad
         list:SetScript("OnUpdate", updateScroll)
     end
 
+    if smooth then
+        function list:scrollToOffset(offset, animate)
+            stopScroll()
+            if animate then scrollTo(offset) else setPosition(offset) end
+        end
+    end
+
     function list:scroll(delta)
         if smooth then
             scrollTo((target or math.floor(position + .5)) + delta)

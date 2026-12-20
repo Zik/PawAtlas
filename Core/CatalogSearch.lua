@@ -244,21 +244,24 @@ local function buildRow(mount)
     return row, table.concat(terms, " ")
 end
 
-local active, refresh, revision, cursor, scheduled, refreshScheduled, thread
+local revision, cursor, scheduled, thread
+-- A tree search and a filtered catalog can share the index without replacing each other's callback.
+local catalog, tree = {}, {}
 local pending = {}
-local function checkResult(mount)
-    return refreshScheduled ~= active and active.key ~= "" and not active.expansion and not active.mountIDs
-        and not atlas.matchesMountSearch(mount, active)
+local function checkResult(mount, view)
+    local query = view.query
+    return query and view.pending ~= query and query.key ~= "" and not query.expansion and not query.mountIDs
+        and not atlas.matchesMountSearch(mount, query)
 end
 
-local function notifyIfMatched(mount)
-    if not atlas.matchesMountSearch(mount, active) then return end
-    refreshScheduled = active
-    local query = active
+local function notifyIfMatched(mount, view)
+    local query = view.query
+    if not atlas.matchesMountSearch(mount, query) then return end
+    view.pending = query
     C_Timer.After(.1, function()
-        if refreshScheduled == query then
-            refreshScheduled = nil
-            if active == query and refresh then refresh() end
+        if view.pending == query then
+            view.pending = nil
+            if view.query == query and view.refresh then view.refresh() end
         end
     end)
 end
@@ -273,9 +276,10 @@ local function loadName(entry)
     local function update(mount)
         local row = mount.catalogSearch
         if row and atlas.hasCatalogReference(row, id, kind) and not mount.key:find(normalized, 1, true) then
-            local check = checkResult(mount)
+            local check, inTree = checkResult(mount, catalog), checkResult(mount, tree)
             mount.key = mount.key .. " " .. normalized
-            if check then notifyIfMatched(mount) end
+            if check then notifyIfMatched(mount, catalog) end
+            if inTree then notifyIfMatched(mount, tree) end
         end
     end
     if owners.id then update(owners)
@@ -284,7 +288,7 @@ end
 
 local advance
 local function schedule()
-    if active and not scheduled and (cursor <= #atlas.mounts or next(pending)) then
+    if (catalog.query or tree.query) and not scheduled and (cursor <= #atlas.mounts or next(pending)) then
         scheduled = true
         C_Timer.After(0, advance)
     end
@@ -302,9 +306,10 @@ local function scan()
             if not mount then return end
             if not mount.catalogSearch then
                 local row, key = buildRow(mount)
-                local check = checkResult(mount)
+                local check, inTree = checkResult(mount, catalog), checkResult(mount, tree)
                 mount.catalogSearch, mount.key = row, key
-                if check then notifyIfMatched(mount) end
+                if check then notifyIfMatched(mount, catalog) end
+                if inTree then notifyIfMatched(mount, tree) end
             end
             cursor = cursor + 1
         end
@@ -315,7 +320,7 @@ end
 
 advance = function()
     scheduled = nil
-    if not active then return end
+    if not (catalog.query or tree.query) then return end
     deadline, rows, references = debugprofilestop and debugprofilestop() + 2, 0, 0
     thread = thread or coroutine.create(scan)
     local ok, err = coroutine.resume(thread)
@@ -324,13 +329,21 @@ advance = function()
     schedule()
 end
 
-function atlas.setCatalogSearchActive(query, onChanged)
-    active, refresh = query, onChanged
-    if not active then return end
+local function watch(view, query, onChanged)
+    view.query, view.refresh = query, onChanged
+    if not query then return end
     if not cursor or revision ~= atlas.journalSourceRevision then
         revision, cursor, thread = atlas.journalSourceRevision, 1, nil
     end
     schedule()
+end
+
+function atlas.setCatalogSearchActive(query, onChanged)
+    watch(catalog, query, onChanged)
+end
+
+function atlas.setTreeSearchActive(query, onChanged)
+    watch(tree, query, onChanged)
 end
 
 local function queueName(kind, id, name)

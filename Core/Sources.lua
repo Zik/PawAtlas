@@ -1300,7 +1300,7 @@ local function tradingPostResult(choice, offer)
     return result
 end
 
-local function hasNativeBlackMarketSource(mount)
+function atlas.hasNativeBlackMarketSource(mount)
     local listing = atlas.blackMarketMounts and atlas.blackMarketMounts[mount.id]
     if not listing or listing.spell ~= mount.spell then return false end
     local source = mount.journalSourceRaw or ""
@@ -1389,7 +1389,8 @@ function atlas.classifyMountSource(mount, choice)
         return result
     end
     if choice.tradingPost then return tradingPostResult(choice, choice.tradingPost) end
-    if choice.blackMarket or view == mount and hasNativeBlackMarketSource(mount) then
+    if choice.editionShop then return sourceResult(choice, unpack(sourceTypes["Магазин"])) end
+    if choice.blackMarket or view == mount and atlas.hasNativeBlackMarketSource(mount) then
         return sourceResult(choice, "purchase", "Чёрный рынок")
     end
 
@@ -1800,7 +1801,7 @@ end
 function atlas.extraBlackMarketSource(mount)
     if not mount or mount.unavailable or mount.availability and mount.availability.state == "blackmarket" then return end
     local listing = (atlas.blackMarketMounts or {})[mount.id]
-    if not listing or listing.spell ~= mount.spell or hasNativeBlackMarketSource(mount) then return end
+    if not listing or listing.spell ~= mount.spell or atlas.hasNativeBlackMarketSource(mount) then return end
     return { category = "vendor", compact = true, contextOnly = true, blackMarket = listing, view = {
         id = mount.id, spell = mount.spell, kind = "Чёрный рынок", contextOnly = true, trackingCompatible = false,
         journalSourceRaw = atlas.L("Чёрный рынок: лот с маунтом."),
@@ -2125,6 +2126,16 @@ function atlas.mountSourceChoices(mount)
     end
     if blackMarket then choices[#choices + 1] = blackMarket end
     atlas.addIslandSalvageSource(mount, choices)
+    -- Like the Black Market, a separate shop listing is a purchase filter
+    -- and a badge on the original source, with no vendor or attempt tracking.
+    local shop = atlas.editionShopOffers and atlas.editionShopOffers[mount.id]
+    if shop and shop.standalone and shop.spell == mount.spell and not mount.unavailable
+        and (mount.sourceKind or mount.kind) == "Акция" and not barePromotion(mount) then
+        choices[#choices + 1] = { category = "vendor", compact = true, contextOnly = true, editionShop = shop, view = {
+            id = mount.id, spell = mount.spell, kind = "Магазин", contextOnly = true, trackingCompatible = false,
+            journalSourceRaw = atlas.standaloneShopSource[atlas.getLocale() == "enUS" and 2 or 1],
+        } }
+    end
     return classifySourceChoices(mount, choices)
 end
 

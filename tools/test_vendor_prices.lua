@@ -111,16 +111,17 @@ contains(groups[2].conditions,"400|T")
 assert(loadfile("Core/SourceDetails.lua"))("PawAtlas", atlas)
 function GetMoney() return 999999999 end
 local source = atlas.decorateSource({ id=320, vendorName="Other merchant", journalSourceRaw="Cost: 500|TInterface\\MoneyFrame\\UI-GoldIcon:16|t" })
-contains(source, "400 |Hpawatlascoin:10000|h|TInterface\\MoneyFrame\\UI-GoldIcon:0:0|t|h")
+contains(source, "400 |TInterface\\MoneyFrame\\UI-GoldIcon:0:0|t")
+assert(not source:find("|Hpawatlascoin:", 1, true))
 contains(source, "5 |cff00ccff|Hcurrency:241:17|h|T127:0:0|t|h|r")
 contains(source, "3 |Hitem:888|h|T124:0:0|t|h")
 contains(source, "7 |Hpawatlascost:0:Unidentified currency: test|h|T126:0:0|t|h")
 assert(not source:find("ui-questtracker-tracker-check", 1, true), "gold alone must not complete a mixed price")
 source = atlas.decorateSource({ id=320, vendorName="Other merchant", journalSourceRaw="" })
-contains(source, "400 |Hpawatlascoin:10000|h|T")
+contains(source, "400 |TInterface\\MoneyFrame\\UI-GoldIcon:")
 refresh("MERCHANT_CLOSED")
 source = atlas.decorateSource({ id=320, vendorName="Other merchant", journalSourceRaw="Cost: 500|TInterface\\MoneyFrame\\UI-GoldIcon:16|t" })
-contains(source, "500 |Hpawatlascoin:10000|h|T")
+contains(source, "500 |TInterface\\MoneyFrame\\UI-GoldIcon:")
 
 local oldPrice = "300|TInterface\\MoneyFrame\\UI-GoldIcon:16|t"
 atlas.reviewedMissingMerchantPrices = {
@@ -151,6 +152,25 @@ refresh("MERCHANT_CLOSED")
 assert(loadfile("Data/JournalData.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/ReferenceNames.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/QuestSources.lua"))("PawAtlas", atlas)
+do
+    local review = atlas.reviewedMissingMerchantPrices[2327]
+    local view = { id = 2327, spell = review.spell }
+    for index, locale in ipairs({ "ruRU", "enUS" }) do
+        language, view.journalSourceRaw = locale, review.native[index]
+        local seller = atlas.vendorSources(view)[1]
+        assert(seller.npc == 15864)
+        contains(seller.conditions, "75|Hitem:21100|")
+    end
+    vendor, mountsByItem[232901] = "Valadar Starsong", 2327
+    merchant = { { item = 232901, info = { price = 0, hasExtendedCost = true },
+        costs = { { 123, 80, "|Hitem:21100|h[Coin of Ancestry]|h" } } } }
+    refresh("MERCHANT_SHOW")
+    contains(atlas.vendorSources(view)[1].conditions, "80 |Hitem:21100|")
+    refresh("MERCHANT_CLOSED")
+    contains(atlas.vendorSources(view)[1].conditions, "75|Hitem:21100|")
+    view.journalSourceRaw = view.journalSourceRaw .. "\nRequirement: New restriction"
+    assert(not atlas.vendorSources(view)[1].conditions:find("item:21100", 1, true))
+end
 do
     local offer = atlas.reviewedVendorOffers[488]
     local view = { id = 488, spell = 127271, journalSourceRaw = offer.native[2] }
@@ -316,6 +336,27 @@ faction, canActivate = "Horde", false
 assert(not atlas.vendorSources(alliance)[1].x, "the other faction's plot data does not guide this route")
 listing = atlas.vendorSources(horde)[1]
 assert(listing.npc == 87015 and listing.map == 590 and listing.x == .53, "the Horde quartermaster uses its own map")
+
+do
+    local stallion = { id = 638, spell = 171832 }
+    for _, sample in ipairs({
+        { "ruRU", "Торговец: Даззериан\nФракция: Копье Вол'джина – превознесение\nЗона: Копье Войны\nЦена: 5000g + 5000", "5000g" },
+        { "enUS", "Vendor: Dazzerian\nFaction: Vol'jin's Spear - Exalted\nLocation: Warspear\nCost: 5,000g + 5,000", "5,000g" },
+    }) do
+        language, stallion.journalSourceRaw = sample[1], sample[2] .. "|Hcurrency:823|h[Apexis Crystal]|h"
+        local offers = atlas.vendorSources(stallion)
+        local route = offers[1]
+        assert(#offers == 1 and route.npc == 128759 and route.map == 624 and route.faction == "Horde"
+            and route.x == .492 and route.y == .55, "the price correction keeps the Warspear vendor")
+        contains(route.conditions, sample[3] .. " + 100|Hitem:137642|")
+    end
+    mountsByItem[116775], vendor = 638, "Dazzerian"
+    merchant = { { item = 116775, info = { price = 40000000 }, costs = {} } }
+    refresh("MERCHANT_SHOW")
+    contains(atlas.vendorSources(stallion)[1].conditions, "4000|T")
+    refresh("MERCHANT_CLOSED")
+    contains(atlas.vendorSources(stallion)[1].conditions, "5,000g + 100|Hitem:137642|")
+end
 
 do
     local raw = "Vendor: Crafticus Mindbender\nZone: Stormshield"

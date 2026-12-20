@@ -1,6 +1,6 @@
 local _, atlas = ...
 local ui, L = atlas.ui, atlas.L
-local legacyFormat, format = "PawAtlas1", "PawAtlas2"
+local legacyFormat, optionsFormat, format = "PawAtlas1", "PawAtlas2", "PawAtlas3"
 local profileLimit, nameLimit, codeLimit = 30, 96, 16384
 
 local function accountSettings(write)
@@ -54,7 +54,7 @@ local function integer(value, minimum, maximum)
         and value % 1 == 0
 end
 
--- Order is part of the PawAtlas2 transfer format. Only these preferences travel.
+-- The switch order is shared by all profile formats with options.
 local switches = {
     {"gameTooltips"}, {"tooltipHideCollected"}, {"tooltipActivePlanOnly"},
     {"tooltipShowAttempts", true}, {"tooltipBlankLine", true}, {"guideAutoMarks"}, {"showWarbandQuestProgress"},
@@ -150,12 +150,16 @@ local function validOptions(options)
     return type(muted) == "string" and #muted <= 6144 and readReminders(muted) ~= nil
 end
 
-local function validValues(v)
-    local minWidth, _, minHeight = atlas.expeditionSizeLimits()
+local function validDisplay(v)
     return type(v) == "table" and validFont(v.font)
         and integer(v.fontScale, ui.fontScales[1], ui.fontScales[#ui.fontScales])
-        and integer(v.guideFontScale, ui.guideFontMin, ui.guideFontMax)
         and integer(v.windowScale, 75, 125)
+end
+
+local function validValues(v)
+    local minWidth, _, minHeight = atlas.expeditionSizeLimits()
+    return validDisplay(v) and (v.tree == nil or (v.options ~= nil and validDisplay(v.tree)))
+        and integer(v.guideFontScale, ui.guideFontMin, ui.guideFontMax)
         and type(v.windowMovementFade) == "boolean"
         and integer(v.windowMovementTransparency, 0, atlas.windowMovementTransparencyMax)
         and (v.expeditionWidth == 0 or integer(v.expeditionWidth, minWidth, 32768))
@@ -170,11 +174,17 @@ local function snapshot()
     local fades, windowTransparency = atlas.windowMovementSettings()
     local _, _, expeditionTransparency = atlas.expeditionSettings()
     local font = type(MountAtlasDB) == "table" and MountAtlasDB.font
+    local treeFont = type(MountAtlasDB) == "table" and MountAtlasDB.treeFont
     return {
         font = validFont(font) and font or ui.selectedFont().id,
         fontScale = ui.selectedFontScale(),
         guideFontScale = ui.selectedGuideFontScale(),
         windowScale = atlas.windowScale(),
+        tree = {
+            font = validFont(treeFont) and treeFont or ui.selectedTreeFont().id,
+            fontScale = ui.selectedTreeFontScale(),
+            windowScale = atlas.treeWindowScale(),
+        },
         windowMovementFade = fades,
         windowMovementTransparency = windowTransparency,
         expeditionWidth = settings.expeditionWidth or 0,
@@ -191,13 +201,16 @@ local function matchesAppearance(profile, values)
         return font and font.id or id
     end
     if fontID(profile.font) ~= fontID(values.font) then return false end
+    local tree = profile.tree or profile
+    if fontID(tree.font) ~= fontID(values.tree.font) or tree.fontScale ~= values.tree.fontScale
+        or tree.windowScale ~= values.tree.windowScale then return false end
     if profile.options then
         for key, value in pairs(values.options) do
             if profile.options[key] ~= value then return false end
         end
     end
     for key, current in pairs(values) do
-        if key ~= "font" and key ~= "options" and current ~= profile[key] then return false end
+        if key ~= "font" and key ~= "options" and key ~= "tree" and current ~= profile[key] then return false end
     end
     return true
 end
@@ -221,6 +234,10 @@ local function apply(v)
     settings.windowMovementFade = v.windowMovementFade
     atlas.setWindowMovementTransparency(v.windowMovementTransparency)
     atlas.setWindowScale(v.windowScale)
+    local tree = v.tree or v
+    ui.applyTreeFont(tree.font, true)
+    ui.applyTreeFontScale(tree.fontScale)
+    atlas.setTreeWindowScale(tree.windowScale)
     atlas.setExpeditionTransparency(v.expeditionTransparency)
     local width = v.expeditionWidth > 0 and v.expeditionWidth or nil
     local height = v.expeditionHeight > 0 and v.expeditionHeight or nil
@@ -247,7 +264,8 @@ end
 
 local function transferCode(profile)
     local v, options = profile.values, profile.values.options
-    local fields = { options and format or legacyFormat, encode(profile.name), encode(v.font), v.fontScale, v.guideFontScale, v.windowScale,
+    local version = v.tree and format or options and optionsFormat or legacyFormat
+    local fields = { version, encode(profile.name), encode(v.font), v.fontScale, v.guideFontScale, v.windowScale,
         v.windowMovementFade and 1 or 0, v.windowMovementTransparency, v.expeditionWidth, v.expeditionHeight,
         v.expeditionTransparency, v.rewardScale }
     if options then
@@ -257,6 +275,7 @@ local function transferCode(profile)
         fields[16], fields[17] = encode(options.chatMessageFormat), encode(options.mountCollectionMessageFormat)
         fields[18], fields[19], fields[20] = options.expeditionPosition, options.rewardPosition, options.eventReminderMuted
     end
+    if v.tree then fields[21], fields[22], fields[23] = encode(v.tree.font), v.tree.fontScale, v.tree.windowScale end
     return table.concat(fields, "~")
 end
 
@@ -265,7 +284,8 @@ local function readCode(code)
     code = code:match("^%s*(.-)%s*$")
     local fields = {}
     for value in (code .. "~"):gmatch("(.-)~") do fields[#fields + 1] = value end
-    if not ((#fields == 12 and fields[1] == legacyFormat) or (#fields == 20 and fields[1] == format)) then return end
+    if not ((#fields == 12 and fields[1] == legacyFormat) or (#fields == 20 and fields[1] == optionsFormat)
+        or (#fields == 23 and fields[1] == format)) then return end
     local name = validName(decode(fields[2]))
     if not name then return end
     for i = 4, 12 do
@@ -280,7 +300,7 @@ local function readCode(code)
         expeditionWidth = fields[9], expeditionHeight = fields[10],
         expeditionTransparency = fields[11], rewardScale = fields[12],
     }
-    if fields[1] == format then
+    if fields[1] ~= legacyFormat then
         local bits = fields[13]
         if #bits ~= #switches or bits:find("[^01]") or not fields[14]:match("^%d%d?%d?$") then return end
         local options = {
@@ -290,6 +310,10 @@ local function readCode(code)
         }
         for i, switch in ipairs(switches) do options[switch[1]] = bits:sub(i,i) == "1" end
         values.options = options
+    end
+    if fields[1] == format then
+        if not fields[22]:match("^%d%d?%d?$") or not fields[23]:match("^%d%d?%d?$") then return end
+        values.tree = { font = decode(fields[21]), fontScale = tonumber(fields[22]), windowScale = tonumber(fields[23]) }
     end
     if not validValues(values) then return end
     if values.options then

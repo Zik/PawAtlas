@@ -510,7 +510,8 @@ local function key(text)
         if not unquoted then break end
         text = unquoted:match("^%s*(.-)%s*$")
     end
-    text = text:gsub("%s+", " ")
+    -- In a Cyrillic locale %s can also match the second UTF-8 byte of Р.
+    text = text:gsub("[ \t\r\n\f\v]+", " ")
     return atlas.searchKey(text)
 end
 local achievementPunctuation = { "«", "»", "“", "”", "„", "—", "–", "‑", "…" }
@@ -1783,7 +1784,9 @@ for _, vendor in pairs(atlas.covenantVariantVendors or {}) do
     end
 end
 
-local function factionRequirement(value)
+-- The Nazjatar journal shortens The Unshackled and Waveblade Ankoan in its requirements.
+local journalFactionAliases = { unshackled = 2373, ankoan = 2400 }
+local function factionRequirement(value, known)
     local text = plain(value):gsub("–", "-"):gsub("—", "-")
     -- Some faction names contain parentheses; prefer a full-name match first.
     local id = factionNames[key(text)]
@@ -1792,10 +1795,21 @@ local function factionRequirement(value)
     if not name then name, required = text:match("^(.-)%s+%-%s+(.+)$") end
     if name then
         local normalized = key(name)
-        if normalized == "guild" or normalized == key("Гильдия") then return 1168, required end
+        if normalized == "guild" or normalized == key("Гильдия") then return 1168, required, nil, name end
         local covenantID = covenantFactionIDs[normalized]
-        return covenantID or factionNames[normalized], required, covenantID
+        local factionID = covenantID or factionNames[normalized] or known and known[normalized]
+        return factionID or journalFactionAliases[normalized], required, covenantID, name
     end
+end
+
+-- Tree refreshes must not expand the reputation pane or fire UPDATE_FACTION.
+-- Reuse known faction IDs and the card's checks, including guild standing.
+function atlas.purchaseReputation(value, known)
+    local id, required, _, name = factionRequirement(value, known)
+    if not id or not required then return end
+    local current = reputation(id)
+    local _, met = reputationStatus(current, required)
+    if met then return (current.name or name) .. " · " .. current.label end
 end
 
 local function renownRequirement(value)
@@ -2333,7 +2347,12 @@ local function priceIcon(link, kind, id, caption)
     return link .. caption .. "|h"
 end
 
-local coinValues = { gold = 10000, silver = 100, copper = 1 }
+function atlas.priceCoinPath(texture)
+    local path = texture:match("^|T([^:|]+)")
+    local coin = path and path:lower():gsub("/", "\\"):match("moneyframe\\ui%-(%a+)icon")
+    if coin == "gold" or coin == "silver" or coin == "copper" then return path end
+end
+
 local function priceComponents(line)
     local parts, pos = {}, 1
     while true do
@@ -2348,10 +2367,11 @@ local function priceComponents(line)
         if token == "H" then
             markup = markup:gsub("^(|H(%a+):(%d+)[^|]*|h)(.-)|h$", priceIcon)
         else
-            local path = markup:match("^|T([^:|]+)")
-            local coin = path and path:lower():gsub("/", "\\"):match("moneyframe\\ui%-(%a+)icon")
-            if coinValues[coin] then
-                markup = "|Hpawatlascoin:" .. coinValues[coin] .. "|h|T" .. path .. ":0:0|t|h"
+            local path = atlas.priceCoinPath(markup)
+            if path then
+                -- A denomination icon is part of the amount, not a link worth one coin.
+                parts[#parts] = parts[#parts]:gsub("(%d) *$", "%1 ")
+                markup = "|T" .. path .. ":0:0|t"
             end
         end
         parts[#parts + 1] = markup

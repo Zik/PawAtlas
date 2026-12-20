@@ -74,15 +74,21 @@ local fonts = { ptsans = ui.fonts[1], ["lsm:PT Sans"] = ui.fonts[1] }
 function ui.fontByID(id) return fonts[id] end
 function ui.selectedFont() return fonts[character().font] or fonts.ptsans end
 function ui.selectedFontScale() return character().fontScale or 100 end
+function ui.selectedTreeFont() return fonts[character().treeFont] or fonts.ptsans end
+function ui.selectedTreeFontScale() return character().treeFontScale or 100 end
 function ui.selectedGuideFontScale() return character().guideFontScale or 100 end
 function ui.applyFont(id) MountAtlasDB.font = id end
 function ui.applyFontScale(scale) MountAtlasDB.fontScale = scale end
+function ui.applyTreeFont(id) MountAtlasDB.treeFont = id end
+function ui.applyTreeFontScale(scale) MountAtlasDB.treeFontScale = scale end
 function ui.applyGuideFontScale(scale) MountAtlasDB.guideFontScale = scale end
 
 function atlas.windowMovementSettings() return account().windowMovementFade == true, account().windowMovementTransparency or 50 end
 function atlas.setWindowMovementTransparency(value) account().windowMovementTransparency = value end
 function atlas.windowScale() return account().windowScale or 100 end
 function atlas.setWindowScale(value) account().windowScale = value end
+function atlas.treeWindowScale() return account().treeWindowScale or 100 end
+function atlas.setTreeWindowScale(value) account().treeWindowScale = value end
 function atlas.expeditionSettings() return false, false, account().expeditionTransparency or 0 end
 function atlas.setExpeditionTransparency(value) account().expeditionTransparency = value end
 function atlas.expeditionSizeLimits() return 300, 1200, 102, 900 end
@@ -123,9 +129,9 @@ boxes[1]:SetText("dEfAuLt")
 click("Сохранить")
 assert(not MountAtlasAccountDB, "The built-in profile must not be overwritten")
 
-MountAtlasDB = { fontScale = 103, guideFontScale = 107, unrelated = true }
+MountAtlasDB = { fontScale = 103, guideFontScale = 107, treeFont = "lsm:Tree Font", treeFontScale = 97, unrelated = true }
 MountAtlasAccountDB = { settings = {
-    windowScale = 109, windowMovementFade = true, windowMovementTransparency = 43,
+    windowScale = 109, treeWindowScale = 115, windowMovementFade = true, windowMovementTransparency = 43,
     expeditionWidth = 523, expeditionTransparency = 19, rewardScale = 1.17,
     gameTooltips = true, tooltipShowAttempts = false, guideAutoMarks = true, showWarbandQuestProgress = true,
     expeditionEnabled = true, expeditionPinned = true, expeditionHideArena = true,
@@ -144,21 +150,23 @@ assert(MountAtlasDB.activeAppearanceProfile == title and list.rows[2].badge.show
 assert(not buttons["Применить"].enabled and buttons["Показать код"].enabled)
 click("Показать код")
 local saved = boxes[2]:GetText()
-assert(saved:match("^PawAtlas2~") and not saved:find("Мой", 1, true))
+assert(saved:match("^PawAtlas3~") and not saved:find("Мой", 1, true))
+assert(saved:match("~lsm%%3ATree%%20Font~97~115$"))
 
-account().windowScale = 111
+account().treeWindowScale = 111
 open()
 assert(not list.rows[2].badge.shown, "Manual changes must clear the active badge")
 list:onClick(list.items[2])
 assert(buttons["Применить"].enabled, "Allow restoring a modified appearance")
 click("Применить")
-assert(account().windowScale == 109 and list.rows[2].badge.shown and refreshes == 1)
+assert(account().treeWindowScale == 115 and account().windowScale == 109 and list.rows[2].badge.shown and refreshes == 1)
 click("Применить")
 assert(refreshes == 1, "Applying the active profile again must be disabled")
 
 local storage = account().appearanceProfiles
 for _, bad in ipairs({
-    saved .. "~extra", saved:gsub("PawAtlas2", "PawAtlas1"),
+    saved .. "~extra", saved:gsub("PawAtlas3", "PawAtlas1"), saved:gsub("PawAtlas3", "PawAtlas2"),
+    saved:gsub("~97~115$", "~89~115"), saved:gsub("~115$", "~126"), saved:gsub("Tree%%20Font", "Tree%%00Font"),
     saved:gsub("~103~", "~1e2~"), saved:gsub("~1~", "~2~"),
     saved:gsub("~ptsans~", "~lsm%%3A%%00font~"),
     saved:gsub("~34~", "~101~"), saved:gsub("123456,700000", "1000001,700000"),
@@ -176,6 +184,7 @@ import(missing)
 assert(#storage == 2 and MountAtlasDB.activeAppearanceProfile == title and refreshes == 1)
 click("Применить")
 assert(ui.selectedFont().id == "ptsans" and MountAtlasDB.fontScale == 101 and refreshes == 2)
+assert(MountAtlasDB.treeFont == "lsm:Extra Font" and MountAtlasDB.treeFontScale == 101 and account().treeWindowScale == 108)
 assert(account().rewardSound == "lsm:Bell ~ 1" and account().gameTooltips and account().expeditionPosition.x == .123456,
     "An old code changes appearance only")
 click("Показать код")
@@ -209,6 +218,7 @@ list:onClick(list.items[1])
 click("Применить")
 assert(list.rows[1].badge.shown and not MountAtlasDB.activeAppearanceProfile)
 assert(MountAtlasDB.fontScale == 100 and account().windowScale == 100 and account().rewardScale == 1)
+assert(MountAtlasDB.treeFont == "ptsans" and MountAtlasDB.treeFontScale == 100 and account().treeWindowScale == 100)
 assert(account().expeditionWidth == nil and account().expeditionHeight == nil)
 assert(not account().expeditionEnabled and account().rewardSound == "wow:achievement-earned")
 assert(not account().expeditionPosition and not account().rewardPosition and not account().chatMessageFormat)
@@ -230,6 +240,7 @@ assert(account().chatMessageFormat == "Мой ~ {название} | 100%" and a
 assert(account().eventRemindersEnabled and account().eventReminderMuted["holiday:141"] == false)
 assert(account().eventReminderMuted["mount:421"] and account().eventReminderMuted["timeways:VI"])
 assert(account().waypointProvider == "tomtom" and MountAtlasAccountDB.attempts[42] == 17)
+assert(MountAtlasDB.treeFont == "lsm:Tree Font" and MountAtlasDB.treeFontScale == 97 and account().treeWindowScale == 115)
 assert(list.rows[2].badge.shown and not buttons["Применить"].enabled)
 account().eventReminderMuted["mount:421"] = nil
 account().expeditionPosition.x = .5
@@ -240,6 +251,13 @@ click("Применить")
 assert(account().eventReminderMuted["mount:421"] and account().expeditionPosition.x == .123456)
 click("Показать код")
 assert(boxes[2]:GetText() == saved, "A complete profile must round-trip without sharing mutable settings")
+
+local previous = saved:gsub("^PawAtlas3~[^~]+~", "PawAtlas2~Legacy~"):gsub("~[^~]*~[^~]*~[^~]*$", "")
+import(previous)
+click("Применить")
+assert(MountAtlasDB.treeFont == "ptsans" and MountAtlasDB.treeFontScale == 103 and account().treeWindowScale == 109)
+click("Показать код")
+assert(boxes[2]:GetText() == previous, "A PawAtlas2 code keeps its original format")
 
 -- Existing characters may already use another addon's font with the same name.
 do
@@ -265,5 +283,19 @@ do
     assert(controls.selectedFont().id == "ptsans" and not controls.fontByID("lsm:Expressway Bold"),
         "A missing shared font must not resolve to a different file with the same label")
     assert(controls.selectedFontScale() == 103 and controls.selectedGuideFontScale() == 117)
+    local function label(tree)
+        return { atlasTreeFont = tree, GetFont = function(self) return self.path, self.size end,
+            SetFont = function(self, path, size) self.path, self.size = path, size end }
+    end
+    local main, tree = label(), label(true)
+    controls.setFont(main, 20)
+    controls.setFont(tree, 20)
+    controls.applyTreeFont("roboto")
+    controls.applyTreeFontScale(130)
+    assert(main.path == registry["PT Sans"] and main.size == 20.6)
+    assert(tree.path == registry.Roboto and tree.size == 22)
+    controls.applyFont("lsm:Expressway")
+    controls.applyFontScale(90)
+    assert(main.path == registry.Expressway and main.size == 18 and tree.path == registry.Roboto and tree.size == 22)
 end
 print("Appearance profiles: legacy settings, transfer, confirmation, active state and font identity passed")

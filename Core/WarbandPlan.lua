@@ -95,6 +95,7 @@ end
 local function planChanged()
     if atlas.queuePlanBrokerRefresh then atlas.queuePlanBrokerRefresh() end
     if atlas.queueExpeditionTrackerRefresh then atlas.queueExpeditionTrackerRefresh() end
+    if atlas.refreshTreePlanMarks then atlas.refreshTreePlanMarks() end
 end
 
 local function profileStore(db)

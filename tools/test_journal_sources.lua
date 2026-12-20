@@ -120,6 +120,261 @@ assert(loadfile("Core/SearchReferences.lua"))("PawAtlas", atlas)
 assert(loadfile("Core/CatalogSearch.lua"))("PawAtlas", atlas)
 assert(loadfile("UI/Theme.lua"))("PawAtlas", atlas)
 do
+    local originalLanguage = language
+    for locale, lang in ipairs({ "ruRU", "enUS" }) do
+        language = lang
+        local side, race, active, earned = "Alliance", "Human", {}, {}
+        local faction = { factionID = 1173, name = locale == 1 and "Рамкахены" or "Ramkahen", reaction = 7 }
+        local reputations = { faction }
+        for _, id in ipairs({ 2373, 2400 }) do
+            reputations[#reputations + 1] = { factionID = id, name = atlas.referenceNames.faction[id][locale], reaction = 7 }
+        end
+        local duellum = { factionID = 2770, name = atlas.referenceNames.faction[2770][locale], reaction = 7 }
+        local renown = { isUnlocked = false, renownLevel = 19, name = "Amani" }
+        local mounts, indexed, byID = {}, {}, {}
+        local probe = setmetatable({ mounts = mounts, activeVendorHolidays = function() return active end }, { __index = atlas })
+        local env = setmetatable({
+            CreateFrame = function() return { RegisterEvent = function() end, SetScript = function() end } end,
+            UnitFactionGroup = function() return side end,
+            UnitRace = function() return race, race end,
+            GetMoney = function() error("a displayed price does not require funds") end,
+            GetAchievementInfo = function(id) return id, "Achievement " .. id, nil, earned[id] end,
+            C_Reputation = {
+                GetNumFactions = function() return #reputations end,
+                GetFactionDataByIndex = function(index) return reputations[index] end,
+                GetFactionDataByID = function(id)
+                    for _, info in ipairs(reputations) do if id == info.factionID then return info end end
+                    if id == duellum.factionID then return duellum end
+                end,
+                ExpandFactionHeader = function() error("the tree must not open reputation headers") end,
+                SetLegacyReputationsShown = function() error("the tree must not change reputation filters") end,
+            },
+            C_MajorFactions = { GetMajorFactionData = function(id) if id == 2696 then return renown end end },
+            C_MountJournal = { GetMountInfoByID = function(id)
+                local m = indexed[id]
+                return m.name, m.spell, nil, nil, nil, nil, nil, m.side ~= nil, m.side, nil, byID[id]
+            end },
+        }, { __index = _G })
+        probe.mountGuides = {}
+        assert(loadfile("Data/Expansions.lua"))("PawAtlas", probe)
+        assert(loadfile("Data/RecentMountGuides.lua"))("PawAtlas", probe)
+        for _, module in ipairs({ "Sources", "SourceDetails", "VendorSources", "TreeReputations", "CollectionTree" }) do
+            setfenv(assert(loadfile("Core/" .. module .. ".lua")), env)("PawAtlas", probe)
+        end
+        equal(probe.collectionTreeData()[1].total, 0, "tree waits for the published journal")
+        local function vendor(id, source)
+            local route = assert(atlas.journalVendorRoutes[id])
+            local row = atlas.journalVendorWaypoints[route[2]]
+            source = source or ("Vendor: %s\nZone: %s\nCost: 1|TInterface\\MoneyFrame\\UI-GoldIcon:0|t")
+                :format(row[locale], row[locale + 2])
+            local mount = { id = id, spell = route[1], name = atlas.englishNames[id], expansion = atlas.mountExpansions[id],
+                kind = "Торговец", journalSource = source, journalSourceRaw = source }
+            mounts[#mounts + 1], indexed[id], byID[id] = mount, mount, false
+            return mount
+        end
+        local horse = vendor(6)
+        local discounted = horse.journalSource .. " 50|TInterface\\MoneyFrame\\UI-SilverIcon:0|t 3|TInterface\\MoneyFrame\\UI-CopperIcon:0|t"
+        horse.journalSource, horse.journalSourceRaw = discounted, discounted
+        vendor(14)
+        vendor(2694)
+        local camel = vendor(398)
+        local source = camel.journalSource .. "\nFaction: " .. faction.name .. " - Exalted"
+        camel.journalSource, camel.journalSourceRaw = source, source
+        for _, id in ipairs({ 2791, 2792 }) do
+            local raw = "Vendor: Thraxadar\nZone: Masters' Perch\nFaction: " .. duellum.name
+                .. " - Exalted\nCost: 6000|Hcurrency:3316|h|T123:0|t|h"
+            vendor(id, raw)
+        end
+        vendor(2327, atlas.reviewedMissingMerchantPrices[2327].native[locale])
+        vendor(2915, atlas.journalSourceDetails[2915].replacesSource[locale] .. "|Hcurrency:3316|h|T123:0|t|h")
+        vendor(9)
+        byID[9] = "unknown"
+        vendor(11)
+        byID[11] = nil
+        probe.collection = { byID = byID }
+        local function snapshot()
+            local sections = probe.collectionTreeData()
+            local rows, offers, total, owned = {}, {}, 0, 0
+            for _, section in ipairs(sections) do
+                local target = section.key == "Ready" and offers or rows
+                if target == rows then total, owned = total + section.total, owned + section.owned end
+                for _, group in ipairs(section.groups) do
+                    if target == rows then assert(not group.sorted, "closed tree groups are not sorted") end
+                    for _, row in ipairs(group.mounts) do
+                        assert(not target[row.id], "a mount is counted only once per view")
+                        target[row.id] = row
+                    end
+                end
+            end
+            equal(total, #mounts - 1, "ready shortcuts and unpublished records do not inflate totals")
+            equal(rows[9].collected, nil, "unknown ownership stays unknown")
+            assert(not offers[9] and not rows[11])
+            return offers, owned
+        end
+        local offers = snapshot()
+        assert(offers[6] and not offers[14] and not offers[398] and not offers[2694] and not offers[2327])
+        assert(not offers[2791] and not offers[2792], "a guided purchase requires live standing")
+        equal(offers[6].price, "1 |TInterface\\MoneyFrame\\UI-GoldIcon:0:0|t 50 |TInterface\\MoneyFrame\\UI-SilverIcon:0:0|t"
+            .. " 3 |TInterface\\MoneyFrame\\UI-CopperIcon:0:0|t", "the ready price uses plain denomination icons")
+        horse.journalSourceRaw = discounted:gsub("CopperIcon", "OtherIcon")
+        assert(not snapshot()[6], "a bare icon for an unknown resource cannot establish a price")
+        horse.journalSourceRaw = discounted
+        assert(atlas.matchesSearch(offers[6].vendorKey, atlas.searchQuery(offers[6].vendor)))
+        side, race, active[327], faction.reaction, renown.isUnlocked = "Horde", "Orc", true, 8, true
+        earned[62563], duellum.reaction = true, 8
+        offers = snapshot()
+        assert(offers[14] and not offers[6] and offers[398] and offers[2694] and offers[2327])
+        assert(offers[2791] and offers[2792], "a hidden faction is checked by ID independently of currency")
+        assert(not offers[2915], "both purchase achievements are required")
+        earned[62562], byID[14], active[327], renown.renownLevel = true, true, nil, 18
+        local updated, owned = snapshot()
+        equal(owned, 1, "new acquisitions count once")
+        assert(updated[2915] and not updated[14] and not updated[2327] and not updated[2694])
+        camel.side = 1
+        indexed[2791].journalSourceRaw = indexed[2791].journalSourceRaw:gsub("3316", "9999")
+        local changed = snapshot()
+        assert(not changed[398], "journal faction restrictions take precedence")
+        assert(not changed[2791] and changed[2792], "a different cost invalidates the reviewed route")
+
+        -- The Nazjatar journal uses short English faction names, unlike the reputation API.
+        for _, case in ipairs({ { 1230, reputations[2], "Unshackled", "Horde" }, { 1231, reputations[3], "Ankoan", "Alliance" } }) do
+            local id, standing, short, sellerSide = unpack(case)
+            local requirement = locale == 1 and "Фракция: " .. standing.name .. " – превознесение"
+                or "Faction: " .. short .. " - Exalted"
+            local mount = vendor(id)
+            mount.journalSource = mount.journalSource .. "\n" .. requirement
+            mount.journalSourceRaw = mount.journalSource
+            side = sellerSide
+            assert(not snapshot()[id], "Revered is below the Waveray requirement")
+            standing.reaction = 8
+            local ready = assert(snapshot()[id], "Exalted unlocks the Waveray for the seller's faction")
+            assert(ready.requirement:find(standing.name, 1, true))
+            assert(probe.decorateSource({ id = id, spell = mount.spell, journalSourceRaw = requirement })
+                :find("ui-questtracker-tracker-check", 1, true), "the card recognizes the same standing")
+            side = sellerSide == "Horde" and "Alliance" or "Horde"
+            assert(not snapshot()[id], "the other faction's Waveray is not for sale")
+        end
+
+        -- Historical availability and the activity used for browsing are independent.
+        local expected = { [1049] = "BattleForAzeroth", [1054] = "BattleForAzeroth",
+            [2116] = "TheWarWithin", [2117] = "TheWarWithin", [1532] = "Legion", [1944] = "Other",
+            [119] = "Classic", [268] = "Collections", [482] = "Remix", [2720] = "Remix", [2726] = "Remix" }
+        local spells = { [119] = 26055, [268] = 60025, [1532] = 359318, [1944] = 428060 }
+        for id in pairs(expected) do
+            local legacy = atlas.legacySources[id]
+            local mount = { id = id, name = atlas.englishNames[id], expansion = atlas.mountExpansions[id],
+                spell = legacy and legacy.spell or spells[id], availability = legacy, unavailable = legacy ~= nil }
+            if id == 1944 then mount.journalSourceRaw = locale == 1 and "|cFFFFD200Черный рынок|r" or "Black Market" end
+            mounts[#mounts + 1], indexed[id], byID[id] = mount, mount, false
+        end
+        byID[482] = true
+        local sections, seen = probe.collectionTreeData(), {}
+        for index, section in ipairs(sections) do
+            if section.key == "Remix" then
+                equal(sections[index - 1].key, "Classic", "Classic precedes Remix")
+                equal(sections[index + 1].key, "Collections", "Collections follows Remix")
+                equal(section.total, 3, "Remix counts both events once")
+                equal(section.owned, 1, "Remix ownership")
+                equal(#section.groups, 2, "one group per Remix event")
+                equal(section.groups[1].name, "Mists of Pandaria Remix", "Pandaria comes first")
+                equal(section.groups[1].mounts[1].id, 482, "Pandaria reward")
+                equal(section.groups[2].name, "Legion Remix", "Legion comes second")
+                equal(section.groups[2].total, 2, "both class mounts belong to Legion Remix")
+            end
+            for _, group in ipairs(section.groups) do
+                for _, row in ipairs(group.mounts) do
+                    if section.key ~= "Ready" then
+                        assert(not seen[row.id], "duplicate tree mount " .. row.id)
+                        seen[row.id] = true
+                    end
+                    if expected[row.id] then
+                        equal(section.key, expected[row.id], "tree activity for mount " .. row.id)
+                        expected[row.id] = nil
+                    end
+                end
+            end
+        end
+        assert(not next(expected), "all reviewed activities appear in the tree")
+
+        -- An activity in the tree must not retire a live route or reactivate a historical one.
+        local function placement(id, spell, kind, section, group, source)
+            local mount = { id = id, spell = spell, kind = kind, name = atlas.englishNames[id],
+                expansion = atlas.mountExpansions[id], journalSourceRaw = source }
+            if source then mount.journalSourceOverride, mount.reviewedVendorOffer = probe.reviewedVendorSource(mount) end
+            local review = probe.legacySourceDetails(mount)
+            if review and review.source then mount.availability = review end
+            mount.unavailable = mount.availability ~= nil and mount.availability.state == "unavailable"
+            local state = probe.classifyMountSource(mount).state
+            probe.mounts, indexed[id], byID[id] = { mount }, mount, false
+            local sections = probe.collectionTreeData()
+            equal(sections[2].key, section, "tree section for mount " .. id)
+            equal(sections[2].groups[1].name, group, "tree group for mount " .. id)
+            equal(probe.classifyMountSource(mount).state, state, "card availability for mount " .. id)
+            return state, mount
+        end
+        local gladiator = locale == 1 and "Гладиатор" or "Gladiator"
+        equal(placement(169, 37015, "Журнал", "PvP", gladiator),
+            "historical", "retired arena reward in PvP")
+        placement(207, 44744, "Журнал", "PvP", gladiator)
+        placement(207, 999207, "Журнал", "BurningCrusade", locale == 1 and "Прочее" or "Other")
+        placement(2542, 1229276, "Журнал", "Remix", "Legion Remix")
+        placement(2675, 1251295, "Журнал", "Remix", "Legion Remix")
+        placement(2574, 1235513, "Журнал", "Remix", "Legion Remix")
+        placement(2542, 9992542, "Журнал", "TheWarWithin", locale == 1 and "Прочее" or "Other")
+        placement(2566, 1233925, "Магазин", "Shop", locale == 1 and "Внутриигровой магазин" or "In-game shop")
+        local showena = atlas.reviewedVendorOffers[3137]
+        local _, limited = placement(3137, showena.spell, "Торговец", "Midnight",
+            locale == 1 and "Торговцы" or "Vendors", showena.native[locale])
+        for _, case in ipairs({ { 120104, false }, { 120105, true }, { 129999, true }, { 130000, false }, { false } }) do
+            local build, active = case[1], case[2]
+            env.GetBuildInfo = build and function() return "", "", "", build end
+            local vendor = probe.vendorSources(limited)[1]
+            equal(vendor.saleNote ~= nil, active ~= false, "deadline visibility on build " .. tostring(build))
+            equal(vendor.conditions, vendor.cardConditions .. "\n" .. atlas.dataName(showena.saleNote),
+                "sale information stays searchable on every build")
+            equal(probe.collectionTreeData()[1].total, active and 1 or 0, "sale readiness on build " .. tostring(build))
+        end
+        env.GetBuildInfo = nil
+        local edition = locale == 1 and "Промоакция: коллекционное издание Mists of Pandaria"
+            or "Promotion: Mists of Pandaria Collector's Edition"
+        local _, quilen = placement(468, 124659, "Акция", "Shop", locale == 1 and "Акции" or "Promotions", edition)
+        local choices = probe.mountSourceChoices(quilen)
+        equal(#choices, 2, "the shop supplements the edition")
+        equal(choices[1].classification.key, "promotion", "the original edition stays first")
+        equal(quilen.journalSourceRaw, edition, "the shop does not replace the journal source")
+        local shop = choices[2]
+        assert(shop.editionShop and shop.contextOnly and not shop.tabOverride, "the shop is an alternative source badge")
+        equal(select(2, atlas.ui.sourceAppearance(shop.classification)), "Shop", "shop icon")
+        assert(shop.view.journalSourceRaw:find(locale == 1 and "Продаётся отдельно" or "Sold separately", 1, true),
+            "standalone shop tooltip")
+        assert(not shop.vendor and shop.view.trackingCompatible == false and not probe.sourceGuaranteedReward(quilen, shop))
+        local categories = probe.catalogSourceCategories(quilen)
+        assert(categories.promotion and categories.purchase, "both acquisition filters include the edition reward")
+        quilen.spell = 999468
+        equal(#probe.mountSourceChoices(quilen), 1, "an unrelated spell has no shop offer")
+        quilen.spell, quilen.kind = 124659, "Магазин"
+        equal(#probe.mountSourceChoices(quilen), 1, "a native shop source is not duplicated")
+        equal(placement(1326, 316637, "Торговец", "Unavailable", locale == 1 and "Мастер ключей" or "Keystone Master"),
+            "current", "a former seasonal reward can still be purchased")
+        local tale = locale == 1 and "Отзвуки мифов" or "Talebound"
+        local sale, mare = placement(2481, 1217340, "Торговец", "Unavailable",
+            locale == 1 and "Торговая лавка" or "Trading Post", tale)
+        equal(sale, "current", "Legacy grouping preserves the current Talebound sale")
+        local merchant = assert(probe.vendorSources(mare))[1]
+        equal(merchant.name, tale, "current Talebound vendor")
+        assert(merchant.conditions:find("3000 |Hcurrency:3361|h", 1, true), "Talebound price and currency")
+        placement(3000, 1296315, "Торговец", "Shop", tale, tale)
+        local anniversary = locale == 1 and "Годовщина WoW" or "WoW Anniversary"
+        placement(2261, 463133, "Достижение", "Unavailable", anniversary)
+        placement(1798, 420097, "Добыча", "Events", anniversary)
+        local achievements = locale == 1 and "Достижения" or "Achievements"
+        equal(placement(1576, 366791, "Журнал", "Shadowlands", achievements), "historical", "no Bullion")
+        env.C_Item = { GetItemCount = function(id) return id == 213089 and 3 or 0 end }
+        equal(placement(1576, 366791, "Торговец", "Shadowlands", achievements), "current", "three Bullion")
+    end
+    language = originalLanguage
+end
+do
     local original = C_QuestLog
     local guide = atlas.mountGuides[1404]
     local first, second, third = unpack(guide.collection.groups)
@@ -1530,6 +1785,8 @@ local blackMarketCount = 0
 local primaryAuction = { [110] = true, [111] = true, [266] = true, [606] = true, [1039] = true, [1240] = true }
 for id, listing in pairs(atlas.blackMarketMounts) do
     blackMarketCount = blackMarketCount + 1
+    local shop = atlas.editionShopOffers[id]
+    assert(not shop or shop.spell ~= listing.spell, "the shop and Black Market share one alternative source badge " .. id)
     local mount = (primaryAuction[id] or id == 1944) and atlas.mountByID(id)
         or { id = id, spell = listing.spell, kind = "Добыча" }
     if primaryAuction[id] then mount.availability = atlas.legacySources[id] end
@@ -3018,10 +3275,28 @@ do
         local offer = atlas.reviewedVendorOffers[id]
         for index, locale in ipairs({ "ruRU", "enUS" }) do
             language = locale
-            local source, match = atlas.reviewedVendorSource({ id = id, spell = offer.spell, journalSourceRaw = offer.native[index] })
+            local mount = { id = id, spell = offer.spell, journalSourceRaw = offer.native[index] }
+            local source, match = atlas.reviewedVendorSource(mount)
             assert(match and match.npc == npc and match.map == map and match.x > 0 and match.y > 0, "reviewed Retail vendor waypoint " .. id)
             assert(source:find(price, 1, true), "reviewed Retail vendor price " .. id)
             assert(source:find(index == 1 and russianCondition or englishCondition, 1, true), "localized purchase requirement " .. id)
+            mount.journalSourceOverride, mount.reviewedVendorOffer = source, match
+            local vendor = atlas.vendorSources(mount)[1]
+            if id == 3137 then
+                equal(vendor.saleNote, atlas.dataName(offer.saleNote), "localized sale tooltip")
+                equal(vendor.cardConditions, atlas.L("Цена") .. ": 5000000|TInterface\\MoneyFrame\\UI-GoldIcon.blp:0|t",
+                    "the card keeps only the price, without a blank line")
+                local rank = atlas.reviewedVendorOffers[3032]
+                atlas.reviewedVendorOffers[id] = setmetatable({ condition = rank.condition, englishCondition = rank.englishCondition },
+                    { __index = offer })
+                mount.journalSourceOverride, mount.reviewedVendorOffer = atlas.reviewedVendorSource(mount)
+                local combined = atlas.vendorSources(mount)[1]
+                atlas.reviewedVendorOffers[id] = offer
+                equal(combined.cardConditions, vendor.cardConditions .. "\n" .. (index == 1 and rank.condition or rank.englishCondition),
+                    "ordinary requirements stay on the card during a limited sale")
+            else
+                assert(not vendor.saleNote and not vendor.cardConditions, "ordinary vendors have no sale badge")
+            end
         end
     end
     local offer = atlas.reviewedVendorOffers[3066]
@@ -3346,7 +3621,11 @@ do
         end
         local mallet = "Crystal Mallet of Heralds"
         atlas.setCatalogSearchActive(atlas.searchQuery(mallet), changed)
+        local treeUpdates = 0
+        atlas.setTreeSearchActive(atlas.searchQuery("quest:64202"), function() treeUpdates = treeUpdates + 1 end)
         drain()
+        equal(treeUpdates, 1, "an early tree query picks up references as the shared index builds")
+        atlas.setTreeSearchActive(atlas.searchQuery(mallet), function() treeUpdates = treeUpdates + 1 end)
         equal(updates, 0, "an uncached name does not yet match")
         for id, queries in pairs({
             [875] = { "875", "#875", "mount:875", "229499", "|Hmount:229499:1|h[Midnight]|h" },
@@ -3412,6 +3691,8 @@ do
         drain()
         assert(matches(413, quest), "loaded quest name reaches its guide")
         equal(updates, 1, "changing queries while a callback is pending refreshes only the current results")
+        equal(treeUpdates, 2, "changing catalog search does not cancel the pending tree refresh")
+        atlas.setTreeSearchActive(nil)
         atlas.setCatalogSearchActive(nil)
         local spell = "Blue Water, Blue Sky"
         loaded("SPELL_DATA_LOAD_RESULT", 1275730, spell)
@@ -5141,7 +5422,7 @@ do
     }
     for _, row in ipairs(promotions) do add(row[1], 8, row[3], row[2]) end
     add(1513, 8, "Промоакция", 356488)
-    local reviewedIDs = { 1517, 1579, 1946, 2232, 2255, 2262, 2478, 2612, 2832, 2837, 2838, 2843, 2849,
+    local reviewedIDs = { 1517, 1579, 1602, 1946, 2232, 2255, 2262, 2478, 2612, 2832, 2837, 2838, 2843, 2849,
         2914, 2949, 2951, 3044 }
     local regional = { [2255] = true, [2612] = true, [2949] = true, [2951] = true, [3044] = true }
     for _, id in ipairs(reviewedIDs) do add(id, 8, "Промоакция:", atlas.legacySources[id].spell) end

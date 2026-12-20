@@ -112,8 +112,8 @@ function atlas.collectedState(card, footerTop)
     right:SetGradient("HORIZONTAL", bronze, clear)
 
     local summon = CreateFrame("Button", nil, state)
-    local summonWidth, iconSize, summonGap = 84, 54, 4
-    summon:SetPoint("RIGHT", state, "RIGHT", -38, -height / 2)
+    local summonWidth, iconSize, summonGap, summonRight = 84, 54, 4, 38
+    summon:SetPoint("RIGHT", state, "RIGHT", -summonRight, -height / 2)
     summon:SetSize(summonWidth, iconSize)
     summon:RegisterForClicks("LeftButtonUp")
     summon:EnableMouse(true)
@@ -131,7 +131,8 @@ function atlas.collectedState(card, footerTop)
     ui.place(emblem, state, 35, emblemTop, emblemSize, emblemSize)
     emblem:SetTexture(controls .. "CollectionEmblem.tga")
 
-    local labelX, labelWidth = 139, 295
+    local labelX = 139
+    local labelWidth = state:GetWidth() - labelX - summonRight - summonWidth - 16
     local caption = ui.text(state, labelX, 0, labelWidth, 32, 23, "В коллекции", ui.gold)
     caption:SetMaxLines(1)
     local mountName = ui.text(state, labelX, 0, labelWidth, 42, 15, "", { .74, .75, .76 })
@@ -208,7 +209,8 @@ function atlas.collectedState(card, footerTop)
     state:SetScript("OnShow", function() updateButton(false) end)
 
     function state:updateQuality()
-        mountName:SetText(ui.coloredMountName(self.mount))
+        -- Allow long names to wrap between words within the two-line footer.
+        mountName:SetText(atlas.qualityText(atlas.displayMountName(self.mount), atlas.mountDisplayQuality(self.mount.id)))
         if GameTooltip:IsOwned(summon) then showTooltip() end
     end
 

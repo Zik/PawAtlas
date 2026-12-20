@@ -551,7 +551,8 @@ atlas.reviewedVendorOffers = {
     -- https://www.wowhead.com/npc=274363/showena
     [3137] = { spell = 1313788, item = 282414, npc = 274363, map = 2576, x = .618, y = .6773,
         name = "Шоуэна", englishName = "Showena", place = "Харандар · Логово", englishPlace = "Harandar · The Den", gold = 5000000,
-        condition = "Продаётся до окончания дополнения Midnight.", englishCondition = "Available to purchase until the end of Midnight.",
+        saleNote = { sinceInterface = 120105, untilInterface = 130000,
+            name = "Продаётся до окончания дополнения Midnight.", englishName = "Available to purchase until the end of Midnight." },
         native = {
             "Торговец: Шоуэна\nЗона: Харандар\nЦена: 5 000 000|TINTERFACE\\MONEYFRAME\\UI-GOLDICON.BLP:0|t",
             "Vendor: Showena\nZone: Harandar\nCost: 5,000,000|TINTERFACE\\MONEYFRAME\\UI-GOLDICON.BLP:0|t",
@@ -1777,6 +1778,20 @@ for mountID in pairs(atlas.periodicQuestChains) do atlas.questFrequencies[mountI
 
 -- Reviewed acquisition types and details for incomplete journal entries.
 local shopSource = { "Внутриигровой магазин", "In-Game Shop" }
+local standaloneShop = { "Продаётся отдельно в магазине Battle.net.", "Sold separately in the Battle.net Shop." }
+atlas.standaloneShopSource = standaloneShop
+
+-- Edition rewards also sold separately. This does not track current stock or prices.
+-- https://worldofwarcraft.blizzard.com/en-us/news/24247008/gear-up-for-the-holidays-with-big-savings
+-- https://www.wowhead.com/news/world-of-warcraft-summer-sale-save-up-to-50-off-select-mounts-pets-toys-and-381903
+atlas.editionShopOffers = {
+    [468] = { spell = 124659, standalone = true },
+    [600] = { spell = 155741, standalone = true },
+    [1289] = { spell = 307932, standalone = true },
+    [1556] = { spell = 359843, standalone = true },
+    [1792] = { spell = 417888, standalone = true },
+}
+
 -- https://worldofwarcraft.blizzard.com/en-us/news/24242435
 local outlandPacks = {
     native = { "Событие: Burning Crusade Classic", "Промоакция: Burning Crusade Classic", "Promotion: Burning Crusade Classic" },
@@ -2000,11 +2015,11 @@ atlas.journalSourceDetails = {
     [1193] = promotionReward(281554, "Магазин", "Входит в Warcraft Remastered Battle Chest.",
         "Included in the Warcraft Remastered Battle Chest."),
     -- https://eu.shop.battle.net/en-us/product/wow-classic-dark-portal-pack
-    [1444] = promotionReward(346136, "Магазин", "Входит в Anniversary Dark Portal Pack для Burning Crusade Classic.",
-        "Included in the Burning Crusade Classic Anniversary Dark Portal Pack."),
+    -- https://eu.shop.battle.net/en-gb/product/world-of-warcraft-mount-viridian-phase-hunter
+    [1444] = promotionReward(346136, "Магазин", "Входит в Anniversary Dark Portal Pack для Burning Crusade Classic. " .. standaloneShop[1],
+        "Included in the Burning Crusade Classic Anniversary Dark Portal Pack. " .. standaloneShop[2]),
     -- https://eu.shop.battle.net/en-us/product/world-of-warcraft-mount-sapphire-skyblazer
-    [1456] = promotionReward(347812, "Магазин", "Продаётся отдельно в магазине Battle.net.",
-        "Sold separately in the Battle.net Shop."),
+    [1456] = promotionReward(347812, "Магазин", unpack(standaloneShop)),
     -- https://news.blizzard.com/en-gb/article/23732452
     [1513] = promotionReward(356488, "Акция", "В Hearthstone пройди пролог режима «Наемники» и начни выполнять поручение.",
         "Complete the Mercenaries prologue in Hearthstone and start a Bounty."),
@@ -2154,7 +2169,7 @@ atlas.journalSourceDetails = {
     -- https://shop.battle.net/product/world-of-warcraft-mount-runebound-firelord
     [1812] = { spell = 424009, replacesKind = "Акция", kind = "Магазин",
         replacesSource = { "Промоакция: Cataclysm Classic", "Promotion: Cataclysm Classic" },
-        source = "Продаётся отдельно в магазине Battle.net.", englishSource = "Sold separately in the Battle.net Shop." },
+        source = standaloneShop[1], englishSource = standaloneShop[2] },
     -- ATT: item211089 is awarded after attaching parts to the frame (quest90136).
     -- https://github.com/ATTWoWAddon/AllTheThings/blob/b2d15612a1319d450ffe844ee6b9ef708aa9d2c9/.contrib/.db/standard/06%20-%20Expansion%20Features/11%20-%20The%20War%20Within/Revisited%20Horrific%20Visions.lua
     -- https://news.blizzard.com/en-us/article/24179881/the-making-of-ratts-revenge-deciphering-incognitro-the-indecipherable-felcycle

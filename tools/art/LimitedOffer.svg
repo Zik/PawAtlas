@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="128" viewBox="0 0 20 34" preserveAspectRatio="none" stroke-linejoin="round">
+  <!-- tools/build_tree_art.cjs --limited-offer maps this design to 20 x 34 inside each frame. -->
+  <defs>
+    <linearGradient id="silk" x2="1" y2=".07">
+      <stop stop-color="#4c0919"/>
+      <stop offset=".18" stop-color="#a12036"/>
+      <stop offset=".44" stop-color="#81122a"/>
+      <stop offset=".74" stop-color="#630b21"/>
+      <stop offset=".88" stop-color="#92152a"/>
+      <stop offset="1" stop-color="#42091d"/>
+    </linearGradient>
+    <linearGradient id="fold" x2="0" y2="1">
+      <stop stop-color="#1b0611" stop-opacity=".85"/>
+      <stop offset=".2" stop-color="#e43f54" stop-opacity=".22"/>
+      <stop offset=".55" stop-color="#e52b43" stop-opacity=".06"/>
+      <stop offset="1" stop-color="#210817" stop-opacity=".57"/>
+    </linearGradient>
+    <linearGradient id="trim" x2=".22" y2="1">
+      <stop stop-color="#ac6023"/>
+      <stop offset=".31" stop-color="#ffdc7e"/>
+      <stop offset=".65" stop-color="#b97527"/>
+      <stop offset=".92" stop-color="#ffce6b"/>
+      <stop offset="1" stop-color="#99601d"/>
+    </linearGradient>
+    <linearGradient id="pin" x2="0" y2="1">
+      <stop stop-color="#c8812a"/>
+      <stop offset=".29" stop-color="#fff3a8"/>
+      <stop offset=".5" stop-color="#e8a739"/>
+      <stop offset=".82" stop-color="#894117"/>
+      <stop offset="1" stop-color="#d6963e"/>
+    </linearGradient>
+    <linearGradient id="gold" x2=".34" y2="1">
+      <stop stop-color="#fff9bd"/>
+      <stop offset=".36" stop-color="#ffdf73"/>
+      <stop offset=".78" stop-color="#ffbc36"/>
+      <stop offset="1" stop-color="#c56c17"/>
+    </linearGradient>
+    <path id="tail" d="M1.5 2H18.5V33.25L10 28.1 1.5 33.25Z"/>
+    <path id="mark" d="M7.55 8Q7.47 6.85 8.55 6.7Q10 6.44 11.45 6.7Q12.53 6.85 12.45 8L11.25 18.1Q11.14 18.7 10 18.7T8.75 18.1Z M12.16 22.5a2.16 2.16 0 1 1-4.32 0 2.16 2.16 0 1 1 4.32 0Z"/>
+  </defs>
+  <use href="#tail" fill="url(#silk)" stroke="#36120c" stroke-width="1.5"/>
+  <use href="#tail" fill="url(#fold)" stroke="url(#trim)" stroke-width=".92"/>
+  <path d="M2.55 3.2V31.35L10 26.82 17.45 31.35V3.2" fill="none" stroke="#440b12" stroke-width=".6"/>
+  <use href="#mark" transform="translate(0 .55)" stroke="#320715" stroke-width="1.7"/>
+  <use href="#mark" fill="url(#gold)" stroke="#af611b" stroke-width=".56"/>
+  <path d="M8.2 8.8Q7.9 7.1 9.1 7.2L11.4 7.2M8.8 22Q9.2 20.86 10.63 21.23" fill="none" stroke="#fffacc" stroke-width=".73" stroke-linecap="round"/>
+  <rect x=".2" y=".2" width="19.6" height="3.1" rx="1.15" fill="url(#pin)" stroke="#51200d" stroke-width=".4"/>
+  <path d="M2.4 .52V2.9M17.6 .52V2.9" stroke="#713712" stroke-width=".7"/>
+  <path d="M3.3 .68V2.65M16.7 .68V2.65" stroke="#ffe58f" stroke-width=".48"/>
+</svg>
