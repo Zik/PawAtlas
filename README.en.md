@@ -24,9 +24,11 @@
 ![Loyal Gorger mount card showing the questline starter item and quest progress](docs/assets/catalog-en.png)
 
 <details>
-<summary>📸 Warband planner and settings</summary>
+<summary>📸 Collection Tree, Warband planner, and settings</summary>
 
-![Plan goals and their availability across the warband](docs/assets/planner-en.png)
+![Collection Tree showing expansion progress and Battle for Azeroth mounts grouped by source](docs/assets/tree-en.png)
+
+![Warband planner showing progress for each goal](docs/assets/planner-en.png)
 
 ![Font, window scale, and transparency settings](docs/assets/settings-en.png)
 
