@@ -7,7 +7,7 @@
 ## 🐾 What PawAtlas can do
 
 - 🔎 **Catalog** — find a mount by name, boss, item, ID, or in-game link.
-- 📖 **Collection Tree** — click the book to the left of the counter to compare progress across expansions. Look for Remix right after Classic to find rewards from Mists of Pandaria and Legion. If the heading of the last section you opened has scrolled out of view above you, click the bottom arrow to return to it, then click again to reach the top of the list. Left-click a mount to open its card. Right-click a collected mount to summon it or toggle its favorite star. Right-click a missing mount to add it to or remove it from the active plan. Available now checks purchase requirements and shows prices even if you lack the currency.
+- 📖 **Collection Tree** — compare progress across expansions and see which mounts you can get now.
 - ⭐ **Filters** — narrow the list by expansion, source, or Mount Journal favorites.
 - 🗺️ **Mount cards** — compare routes, vendor prices, and requirements.
 - 📜 **Guides** — check off steps and see who in your Warband has completed each quest.
@@ -17,7 +17,7 @@
 - 🧭 **Expedition mode** — keep targets on screen and set waypoints with WoW or TomTom.
 - 🤝 **Collection comparison** — open a friend’s link in chat to see which mounts you’re missing.
 - 🔔 **Notifications** — choose a reward sound, take automatic screenshots, and get event reminders.
-- 🎨 **Profile** — save your interface, tooltip, expedition, notification, and event settings. Under Interface, choose a separate window scale, font, and font size for the Collection Tree. Each window has its own Reset position button to center it on the screen. Profiles without tree settings apply their main window settings to the tree. Profile codes also include tracker and notification positions. PawAtlas uses PT Sans or the default achievement sound when the selected font or sound is unavailable.
+- 🎨 **Profile** — save your PawAtlas settings and share them with a code.
 
 ## 📸 Take a look
 
