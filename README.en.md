@@ -12,7 +12,7 @@
 - 🗺️ **Mount cards** — compare routes, vendor prices, and requirements.
 - 📜 **Guides** — check off steps and see who in your Warband has completed each quest.
 - 🎲 **Attempts and drop rates** — track attempts automatically, check drop chances, and import compatible Rarity history.
-- ⚔️ **Hunt Log** — track rare kills and finds across your Warband and add events manually by target name or ID.
+- ⚔️ **Hunt Log** — see how much time has passed since each rare kill or find across your Warband.
 - 📌 **Data broker** — pin a target or follow your latest attempt via LibDataBroker.
 - 📅 **Calendar** — see which events are active and which mounts they offer.
 - 📋 **Warband planner** — build plans, check each character’s lockouts, and share goals with friends.

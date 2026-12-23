@@ -2,7 +2,7 @@
 
 ## Русский
 
-- ⚔️ **Журнал охоты.** Нажми на скрещённые мечи в шапке, чтобы увидеть последние убийства редких существ и находки отряда. Ручные записи не влияют на счётчик попыток.
+- ⚔️ **Журнал охоты.** Нажми на скрещённые мечи в шапке, чтобы увидеть последние убийства редких существ и находки отряда.
 - 🎨 **Оформление.** Выбирай один из восьми вариантов шапки в настройках. Изменения видны сразу.
 - 🌱 **Семена Сна.** Попытки для семи маунтов зависят от твоего вклада в каждую грядку. Повторное открытие сундука не добавляет попытку.
 - 🎯 **Учёт попыток.** Исправили пропуски на рыбалке, при автолуте и после `/reload`.
@@ -13,7 +13,7 @@
 
 ## English
 
-- ⚔️ **Hunt Log.** Click the crossed swords in the header to see your Warband’s recent rare kills and finds. Manual entries don’t affect your attempt count.
+- ⚔️ **Hunt Log.** Click the crossed swords in the header to see your Warband’s recent rare kills and finds.
 - 🎨 **Appearance.** Choose from eight header layouts in Settings. Changes take effect immediately.
 - 🌱 **Dreamseeds.** Attempts for seven mounts depend on your contribution to each plot. Reopening a cache doesn’t add another attempt.
 - 🎯 **Attempt tracking.** Fixed missed attempts while fishing, when using auto loot, and after `/reload`.
