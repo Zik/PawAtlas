@@ -11,13 +11,16 @@
 - ⭐ **Filters** — narrow the list by expansion, source, or Mount Journal favorites.
 - 🗺️ **Mount cards** — compare routes, vendor prices, and requirements.
 - 📜 **Guides** — check off steps and see who in your Warband has completed each quest.
-- 🎲 **Attempts and drop rates** — track attempts automatically, check drop chances, and import your history from Rarity.
-- 📅 **Calendar** — see which mounts are available during active events.
+- 🎲 **Attempts and drop rates** — track attempts automatically, check drop chances, and import compatible Rarity history.
+- ⚔️ **Hunt Log** — track rare kills and finds across your Warband and add events manually by target name or ID.
+- 📌 **Data broker** — pin a target or follow your latest attempt via LibDataBroker.
+- 📅 **Calendar** — see which events are active and which mounts they offer.
 - 📋 **Warband planner** — build plans, check each character’s lockouts, and share goals with friends.
 - 🧭 **Expedition mode** — keep targets on screen and set waypoints with WoW or TomTom.
 - 🤝 **Collection comparison** — open a friend’s link in chat to see which mounts you’re missing.
 - 🔔 **Notifications** — choose a reward sound, take automatic screenshots, and get event reminders.
-- 🎨 **Profile** — save your PawAtlas settings and share them with a code.
+- 🎨 **Profile** — choose from eight header layouts, save your PawAtlas settings and share them with a code.
+- 🌐 **Languages** — interface and guides in Russian and English.
 
 ## 📸 Take a look
 
@@ -42,14 +45,15 @@
 2. For a manual install, extract the `PawAtlas` folder into `World of Warcraft/_retail_/Interface/AddOns/`.
 3. In game, type `/paw` or click the paw on your minimap.
 
-Use `/paw center` to center both the main window and the Collection Tree. Hidden windows stay closed. Use `/paw minimap hide` to hide the paw and `/paw minimap show` to bring it back.
+> 💡 **Your first target.** Find a mount, click **+ Add to plan**, and enable **Expedition mode** in Settings. The tracker can hide automatically in combat, raids, dungeons, and arenas.
 
-> 💡 **First hunt?** Find a mount, click **+ Add to plan**, and enable **Expedition mode** in Settings. The tracker can hide automatically in combat, raids, dungeons, and arenas.
+- `/paw center` centers the main window, Collection Tree and Hunt Log windows. Closed windows stay closed.
+- `/paw minimap hide` and `/paw minimap show` hide or restore the paw on your minimap.
 
 <details>
 <summary>🤝 Credits & resources</summary>
 
-Thanks to the authors of the projects whose data, libraries, and tools helped make PawAtlas:
+Thanks to the project authors who provided data, libraries, and tools for PawAtlas.
 
 - [Rarity: Collector’s Edition](https://github.com/aSnejbjerg/Rarity-Collectors-edition) — source data, drop chances, and tracking conditions.
 - [WoWthing](https://github.com/ThingEngineering/wowthing-data) and [Simple Armory](https://github.com/kevinclement/SimpleArmory) — catalog and expansion data.

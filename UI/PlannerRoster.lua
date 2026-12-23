@@ -68,7 +68,7 @@ function atlas.makePlannerRoster(parent)
     header:SetScript("OnDragStart", function() frame:StartMoving() end)
     header:SetScript("OnDragStop", function() frame:StopMovingOrSizing() end)
     frame:SetScript("OnHide", function() frame:StopMovingOrSizing(); ui.hideTooltipIn(frame) end)
-    local close = ui.crossButton(frame, 0, 0, 24, 24, function() frame:Hide() end, "Закрыть")
+    local close = ui.crossButton(frame, 0, 0, 24, 24, function() frame:Hide() end, "UI_CLOSE")
     close:ClearAllPoints()
     close:SetPoint("TOPRIGHT", -9, -8)
     local rule = ui.fill(frame, 13, 39, 300, 1, ui.rule)
@@ -84,7 +84,7 @@ function atlas.makePlannerRoster(parent)
     local nextPage = ui.action(frame, 0, 0, 28, 24, ">", nil, function() pageBy(1) end)
     prev:ClearAllPoints(); prev:SetPoint("BOTTOMRIGHT", -48, 9)
     nextPage:ClearAllPoints(); nextPage:SetPoint("BOTTOMRIGHT", -14, 9)
-    ui.text(frame, 21, 42, nameWidth - 12, 36, 12, "Персонаж", ui.muted)
+    ui.text(frame, 21, 42, nameWidth - 12, 36, 12, "SETTINGS_CHARACTER", ui.muted)
 
     local function showCharacter(owner)
         local item = owner:GetParent().item
@@ -107,10 +107,10 @@ function atlas.makePlannerRoster(parent)
             ui.tooltipTitle(column.boss, unpack(ui.gold))
             local remaining = mode and mode.expires and mode.expires - GetServerTime()
             local state = remaining and remaining > 0 and mode.state
-            ui.tooltipLine(L(state == "attempt" and "Нельзя получить добычу" or state == "available"
-                and "Можно получить добычу" or "Нет данных"), unpack(ui.paper))
+            ui.tooltipLine(L(state == "attempt" and "UI_LOOT_UNAVAILABLE" or state == "available"
+                and "UI_LOOT_AVAILABLE" or "UI_NO_DATA"), unpack(ui.paper))
             if state == "attempt" then
-                GameTooltip:AddDoubleLine(L("До сброса"), SecondsToTime(remaining), ui.muted[1], ui.muted[2], ui.muted[3], unpack(ui.paper))
+                GameTooltip:AddDoubleLine(L("UI_RESETS_IN"), SecondsToTime(remaining), ui.muted[1], ui.muted[2], ui.muted[3], unpack(ui.paper))
             end
             GameTooltip:Show()
             return
@@ -122,7 +122,7 @@ function atlas.makePlannerRoster(parent)
         local current = expires and expires > GetServerTime()
         local state = mode and mode.state or item.state
         if not save and not (current and (state == "boss" or state == "attempt" or state == "partial")) then
-            ui.tooltipTitle(L(current and state == "available" and "Можно идти" or "Нет данных"), unpack(ui.paper))
+            ui.tooltipTitle(L(current and state == "available" and "UI_AVAILABLE" or "UI_NO_DATA"), unpack(ui.paper))
             GameTooltip:Show()
             return
         end
@@ -130,9 +130,9 @@ function atlas.makePlannerRoster(parent)
             local boss = title:GetText()
             ui.tooltipTitle(boss, unpack(ui.gold))
             local class = ui.characterClassColor(item.character)
-            GameTooltip:AddDoubleLine(item.character.name, RAID_INFO_WORLD_BOSS or L("Мировой босс"), class[1], class[2], class[3], unpack(ui.paper))
-            GameTooltip:AddDoubleLine(L("До сброса"), SecondsToTime(expires - GetServerTime()), ui.muted[1], ui.muted[2], ui.muted[3], unpack(ui.paper))
-            GameTooltip:AddDoubleLine(boss, L("Нельзя получить добычу"), 1, 1, 1, RED_FONT_COLOR.r, RED_FONT_COLOR.g, RED_FONT_COLOR.b)
+            GameTooltip:AddDoubleLine(item.character.name, RAID_INFO_WORLD_BOSS or L("UI_WORLD_BOSS"), class[1], class[2], class[3], unpack(ui.paper))
+            GameTooltip:AddDoubleLine(L("UI_RESETS_IN"), SecondsToTime(expires - GetServerTime()), ui.muted[1], ui.muted[2], ui.muted[3], unpack(ui.paper))
+            GameTooltip:AddDoubleLine(boss, L("UI_LOOT_UNAVAILABLE"), 1, 1, 1, RED_FONT_COLOR.r, RED_FONT_COLOR.g, RED_FONT_COLOR.b)
             GameTooltip:Show()
             return
         end
@@ -149,25 +149,25 @@ function atlas.makePlannerRoster(parent)
             ui.tooltipTitle(place .. " — " .. item.character.name, unpack(ui.gold))
             if save and type(save.encounters) == "table" and #save.encounters > 0 then
                 for _, boss in ipairs(save.encounters) do
-                    local text = boss.killed == true and L("(завершено)") or boss.killed == false and L("(не завершено)") or L("Нет данных")
+                    local text = boss.killed == true and L("UI_COMPLETE_SUFFIX") or boss.killed == false and L("UI_INCOMPLETE_SUFFIX") or L("UI_NO_DATA")
                     local color = boss.killed == true and RED_FONT_COLOR or boss.killed == false and GREEN_FONT_COLOR or GRAY_FONT_COLOR
                     GameTooltip:AddDoubleLine(boss.name, text, 1, 1, 1, color.r, color.g, color.b)
                 end
             else
                 local value = item.values[column.key]
-                local status = value == true and L("Босс убит") or type(value) == "string" and value
-                    or mode and mode.state == "available" and L("Можно идти") or L("Нет данных")
-                line(L("Статус"), status, ui.completedPlanStatusColor(status))
+                local status = value == true and L("UI_BOSS_DEFEATED") or type(value) == "string" and value
+                    or mode and mode.state == "available" and L("UI_AVAILABLE") or L("UI_NO_DATA")
+                line(L("UI_STATUS"), status, ui.completedPlanStatusColor(status))
             end
         end
         if mode or save then ui.tooltipLine(" ") end
         local savedDifficulty = save and (type(save.difficultyID) == "number" and GetDifficultyInfo(save.difficultyID) or save.difficulty)
-        if type(savedDifficulty) == "string" and savedDifficulty ~= "" then line(L("Режим"), savedDifficulty) end
-        if mode and mode.shared then ui.tooltipLine(L("Общее сохранение для этих сложностей"), unpack(ui.muted)) end
+        if type(savedDifficulty) == "string" and savedDifficulty ~= "" then line(L("SOURCE_DIFFICULTY"), savedDifficulty) end
+        if mode and mode.shared then ui.tooltipLine(L("UI_SHARED_LOCKOUT"), unpack(ui.muted)) end
         expires = save and save.expires or expires
-        if expires and expires > GetServerTime() then line(L("До сброса"), SecondsToTime(expires - GetServerTime())) end
+        if expires and expires > GetServerTime() then line(L("UI_RESETS_IN"), SecondsToTime(expires - GetServerTime())) end
         if save and save.id then line("ID", tostring(save.id)) end
-        if save and save.total and save.defeated then line(L("Боссы"), save.defeated .. " / " .. save.total) end
+        if save and save.total and save.defeated then line(L("UI_BOSSES"), save.defeated .. " / " .. save.total) end
         GameTooltip:Show()
     end
     function list:setupRow(row)
@@ -219,7 +219,7 @@ function atlas.makePlannerRoster(parent)
             end
         end
     end
-    function frame:refresh()
+    function frame:refresh(characters)
         local mount = self.mount
         local route = mount.planRouteData
         local eventSource = atlas.eventSourceForMount(mount)
@@ -228,14 +228,14 @@ function atlas.makePlannerRoster(parent)
             local place = ui.planSourcePlace(mount, nil, eventSource)
             title:SetText(route.alternatives and place or eventBoss or place)
         elseif atlas.worldBossLocks[mount.id] then
-            local fallback = atlas.getLocale() == "enUS" and mount.englishBoss or mount.boss
+            local fallback = atlas.getLocale() ~= "ruRU" and mount.englishBoss or mount.boss
             if fallback then fallback = atlas.displayName(fallback, "target") end
             local boss = eventBoss or atlas.sourceNpcLabel(atlas.sourceCreatureID(mount, mount), fallback)
-            title:SetText(boss or L("Мировой босс"))
+            title:SetText(boss or L("UI_WORLD_BOSS"))
         else
             local instance = mount.journalInstance and EJ_GetInstanceInfo and EJ_GetInstanceInfo(mount.journalInstance)
             local place = atlas.sourcePlaceLabel(mount.sourceMap, mount.place, mount.englishPlace, atlas.displayName)
-            title:SetText(eventBoss or instance or atlas.summaryLocationName(mount, place, true) or L("Рейд"))
+            title:SetText(eventBoss or instance or atlas.summaryLocationName(mount, place, true) or L("UI_RAID"))
         end
         local rows, seen = {}, {}
         columns = {}
@@ -249,7 +249,7 @@ function atlas.makePlannerRoster(parent)
             local function addBoss(source)
                 if source.kind ~= "loot" or source.frequency ~= "daily" or not source.npc then return end
                 local name = atlas.eventSourceBoss(source)
-                column(source.npc, route.alternatives and name or L("Статус"), name)
+                column(source.npc, route.alternatives and name or L("UI_STATUS"), name)
             end
             addBoss(route)
             for _, other in ipairs(route.alternatives or {}) do addBoss(other) end
@@ -261,13 +261,13 @@ function atlas.makePlannerRoster(parent)
             if route then
                 for _, entry in ipairs(progress and progress.entries or {}) do
                     modeByKey[entry.npc] = entry
-                    values[entry.npc] = entry.state == "attempt" or entry.state == "available" and L("Можно идти")
+                    values[entry.npc] = entry.state == "attempt" or entry.state == "available" and L("UI_AVAILABLE")
                 end
             elseif #modes == 0 then
-                column("status", L("Статус"))
+                column("status", L("UI_STATUS"))
                 values.status = (state == "boss" or state == "attempt") or (not atlas.worldBossLocks[mount.id] and L(ui.planStatusLabel(state, mount)))
                 if state == "partial" and progress then
-                    values.status = L("Выполнено: %d / %d", progress.completedAttempts, progress.totalAttempts)
+                    values.status = L("UI_COMPLETED_COUNT", progress.completedAttempts, progress.totalAttempts)
                 end
             else
                 atlas.sortRaidLockouts(modes)
@@ -289,7 +289,7 @@ function atlas.makePlannerRoster(parent)
             item.expires = #modes == 0 and expires
             rows[index] = item
         end
-        for _, character in ipairs(atlas.accountCharacters()) do
+        for _, character in ipairs(characters or atlas.accountCharacters()) do
             if not self.characterGUID or character.guid == self.characterGUID then addCharacter(character) end
         end
         first = math.max(1, math.min(first, math.floor(math.max(0, #columns - 1) / pageSize) * pageSize + 1))

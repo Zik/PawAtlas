@@ -1,6 +1,6 @@
 local _, atlas = ...
 local ui, L = atlas.ui, atlas.L
-local labels = { attempt = "Попытка использована", boss = "Босс убит", available = "Можно идти" }
+local labels = { attempt = "UI_ATTEMPT_USED", boss = "UI_BOSS_DEFEATED", available = "UI_AVAILABLE" }
 local pointFactions = { ["Альянс"] = "Alliance", ["Орда"] = "Horde" }
 
 function ui.completedPlanStatusColor(text)
@@ -12,12 +12,12 @@ function ui.planStatusLabel(state, mount)
     local frequency = atlas.lootFrequency(mount)
     if frequency == "warfront" or frequency == "rotation" then
         if state == "available" then return labels.available end
-        if state == "ineligible" then return "Недоступно" end
-        return "Нет данных"
+        if state == "ineligible" then return "UI_UNAVAILABLE" end
+        return "UI_NO_DATA"
     end
     if frequency == "daily" or frequency == "weekly" or mount.kind == "Босс"
         or mount.kind == "Рейд" or atlas.isBossLockoutSource(mount) then return labels.available end
-    return "В процессе"
+    return "SOURCE_IN_PROGRESS"
 end
 
 function ui.planSourcePlace(mount, point, source)
@@ -36,9 +36,9 @@ function ui.planWaypointReason(hasPoints, progress)
     if not atlas.hasTomTomWaypoints() then return atlas.bulkWaypointUnavailableText() end
     if hasPoints then return end
     if progress and progress.totalAttempts > 0 and progress.completedAttempts == progress.totalAttempts then
-        return L("Все доступные попытки использованы."), L("Для текущего персонажа нет оставшихся точек фарма.")
+        return L("UI_ALL_ATTEMPTS_USED"), L("UI_NO_FARM_LOCATIONS_LEFT")
     end
-    return L("Для текущего персонажа нет подходящих координат.")
+    return L("UI_NO_CHARACTER_COORDINATES")
 end
 
 local function indexProgress(mount, guid)
@@ -79,7 +79,7 @@ local function sources(mount, groups, points)
         end
         if not covered[entry.key] and navigable then
             rows[#rows + 1] = { identity = entry.key, key = entry.key,
-                name = #groups == 1 and mount.boss or L("Нет данных") }
+                name = #groups == 1 and mount.boss or L("UI_NO_DATA") }
         end
     end
     local counts = {}
@@ -95,15 +95,15 @@ function atlas.makePlannerSources(parent)
     local title = ui.text(panel, 20, 12, 778, 28, 21, "", ui.gold)
     title.atlasGameText = true
     title:SetMaxLines(1)
-    local sharedHint = ui.text(panel, 20, 42, 820, 20, 12, "Общая попытка для этих противников — отдельно для каждого персонажа", ui.muted)
-    ui.crossButton(panel, 826, 12, 30, 30, function() overlay:Hide() end, "Закрыть")
+    local sharedHint = ui.text(panel, 20, 42, 820, 20, 12, "UI_SHARED_ATTEMPT_HINT", ui.muted)
+    ui.crossButton(panel, 826, 12, 30, 30, function() overlay:Hide() end, "UI_CLOSE")
     local body = CreateFrame("Frame", nil, panel)
     body:SetPoint("BOTTOMLEFT")
     body:SetPoint("BOTTOMRIGHT")
     body:SetHeight(376)
     ui.fill(body, 20, 0, 832, 1, ui.rule):SetGradient("HORIZONTAL",
         CreateColor(.53, .43, .26, .85), CreateColor(.24, .31, .32, .40))
-    ui.text(body, 25, 8, 530, 20, 12, "Рарки", ui.muted)
+    ui.text(body, 25, 8, 530, 20, 12, "UI_RARES", ui.muted)
     local rosterTitle = ui.text(body, 594, 8, 254, 20, 12, "", ui.gold)
     rosterTitle.atlasGameText = true
     rosterTitle:SetMaxLines(1)
@@ -120,8 +120,8 @@ function atlas.makePlannerSources(parent)
         local eventName = atlas.eventSourceBoss(item.eventSource)
         if eventName then return eventName end
         local point = item.point
-        local english = atlas.getLocale() == "enUS" and (point and point.englishBoss or item.name == mount.boss and mount.englishBoss)
-        local fallback = english or item.name or mount.boss
+        local fallback = point and atlas.fieldCaption(point.boss, point.englishBoss)
+            or item.name == mount.boss and atlas.fieldCaption(mount.boss, mount.englishBoss) or item.name or mount.boss
         if fallback then fallback = atlas.displayName(fallback, "target") end
         local name
         if point then
@@ -159,10 +159,10 @@ function atlas.makePlannerSources(parent)
         end
         return points
     end
-    local bulk = ui.action(body, 663, 331, 189, 32, "Поставить все метки", "Place", function()
+    local bulk = ui.action(body, 663, 331, 189, 32, "UI_SET_ALL_WAYPOINTS", "Place", function()
         overlay:refresh()
         if atlas.hasTomTomWaypoints() then
-            footer:SetText(L("Метки поставлены: %d", atlas.addSourceWaypoints(waypointPoints(), mount)))
+            footer:SetText(L("UI_WAYPOINTS_PLACED", atlas.addSourceWaypoints(waypointPoints(), mount)))
         end
     end)
     local disabledHover = CreateFrame("Frame", nil, body)
@@ -172,7 +172,7 @@ function atlas.makePlannerSources(parent)
     local waypointReason, waypointDetail
     local function showWaypointTooltip(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        ui.tooltipTitle(L("Поставить все метки"))
+        ui.tooltipTitle(L("UI_SET_ALL_WAYPOINTS"))
         if waypointReason then ui.tooltipLine(waypointReason, ui.paper[1], ui.paper[2], ui.paper[3], true) end
         if waypointDetail then ui.tooltipLine(waypointDetail, ui.muted[1], ui.muted[2], ui.muted[3], true) end
         GameTooltip:Show()
@@ -229,7 +229,7 @@ function atlas.makePlannerSources(parent)
         end
         roster:redraw()
         if #pointList == 0 then
-            footer:SetText(compatible(item, current) and L("Точная точка неизвестна.") or L("Нет данных"))
+            footer:SetText(compatible(item, current) and L("SOURCE_LOCATION_UNKNOWN") or L("UI_NO_DATA"))
         else
             footer:SetText("")
         end
@@ -268,7 +268,7 @@ function atlas.makePlannerSources(parent)
             end
         end
         if shared then
-            ui.tooltipLine(L("Общая попытка для этих противников — отдельно для каждого персонажа"),
+            ui.tooltipLine(L("UI_SHARED_ATTEMPT_HINT"),
                 ui.muted[1], ui.muted[2], ui.muted[3], true)
         end
         GameTooltip:Show()
@@ -331,10 +331,10 @@ function atlas.makePlannerSources(parent)
         row.placeLink:setLocation(map, place)
         row.name:SetTextColor(unpack(used and ui.muted or ui.paper))
         row.status:SetText(selectedGUID and L(ui.planStatusLabel(state, mount))
-            or L("Выполнено: %d / %d", done, total))
+            or L("UI_COMPLETED_COUNT", done, total))
         row.status:SetTextColor(unpack(selectedGUID and used and ui.completedStatus or used and ui.mint or ui.muted))
     end
-    function overlay:refresh()
+    function overlay:refresh(roster)
         if not mount then return end
         if selectedGUID and atlas.isWarbandCharacterHidden(selectedGUID) then selectedGUID = nil end
         current = UnitGUID("player")
@@ -342,7 +342,7 @@ function atlas.makePlannerSources(parent)
         currentStates, currentProgress = indexProgress(mount, current)
         characters, snapshots = {}, {}
         local groups, byKey, points = {}, {}, {}
-        for _, character in ipairs(atlas.accountCharacters()) do
+        for _, character in ipairs(roster or atlas.accountCharacters()) do
             if not selectedGUID or selectedGUID == character.guid then
                 characters[#characters + 1] = character
                 local states, saved = indexProgress(mount, character.guid)
@@ -400,7 +400,7 @@ function atlas.makePlannerSources(parent)
             rosterTitle:SetText("")
             roster.items = {}
             roster:redraw()
-            footer:SetText("Нет данных")
+            footer:SetText("UI_NO_DATA")
         end
     end
     function list:onClick(item)

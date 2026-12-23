@@ -72,27 +72,27 @@ add({226646, 227257, 167749}, 1, 5)
 add({69099}, 10, 15)
 
 -- https://warcraft-secrets.com/guides/time-lost-proto-drake#respawn-information
-add({32491}, 120, 480, "Отсчёт начинается после исчезновения тела. Вместо протодракона может появиться Вирагоса.")
+add({32491}, 120, 480, "SOURCE_RESPAWN_TIME_LOST")
 
 -- https://www.wowhead.com/guide/aeonaxx-mount#spawn-information
-add({50062}, 120, 480, "У Эонакса и Кровожада общий интервал появления.")
+add({50062}, 120, 480, "SOURCE_RESPAWN_AEONAXX")
 
 -- https://www.wowhead.com/guide/poseidus-mount#spawn-information
 add({50005}, 120, 480)
 
 -- https://warcraft-secrets.com/guides/grey-riding-camel
-add({50409, 50410}, 120, 480, "Общий интервал для фигурок. Только одна из них переносит к Дормусу.")
+add({50409, 50410}, 120, 480, "SOURCE_RESPAWN_CAMEL_FIGURINES")
 
 -- https://github.com/fstenstrom/world-boss-timers/blob/master/BossData.lua#L515-L539
-add({69769, 69841, 69842}, 20, nil, "У каждой точки свой таймер. Цвет появившегося дикорога может отличаться.")
+add({69769, 69841, 69842}, 20, nil, "SOURCE_RESPAWN_DIREHORN")
 
 -- https://www.wowhead.com/guide/rare-mounts-in-wow#draenor-rares
-add({50992, 50883, 50985, 51015, 50981, 50990}, 120, 480, "Отсчёт начинается после исчезновения тела.")
+add({50992, 50883, 50985, 51015, 50981, 50990}, 120, 480, "SOURCE_RESPAWN_CORPSE")
 add({81001}, 15, 30)
 add({95044, 95053, 95054, 95056}, 60, 120)
 
 -- https://www.wowhead.com/guide/argus-rares-mounts-pets-toys#how-rare-spawning-works-on-argus
-local argusRotation = "Пока рарка активна в ротации Аргуса или доступно её локальное задание."
+local argusRotation = "SOURCE_RESPAWN_ARGUS"
 -- Per-NPC observations: https://www.curseforge.com/wow/addons/rarescanner/files/9770804
 add({122958, 126199, 126419, 126898}, 1, nil, argusRotation)
 add({126852, 126867}, nil, 2, argusRotation)
@@ -103,41 +103,41 @@ add({126040, 127288, 126912, 126208}, 1, nil, argusRotation)
 add({111573}, 5, 8)
 
 -- https://www.wowhead.com/guide/mount-collecting-battle-for-azeroth
-add({142437, 142692, 142423, 142739, 142741, 142709, 149652, 149660, 148787, 149655, 149663, 148037}, 1, nil, "В фазе военного фронта, в которой доступен этот противник.")
+add({142437, 142692, 142423, 142739, 142741, 142709, 149652, 149660, 148787, 149655, 149663, 148037}, 1, nil, "SOURCE_RESPAWN_WARFRONT")
 
 -- Observed search windows across all spawn points, not per-point timers.
 -- https://warcraft.wiki.gg/wiki/Fabious and https://www.wowhead.com/item=166433/frightened-kodo#comments
 add({65090, 148790}, 120, 480)
 
 -- https://www.wowhead.com/npc=138794/dunegorger-kraulok#comments
-add({138794}, 1, nil, "В неделю, когда активно локальное задание Краулока.")
+add({138794}, 1, nil, "SOURCE_RESPAWN_KRAULOK")
 
 -- https://www.reddit.com/r/wow/comments/1r305vf/ and https://www.wowhead.com/npc=151934/arachnoid-harvester#comments
 add({152182, 151934}, 15, 30)
 
 -- https://github.com/fstenstrom/world-boss-timers/blob/master/BossData.lua and https://www.wowhead.com/npc=157153/ha-li#comments
-add({157153, 157162, 157160}, 30, 60, "Во время вторжения могу в Вечноцветущий дол.")
-add({157146}, 30, 90, "Во время вторжения аматетов в Ульдум.")
-add({162147}, 5, 30, "Во время вторжения акиров в Ульдум. Сжигание заражённых тел может ускорить появление.")
+add({157153, 157162, 157160}, 30, 60, "SOURCE_RESPAWN_MOGU")
+add({157146}, 30, 90, "SOURCE_RESPAWN_AMATHET")
+add({162147}, 5, 30, "SOURCE_RESPAWN_AQIR")
 
 -- https://www.wowhead.com/npc=162819/warbringer-malkorak#comments and https://www.wowhead.com/npc=162690/nerissa-heartless#comments
 add({162819}, 45, 90)
 add({162690}, 30, 60)
 
 -- https://www.wowhead.com/npc=166679/hopecrusher#comments
-add({166679}, 60, nil, "Время до повторного появления туши, которая приманивает рарку.")
+add({166679}, 60, nil, "SOURCE_RESPAWN_CARCASS")
 
 -- https://www.wowhead.com/npc=166521/famu-the-infinite#comments and https://github.com/fstenstrom/world-boss-timers/blob/master/BossData.lua
-add({166521}, 25, 35, "Поговори с Искательницей Хильдой и отбей волны противников.")
+add({166521}, 25, 35, "SOURCE_RESPAWN_HILDA")
 
 -- https://www.wowhead.com/npc=179684/malbog#comments
-add({179684}, 5, nil, "Время до повторного появления мяса для призыва.")
+add({179684}, 5, nil, "SOURCE_RESPAWN_MALBOG")
 
 -- https://www.wowhead.com/npc=173468/dead-blanchy#comments
 add({173468}, 60, 120)
 
 -- https://www.wowhead.com/object=344732/damp-loam#comments
-add({164112}, 10, nil, "Примерно столько восстанавливается влажный суглинок. Посади в него необычайно большой гриб.")
+add({164112}, 10, nil, "SOURCE_RESPAWN_DAMP_LOAM")
 
 -- https://www.wowhead.com/npc=162586/tahonta#comments and https://www.curseforge.com/wow/addons/rarescanner/files/9770804
 add({162586}, 10, 20)
@@ -145,9 +145,9 @@ add({162586}, 10, 20)
 -- https://www.wowhead.com/guide/lotr-dragonflight-mount-manuscript-guide-17891
 add({195353}, 60)
 -- https://www.wowhead.com/guide/azerothian-archives-public-event
-add({208029}, 60, nil, "Большие раскопки начинаются каждый час в :30. Босс появляется в конце раскопок.")
+add({208029}, 60, nil, "SOURCE_RESPAWN_BIG_DIG")
 -- https://www.wowhead.com/npc=203625/karokta#comments
-add({203625}, 50, nil, "Пока активны редкие противники Мерцающего Огга в пещере Заралек.")
+add({203625}, 50, nil, "SOURCE_RESPAWN_GLIMMEROGG")
 
 -- https://www.wowhead.com/guide/lotr-war-within-mount-guide-22393
 add({219281}, 60)
@@ -155,7 +155,7 @@ add({232195}, 15, 30)
 add({234845}, 60)
 
 -- https://www.wowhead.com/news/beledar-crystal-timer-now-live-how-to-earn-the-beledars-spawn-mount-346234
-add({207802}, 180, nil, "Появляется в начале тёмной фазы Беледара, которая длится 30 минут.")
+add({207802}, 180, nil, "SOURCE_RESPAWN_BELEDAR")
 
 -- https://www.wowhead.com/guide/lotr-midnight-mount-guide-31520 (named outdoor rares only)
 add({246332, 240129, 250719, 250754, 250841, 250826, 255302, 255348, 246633, 250582, 250683, 250876, 250806, 255329}, 10)
@@ -174,7 +174,7 @@ add({250231}, 8, 15)
 add({250321}, 7, 15)
 add({257199, 257231}, 5)
 -- https://www.wowhead.com/npc=256926/queen-o-war#comments
-add({256926}, 30, 60, "Время до появления короны. Нажми на неё, чтобы вызвать рарку.")
+add({256926}, 30, 60, "SOURCE_RESPAWN_CROWN")
 
 -- https://www.wowhead.com/guide/lotr-midnight-mount-guide-31520 and https://www.curseforge.com/wow/addons/rarescanner/files/9770804 (Coiled Isle; summoned rares excluded)
 add({256631, 257906, 258920, 263456, 268049, 258916, 261109, 261142, 265237, 268090}, 5, 10)
@@ -184,19 +184,19 @@ add({265262}, 10)
 add({152290}, 120, 480)
 
 -- https://www.wowhead.com/npc=157134/ishak-of-the-four-winds#comments and https://github.com/fstenstrom/world-boss-timers/blob/master/BossData.lua
-add({157134}, 120, 270, "В Ульдуме во время вторжений Ни’алоты.")
+add({157134}, 120, 270, "SOURCE_RESPAWN_NYALOTHA")
 
 -- https://www.wowhead.com/npc=199010/empowered-snail#comments
-add({199010}, 20, 35, "После успешного взаимодействия с улиткой.")
+add({199010}, 20, 35, "SOURCE_RESPAWN_SNAIL")
 
 -- https://www.wowhead.com/npc=174861/gorged-shadehound#comments
-add({174861}, 5, nil, "Интервал между запусками активной охоты на гончих в Утробе.")
+add({174861}, 5, nil, "SOURCE_RESPAWN_SHADEHOUNDS")
 
 -- https://www.wowhead.com/npc=179460/fallen-charger#comments and https://www.reddit.com/r/wow/comments/1ntd5lb/
-add({179460}, 60, nil, "Если скакун добрался до Кортии и исчез. После убийства ожидание может занять несколько часов.")
+add({179460}, 60, nil, "SOURCE_RESPAWN_CHARGER")
 
 -- https://www.wowhead.com/npc=250780/waverly#comments and https://www.wowhead.com/guide/lotr-midnight-mount-guide-31520
-add({250780}, 10, nil, "Время до появления цветка. Нажми на него, чтобы вызвать рарку.")
+add({250780}, 10, nil, "SOURCE_RESPAWN_FLOWER")
 
 -- Exact mount spells and journal labels from Blizzard Mount.db2 (ruRU/enUS).
 -- The creature IDs are used only for the matching journal acquisition route.
@@ -217,6 +217,6 @@ atlas.journalRespawnSources = {
     -- The egg is reached through the Edge of Reality portal (object 239828).
     -- https://www.wowhead.com/guide/voidtalon-of-the-dark-star-mount#spawn-timers
     [682] = { spell = 179478, boss = "яйцо Когтя Бездны", englishBoss = "Voidtalon Egg", respawn = {
-        min = 120, condition = "Портал появляется от 2 ч после исчезновения без использования или от 8 ч после использования. После сброса мира — не раньше чем через 48 ч.",
+        min = 120, condition = "SOURCE_RESPAWN_PORTAL",
     } },
 }

@@ -2,20 +2,11 @@ local _, atlas = ...
 local ui = atlas.ui
 local L = atlas.L
 local media = LibStub("LibSharedMedia-3.0")
-atlas.addTranslations("enUS", {
-    ["Новый предмет для маунта"] = "New mount item",
-    ["Скриншот при получении"] = "Screenshot on collection",
-    ["Получен после %d попыток"] = "Obtained after %d attempts",
-    ["Получен после %d попытки"] = "Obtained after %d attempts",
-    ["Получен после 1 попытки"] = "Obtained after 1 attempt",
-    ["Размер уведомления"] = "Notification size",
-    ["Применить"] = "Apply",
-})
 local nativeSounds = {
-    { id = "wow:achievement-earned", name = "WoW · Получение достижения", kit = 12891 },
-    { id = "wow:reward", name = "WoW · Награда", kit = 31578 },
-    { id = "wow:achievement", name = "WoW · Меню достижений", kit = 13832 },
-    { id = "wow:coin", name = "WoW · Монеты", kit = 120 },
+    { id = "wow:achievement-earned", name = "SETTINGS_WOW_ACHIEVEMENT_EARNED", kit = 12891 },
+    { id = "wow:reward", name = "SETTINGS_WOW_REWARD", kit = 31578 },
+    { id = "wow:achievement", name = "SETTINGS_WOW_ACHIEVEMENT_MENU", kit = 13832 },
+    { id = "wow:coin", name = "SETTINGS_WOW_COINS", kit = 120 },
 }
 
 local function settings()
@@ -80,7 +71,7 @@ local function hideTooltip(self)
 end
 
 local function makeChatMessageEditor(parent, y, widgetName, key, defaultFormat, preview)
-    ui.text(parent, 0, y, 480, 24, 15, "Формат сообщения", ui.muted)
+    ui.text(parent, 0, y, 480, 24, 15, "SETTINGS_MESSAGE_FORMAT", ui.muted)
     local formatFrame = ui.place(CreateFrame("Frame", nil, parent), parent, 0, y + 26, 614, 36)
     local formatSurface = ui.dropdownSurface(formatFrame)
     local edit = ui.place(CreateFrame("EditBox", widgetName, formatFrame), formatFrame, 10, 0, 594, 36)
@@ -129,7 +120,7 @@ local function makeChatMessageEditor(parent, y, widgetName, key, defaultFormat, 
     end)
     if applyFormat.SetMotionScriptsWhileDisabled then applyFormat:SetMotionScriptsWhileDisabled(true) end
     applyFormat:HookScript("OnEnter", function(self)
-        GameTooltip:SetOwner(self, "ANCHOR_TOP"); ui.tooltipTitle(L("Применить")); GameTooltip:Show()
+        GameTooltip:SetOwner(self, "ANCHOR_TOP"); ui.tooltipTitle(L("UI_APPLY")); GameTooltip:Show()
     end)
     applyFormat:HookScript("OnLeave", hideTooltip)
     applyFormat:HookScript("OnHide", hideTooltip)
@@ -143,7 +134,7 @@ local function makeChatMessageEditor(parent, y, widgetName, key, defaultFormat, 
         refreshSample()
     end)
     -- Tokens are inserted at the current cursor, without replacing typed text.
-    for i, token in ipairs({ "{название}", "{попытки}", "{вероятность}" }) do
+    for i, token in ipairs({ "SETTINGS_MOUNT_TOKEN", "SETTINGS_ATTEMPTS_TOKEN", "SETTINGS_PROBABILITY_TOKEN" }) do
         local x = (i - 1) * 170
         local button = ui.button(parent, x, y + 64, 160, 25, function()
             edit:SetFocus(); edit:Insert(L(token))
@@ -174,9 +165,9 @@ local function nextMascotPose()
 end
 local function attemptCaption(count)
     if not count then return "" end
-    if count == 1 then return L("Получен после 1 попытки") end
+    if count == 1 then return L("UI_OBTAINED_FIRST_ATTEMPT") end
     local ending = count % 10 == 1 and count % 100 ~= 11
-    return L(ending and "Получен после %d попытки" or "Получен после %d попыток", count)
+    return L(ending and "UI_OBTAINED_ATTEMPTS_ONE" or "UI_OBTAINED_ATTEMPTS_MANY", count)
 end
 local function screenshotReward(reward, frame)
     if reward.preview or settings().rewardScreenshot ~= true or type(Screenshot) ~= "function" then return end
@@ -380,7 +371,7 @@ nextReward = function()
     -- Choose only when a new toast starts, not on hover, fading or repositioning.
     toast.mascotPose = nextMascotPose()
     toast.mascot:SetTexture(string.format("Interface\\AddOns\\PawAtlas\\Media\\Illustrations\\Rewards\\GryphonReward%02d.tga", toast.mascotPose))
-    toast.heading:SetText(reward.itemID and "Новый предмет для маунта" or "Новый маунт в коллекции")
+    toast.heading:SetText(reward.itemID and "UI_NEW_MOUNT_ITEM" or "SETTINGS_NEW_MOUNT_COLLECTED")
     toast.name:SetText(reward.name)
     local nameY, nameHeight = reward.attempts and 44 or 52, reward.attempts and 40 or 45
     toast.name:ClearAllPoints(); ui.place(toast.name, toast, 130, nameY, 236, nameHeight)

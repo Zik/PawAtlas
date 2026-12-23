@@ -1,6 +1,9 @@
 local _, atlas = ...
+local npcNames = atlas.referenceNames.npc
 
 local places = atlas.sourceUiMaps
+local locale = atlas.getLocale()
+local placeIndex = (locale == "ruRU" or locale == "enUS") and 1 or 2
 
 local function point(map, x, y, name, englishName, npc)
     return {
@@ -10,30 +13,31 @@ local function point(map, x, y, name, englishName, npc)
     }
 end
 
-local function step(title, englishTitle, text, englishText, completionMount)
-    return { title = title, englishTitle = englishTitle, text = text, englishText = englishText, completionMount = completionMount }
+local function step(key, titleKey, text, englishText, completionMount)
+    return { key = key, title = atlas.localizedField(titleKey), englishTitle = atlas.localeText("enUS", titleKey), text = text, englishText = englishText, completionMount = completionMount }
 end
 
 -- Entry and choice of city:
 -- https://news.blizzard.com/en-us/article/24204919/revisit-horrific-visions-for-new-challenges-and-rewards
 -- https://news.blizzard.com/en-us/article/24244442/the-warning-content-update-notes
 -- https://www.wowhead.com/quest=86706
-local camp = point(2339, .347, .688, "Лагерь Соридорми у Артерии", "Soridormi's camp at the Coreway")
-local onermu = point(2339, .425, .284, "Ученый Онерму", "Researcher Onermu", 238129)
+local camp = point(2339, .347, .688, atlas.localizedField("GUIDE_REVISITED_VISION_SORIDORMIS_CAMP_COREWAY"), atlas.localeText("enUS", "GUIDE_REVISITED_VISION_SORIDORMIS_CAMP_COREWAY"))
+local onermu = point(2339, .425, .284, npcNames[238129][1], npcNames[238129][2], 238129)
 local masks = {
-    [0] = { "Маски Безликих для роевика не требуются.", "The swarmite can appear with no Faceless Masks active." },
-    [1] = { "В стартовом зале включи хотя бы одну маску Безликих у её алтаря.", "Activate at least one Faceless Mask at its altar in the starting chamber." },
-    [2] = { "В стартовом зале включи хотя бы две маски Безликих у их алтарей.", "Activate at least two Faceless Masks at their altars in the starting chamber." },
+    [0] = { atlas.localizedField("GUIDE_REVISITED_VISION_TEXT_SWARMITE_APPEAR_NO_FACELESS_MASKS_ACTIVE"), atlas.localeText("enUS", "GUIDE_REVISITED_VISION_TEXT_SWARMITE_APPEAR_NO_FACELESS_MASKS_ACTIVE") },
+    [1] = { atlas.localizedField("GUIDE_REVISITED_VISION_TEXT_ACTIVATE_LEAST_ONE_FACELESS_MASK_ALTAR_STARTING"), atlas.localeText("enUS", "GUIDE_REVISITED_VISION_TEXT_ACTIVATE_LEAST_ONE_FACELESS_MASK_ALTAR_STARTING") },
+    [2] = { atlas.localizedField("GUIDE_REVISITED_VISION_TEXT_ACTIVATE_LEAST_TWO_FACELESS_MASKS_ALTARS_STARTING"), atlas.localeText("enUS", "GUIDE_REVISITED_VISION_TEXT_ACTIVATE_LEAST_TWO_FACELESS_MASKS_ALTARS_STARTING") },
 }
 local function register(id, spell, minimumMasks, points, sections)
     local campIndex, onermuIndex = #points + 1, #points + 2
     points[campIndex], points[onermuIndex] = camp, onermu
     local city = places[points[1].map]
-    local queue = id == 2178 and "через портал войди в любой из двух городов" or "через портал войди в «" .. city[1] .. "»"
-    local englishQueue = id == 2178 and "use the portal to queue for either city" or "use the portal to queue for the " .. city[2]
-    local entrance = step("Как войти в видение", "Enter the vision",
-        ("В Дорногале отправляйся в лагерь Соридорми у Артерии {point:%d}. Если портал ещё закрыт, на северо-западе города найди исследователя ({npc:%d}). Возьми у него {quest:86706} и продолжи цепочку у Соридорми.\n\nВ лагере %s. %s Когда будешь готов, поговори с образом Гневиона в центре зала, чтобы начать."):format(campIndex, onermuIndex, queue, masks[minimumMasks][1]),
-        ("Go to Soridormi's camp at the Coreway in Dornogal {point:%d}. If the portal is locked, pick up {quest:86706} from {npc:%d} in Foundation Hall and continue the introductory quests with Soridormi.\n\nIn the camp, %s. %s When you are ready, speak to the Image of Wrathion in the center of the chamber to begin."):format(campIndex, onermuIndex, englishQueue, masks[minimumMasks][2]))
+    local queue = id == 2178 and atlas.localizedField("GUIDE_REVISITED_VISION_USE_PORTAL_QUEUE_EITHER_CITY")
+        or atlas.localizedField("GUIDE_REVISITED_VISION_USE_PORTAL_QUEUE"):format(city[placeIndex])
+    local englishQueue = id == 2178 and atlas.localeText("enUS", "GUIDE_REVISITED_VISION_USE_PORTAL_QUEUE_EITHER_CITY") or atlas.localeText("enUS", "GUIDE_REVISITED_VISION_USE_PORTAL_QUEUE"):format(city[2])
+    local entrance = step("Enter the vision", "GUIDE_REVISITED_VISION_ENTER_VISION",
+        atlas.localizedField("GUIDE_REVISITED_VISION_ENTER_VISION_TEXT"):format(campIndex, onermuIndex, queue, masks[minimumMasks][1]),
+        atlas.localeText("enUS", "GUIDE_REVISITED_VISION_ENTER_VISION_TEXT"):format(campIndex, onermuIndex, englishQueue, masks[minimumMasks][2]))
     -- The gryphon's food must be packed before entering the instance.
     table.insert(sections, id == 2496 and 2 or 1, entrance)
     atlas.mountGuides[id] = { spell = spell, points = points, sections = sections }
@@ -44,18 +48,18 @@ end
 -- https://www.wowhead.com/guide/collections/the-war-within/mounts
 local trashPiles = {}
 for index, location in ipairs(atlas.navigationPoints[2178]) do
-    trashPiles[index] = point(location.map, location.x, location.y, "Мусорная куча", "Trash Pile")
+    trashPiles[index] = point(location.map, location.x, location.y, atlas.localizedField("GUIDE_REVISITED_VISION_TRASH_PILE"), atlas.localeText("enUS", "GUIDE_REVISITED_VISION_TRASH_PILE"))
 end
 register(2178, 447189, 0, trashPiles, {
-    step("Осмотри мусорные кучи", "Search the trash piles",
-        "Маски Безликих не требуются. Выбери один город и пройди по его маршруту ниже. В каждом из пяти районов есть мусорная куча. Нажми на неё, чтобы вызвать существо. Если появился {npcID:239581}, убей его и забери {item:223265}. Роевик появляется редко. Если попалось другое существо, переходи к следующей куче. Когда кучи закончатся, можно начать новый заход.",
-        "No Faceless Masks are required. Choose either city and follow its route below. Each of its five districts has a trash pile. Click the pile to disturb the creature inside. If a {npcID:239581} appears, kill it and loot the {item:223265}. The swarmite is a rare spawn. If you find another creature, move on to the next pile. Once you have searched all five, you can start a new run."),
-    step("Маршрут по Оргриммару", "Orgrimmar route",
-        "1. Долина Силы {object:523452} {point:2} — у торговой лавки слева от крепости Громмаш.\n2. Волок {object:523458} {point:4} — внутри магазина походного снаряжения Готри.\n3. Долина Чести {object:523456} {point:5} — между банком и доской приказов.\n4. Долина Мудрости {object:523456} {point:3} — среди обломков слева от Сгустившегося ужаса.\n5. Долина Духов {object:523456} {point:1} — слева от посольства.",
-        "1. Valley of Strength {object:523452} {point:2} — by the trading post to the left of Grommash Hold.\n2. The Drag {object:523458} {point:4} — inside Gotri's Traveling Gear.\n3. Valley of Honor {object:523456} {point:5} — between the bank and the command board.\n4. Valley of Wisdom {object:523456} {point:3} — in the rubble left of the Coagulated Horror.\n5. Valley of Spirits {object:523456} {point:1} — to the left of the embassy."),
-    step("Маршрут по Штормграду", "Stormwind route",
-        "1. Соборная площадь {object:523452} {point:7} — у разбитой повозки справа от входа в собор.\n2. Квартал дворфов {object:523456} {point:8} — под сухим деревом между аукционом и банком.\n3. Старый город {object:523457} {point:10} — посреди дороги справа от Алькс'кова Зараженного.\n4. Торговый квартал {object:523452} {point:9} — у разбитой повозки слева от надсмотрщика Ул'рока.\n5. Квартал магов {object:523456} {point:6} — слева от входа в квартал, у балкона.",
-        "1. Cathedral Square {object:523452} {point:7} — at the wrecked wagon on the right as you face the cathedral.\n2. Dwarven District {object:523456} {point:8} — under the dead tree between the bank and the auction house.\n3. Old Town {object:523457} {point:10} — in the road on Alx'kov the Infested's right.\n4. Trade District {object:523452} {point:9} — by the broken wagon left of Slavemaster Ul'rok.\n5. Mage Quarter {object:523456} {point:6} — by the balcony on the left as you enter the district."),
+    step("Search the trash piles", "GUIDE_REVISITED_VISION_SEARCH_TRASH_PILES",
+        atlas.localizedField("GUIDE_2178_SEARCH_TRASH_PILES_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2178_SEARCH_TRASH_PILES_TEXT")),
+    step("Orgrimmar route", "GUIDE_REVISITED_VISION_ORGRIMMAR_ROUTE",
+        atlas.localizedField("GUIDE_2178_ORGRIMMAR_ROUTE_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2178_ORGRIMMAR_ROUTE_TEXT")),
+    step("Stormwind route", "GUIDE_REVISITED_VISION_STORMWIND_ROUTE",
+        atlas.localizedField("GUIDE_2178_STORMWIND_ROUTE_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2178_STORMWIND_ROUTE_TEXT")),
 })
 
 -- Live mask requirement and both notes: https://www.wowhead.com/news/void-scarred-gryphon-mount-requirements-updated-on-live-servers-376964
@@ -65,66 +69,56 @@ register(2178, 447189, 0, trashPiles, {
 -- https://www.wowhead.com/npc=237918/claw-marked-bowl#comments
 -- https://www.youtube.com/watch?v=eLXeWNB3ec8
 register(2496, 1218229, 2, {
-    point(2404, .657, .716, "Рваная записка у колодца", "Ripped Note by the well"),
-    point(2404, .686, .733, "Рваная записка наверху подъёма", "Ripped Note at the top of the ramp"),
-    point(2404, .682, .734, "Поцарапанная миска", "Claw Marked Bowl", 237918),
+    point(2404, .657, .716, atlas.localizedField("GUIDE_REVISITED_VISION_RIPPED_NOTE_WELL"), atlas.localeText("enUS", "GUIDE_REVISITED_VISION_RIPPED_NOTE_WELL")),
+    point(2404, .686, .733, atlas.localizedField("GUIDE_REVISITED_VISION_RIPPED_NOTE_TOP_RAMP"), atlas.localeText("enUS", "GUIDE_REVISITED_VISION_RIPPED_NOTE_TOP_RAMP")),
+    point(2404, .682, .734, npcNames[237918][1], npcNames[237918][2], 237918),
 }, {
-    step("Возьми еду для грифона", "Pack food for the gryphon",
-        "Перед входом в видение Штормграда купи на аукционе по одной порции каждого из восьми вариантов. В данном заходе понадобится один из них. В каждой паре первым указан сырой вариант, вторым — приготовленный.\n\n"
-            .. "Рыба — {item:222741} / {item:222702}.\n"
-            .. "Грибы — {item:222737} / {item:222705}.\n"
-            .. "Мясо со специями — {item:222739} / {item:222703}.\n"
-            .. "Стейк — {item:222738} / {item:222704}.\n\n"
-            .. "Для появления записок и миски нужны как минимум две активные маски Безликих.",
-        "Before entering the Vision of Stormwind, buy one of each of the eight foods at the Auction House. You will need one of them for this run. Each pair lists the raw option first and the cooked option second.\n\n"
-            .. "Fish — {item:222741} / {item:222702}.\n"
-            .. "Fungus — {item:222737} / {item:222705}.\n"
-            .. "Spiced meat — {item:222739} / {item:222703}.\n"
-            .. "Steak — {item:222738} / {item:222704}.\n\n"
-            .. "At least two Faceless Masks must be active for the notes and bowl to appear."),
-    step("Прочитай обе записки", "Read both notes",
-        "В Торговом квартале подойди к колодцу перед инквизитором Темнословом. Справа у стены на земле лежит {object:516145} {point:1}. Нажми на неё, чтобы узнать, нужна ли сырая или приготовленная еда. Затем пройди за инквизитора и поднимись к площадке распорядителя полётов. Наверху лежит {object:516141} {point:2}. Прочитай, какой продукт нужен. Сопоставь обе подсказки со списком еды.",
-        "In the Trade District, approach the well before Inquisitor Darkspeak. Read the {object:516145} on the ground by the wall to the right {point:1} to learn whether the gryphon wants raw or cooked food. Go past the inquisitor and up the ramp toward the flight master. Read the {object:516141} at the top {point:2} to learn which food type it wants. Use both clues to pick the matching item from the food list."),
-    step("Найди миску и позови грифона", "Find the bowl and call the gryphon",
-        "{npc:3} стоит справа от подъёма к распорядителю полётов, рядом с телами грифонов, за инквизитором Темнословом. Положи в неё выбранную еду. Нажми на миску ещё раз и потряси её. Дождись, пока приземлится {npcID:237991}, победи его и забери {item:235700}. Если положить неподходящую еду и потрясти миску, появятся крысы и повторить призыв получится в следующем заходе.",
-        "The {npc:3} sits on the right side of the ramp to the flight master, near the dead gryphons behind Inquisitor Darkspeak. Place the matching food in the bowl, interact with it again and rattle it. Wait for the {npcID:237991} to land, defeat it and loot the {item:235700}. Rattling the bowl with the wrong food summons rats and uses up the bowl for this run."),
+    step("Pack food for the gryphon", "GUIDE_REVISITED_VISION_PACK_FOOD_GRYPHON",
+        atlas.localizedField("GUIDE_2496_PACK_FOOD_GRYPHON_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2496_PACK_FOOD_GRYPHON_TEXT")),
+    step("Read both notes", "GUIDE_REVISITED_VISION_READ_NOTES",
+        atlas.localizedField("GUIDE_2496_READ_NOTES_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2496_READ_NOTES_TEXT")),
+    step("Find the bowl and call the gryphon", "GUIDE_REVISITED_VISION_FIND_BOWL_CALL_GRYPHON",
+        atlas.localizedField("GUIDE_2496_FIND_BOWL_CALL_GRYPHON_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2496_FIND_BOWL_CALL_GRYPHON_TEXT")),
 })
 
 -- https://warcraft-secrets.com/guides/void-scarred-pack-mother
 -- https://warcraft.wiki.gg/wiki/Void-Scarred_Pack_Mother%27s_Harness
 -- Wolf saddle, tack and rug are game objects 519487, 519559 and 519562.
 register(2498, 1218306, 1, {
-    point(2403, .674, .362, "Изношенное волчье седло", "Worn Wolf Saddle"),
-    point(2403, .392, .496, "Сумка с волчьей сбруей", "Bag of Wolf Tack"),
-    point(2403, .608, .551, "Ковер из шкуры волка", "Wolf Skin Rug"),
+    point(2403, .674, .362, atlas.localizedField("GUIDE_REVISITED_VISION_WORN_WOLF_SADDLE"), atlas.localeText("enUS", "GUIDE_REVISITED_VISION_WORN_WOLF_SADDLE")),
+    point(2403, .392, .496, atlas.localizedField("GUIDE_REVISITED_VISION_BAG_WOLF_TACK"), atlas.localeText("enUS", "GUIDE_REVISITED_VISION_BAG_WOLF_TACK")),
+    point(2403, .608, .551, atlas.localizedField("GUIDE_REVISITED_VISION_WOLF_SKIN_RUG"), atlas.localeText("enUS", "GUIDE_REVISITED_VISION_WOLF_SKIN_RUG")),
 }, {
-    step("Включи маску и подбери седло", "Activate a mask and pick up the saddle",
-        "Перед началом видения Оргриммара включи хотя бы одну маску Безликих. В долине Чести зайди в здание аукциона {point:1}. Справа от аукциониста на полу лежит {object:519487}. Подбери его первым.",
-        "Activate at least one Faceless Mask before starting the Vision of Orgrimmar. Enter the auction house in the Valley of Honor {point:1}. Pick up the {object:519487} on the floor to the auctioneer's right before collecting the tack."),
-    step("Забери сбрую в долине Мудрости", "Collect the tack in the Valley of Wisdom",
-        "В том же заходе найди большой шатёр в долине Мудрости. Снаружи, за громилой, лежит {object:519559} {point:2}. Подбери её и возвращайся на Волок.",
-        "In the same run, find the large hut in the Valley of Wisdom. Pick up the {object:519559} outside the hut, behind the hulk {point:2}. Return to the Drag."),
-    step("Сожги ковёр и победи волка", "Burn the rug and defeat the wolf",
-        "На Волоке войди в мастерскую кожевника {point:3}. На полу лежит {object:519562}. Нажми на него и сожги. Из ковра появится {npcID:238836}. Победи его и забери {item:235706}.",
-        "Enter the leatherworker's shop in the Drag {point:3}. Click the {object:519562} on the floor and burn it to summon the {npcID:238836}. Defeat the wolf and loot the {item:235706}."),
+    step("Activate a mask and pick up the saddle", "GUIDE_REVISITED_VISION_ACTIVATE_MASK_PICK_SADDLE",
+        atlas.localizedField("GUIDE_2498_ACTIVATE_MASK_PICK_SADDLE_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2498_ACTIVATE_MASK_PICK_SADDLE_TEXT")),
+    step("Collect the tack in the Valley of Wisdom", "GUIDE_REVISITED_VISION_COLLECT_TACK_VALLEY_WISDOM",
+        atlas.localizedField("GUIDE_2498_COLLECT_TACK_VALLEY_WISDOM_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2498_COLLECT_TACK_VALLEY_WISDOM_TEXT")),
+    step("Burn the rug and defeat the wolf", "GUIDE_REVISITED_VISION_BURN_RUG_DEFEAT_WOLF",
+        atlas.localizedField("GUIDE_2498_BURN_RUG_DEFEAT_WOLF_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2498_BURN_RUG_DEFEAT_WOLF_TEXT")),
 })
 
 -- https://www.wowhead.com/guide/the-war-within/revisited-horrific-visions-rewards
 -- https://warcraft.wiki.gg/wiki/Reins_of_the_Void-Scarred_Windrider
 -- https://warcraft-secrets.com/guides/void-scarred-windrider
 register(2499, 1218307, 2, {
-    point(2403, .467, .528, "Подъёмник в долине Мудрости", "Valley of Wisdom elevator"),
-    point(2403, .496, .570, "Зараженный Бездной детеныш виверны", "Void-Scarred Cub", 238054),
+    point(2403, .467, .528, atlas.localizedField("GUIDE_REVISITED_VISION_VALLEY_WISDOM_ELEVATOR"), atlas.localeText("enUS", "GUIDE_REVISITED_VISION_VALLEY_WISDOM_ELEVATOR")),
+    point(2403, .496, .570, npcNames[238054][1], npcNames[238054][2], 238054),
 }, {
-    step("Включи две маски и зачисти долину", "Activate two masks and clear the valley",
-        "Перед началом видения Оргриммара включи хотя бы две маски Безликих. В долине Мудрости убивай прислужников Н'Зота, пока шкала цели не заполнится на 100%. Затем победи босса долины — {npcID:152874}. После его гибели исчезнет преграда у подъёмника.",
-        "Activate at least two Faceless Masks before starting the Vision of Orgrimmar. In the Valley of Wisdom, kill N'Zoth's minions until the objective reaches 100%. Then defeat the valley boss, {npcID:152874}, to remove the barrier blocking the elevator."),
-    step("Поднимись к гнездовью", "Take the elevator to the roost",
-        "Сядь на подъёмник в долине Мудрости {point:1} и поднимись на верхний ярус. Наверху найди группу детёнышей виверн {point:2}. Напади на одного из них, чтобы начать бой.",
-        "Ride the Valley of Wisdom elevator {point:1} up to the Orgrimmar Skyway. Look for a group of Void-Scarred Cubs {point:2}. Attack one of them to start the encounter."),
-    step("Победи виверну-матриарха", "Defeat the Wyvern Matriarch",
-        "Отбей волны детёнышей, а затем взрослых виверн. Последней появится {npcID:238145}. Победи её и забери с тела {item:235707}.",
-        "Defeat the waves of cubs followed by adult wyverns. The {npcID:238145} arrives last. Defeat her and loot the {item:235707} from her body.", 2499),
+    step("Activate two masks and clear the valley", "GUIDE_REVISITED_VISION_ACTIVATE_TWO_MASKS_CLEAR_VALLEY",
+        atlas.localizedField("GUIDE_2499_ACTIVATE_TWO_MASKS_CLEAR_VALLEY_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2499_ACTIVATE_TWO_MASKS_CLEAR_VALLEY_TEXT")),
+    step("Take the elevator to the roost", "GUIDE_REVISITED_VISION_TAKE_ELEVATOR_ROOST",
+        atlas.localizedField("GUIDE_2499_TAKE_ELEVATOR_ROOST_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2499_TAKE_ELEVATOR_ROOST_TEXT")),
+    step("Defeat the Wyvern Matriarch", "GUIDE_REVISITED_VISION_DEFEAT_WYVERN_MATRIARCH",
+        atlas.localizedField("GUIDE_2499_DEFEAT_WYVERN_MATRIARCH_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2499_DEFEAT_WYVERN_MATRIARCH_TEXT"), 2499),
 })
 
 -- Four horseshoes, the forge and the one-mask requirement:
@@ -132,30 +126,30 @@ register(2499, 1218307, 2, {
 -- https://www.icy-veins.com/wow/news/void-forged-stallion-mount-guide/
 -- https://www.wowsaga.com/exclusive-content/step-by-step-guide-how-to-get-the-void-forged-stallions-reins-mount
 register(2497, 1218305, 1, {
-    point(2404, 0.5605, 0.5546, "Подкова у фонтана", "Horseshoe by the fountain"),
-    point(2404, 0.5097, 0.8407, "Подкова под деревом", "Horseshoe under the tree"),
-    point(2404, 0.6153, 0.7556, "Подкова у таверны в Торговом квартале", "Horseshoe by the Trade District inn"),
-    point(2404, 0.7558, 0.5679, "Подкова у таверны в Старом городе", "Horseshoe by the Old Town tavern"),
-    point(2404, 0.6295, 0.3715, "Горн", "Forge", 238549),
+    point(2404, 0.5605, 0.5546, atlas.localizedField("GUIDE_REVISITED_VISION_HORSESHOE_FOUNTAIN"), atlas.localeText("enUS", "GUIDE_REVISITED_VISION_HORSESHOE_FOUNTAIN")),
+    point(2404, 0.5097, 0.8407, atlas.localizedField("GUIDE_REVISITED_VISION_HORSESHOE_UNDER_TREE"), atlas.localeText("enUS", "GUIDE_REVISITED_VISION_HORSESHOE_UNDER_TREE")),
+    point(2404, 0.6153, 0.7556, atlas.localizedField("GUIDE_REVISITED_VISION_HORSESHOE_TRADE_DISTRICT_INN"), atlas.localeText("enUS", "GUIDE_REVISITED_VISION_HORSESHOE_TRADE_DISTRICT_INN")),
+    point(2404, 0.7558, 0.5679, atlas.localizedField("GUIDE_REVISITED_VISION_HORSESHOE_OLD_TOWN_TAVERN"), atlas.localeText("enUS", "GUIDE_REVISITED_VISION_HORSESHOE_OLD_TOWN_TAVERN")),
+    point(2404, 0.6295, 0.3715, npcNames[238549][1], npcNames[238549][2], 238549),
 }, {
-    step("Собери четыре подковы", "Collect four horseshoes",
-        "В видении Штормграда включи хотя бы одну маску Безликих. Подбери все четыре подковы за один заход. Каждая добавляет заряд эффекта {spell:1221176}.\n\n1. Соборная площадь {point:1}. {object:517344} — на клумбе к юго-востоку от фонтана.\n2. Квартал магов {point:2}. {object:517349} — у основания дерева возле магазина одежды.\n3. Торговый квартал {point:3}. {object:517348} — у входа в таверну, между ней и банком.\n4. Старый город {point:4}. {object:517350} — на траве справа от входа в таверну «Свинья и свисток».",
-        "Activate at least one Faceless Mask for the Stormwind vision. Pick up all four horseshoes in one run. Each adds a stack of {spell:1221176}.\n\n1. Cathedral Square {point:1}. {object:517344} — in the grassy planter southeast of the fountain.\n2. Mage Quarter {point:2}. {object:517349} — at the base of the tree outside the clothier's shop.\n3. Trade District {point:3}. {object:517348} — by the inn entrance, between the inn and the bank.\n4. Old Town {point:4}. {object:517350} — in the grass to the right of the Pig and Whistle Tavern entrance."),
-    step("Переплавь подковы и победи жеребца", "Melt the horseshoes and defeat the stallion",
-        "С четырьмя зарядами зайди в кузницу в Квартале дворфов. Нажми на {npc:5} и выбери переплавку подков. Появится {npcID:238079}. Победи его, забери {item:235705}. При прохождении группой поводья достаются одному игроку за призыв.",
-        "With four stacks, enter the blacksmith's shop in the Dwarven District. Interact with the {npc:5} and choose to melt the horseshoes. Defeat the {npcID:238079}, loot the {item:235705}. In a group, one player gets the reins per summon."),
+    step("Collect four horseshoes", "GUIDE_REVISITED_VISION_COLLECT_FOUR_HORSESHOES",
+        atlas.localizedField("GUIDE_2497_COLLECT_FOUR_HORSESHOES_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2497_COLLECT_FOUR_HORSESHOES_TEXT")),
+    step("Melt the horseshoes and defeat the stallion", "GUIDE_REVISITED_VISION_MELT_HORSESHOES_DEFEAT_STALLION",
+        atlas.localizedField("GUIDE_2497_MELT_HORSESHOES_DEFEAT_STALLION_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2497_MELT_HORSESHOES_DEFEAT_STALLION_TEXT")),
 })
 
 -- Each puzzle encounter awards one mount to the party per summon.
 for id, sourceName in pairs({
-    [2496] = "Зараженный Бездной грифон", [2497] = "Кованный в Бездне жеребец",
-    [2498] = "Зараженная Бездной мать стаи", [2499] = "Зараженный Бездной ветрокрыл",
+    [2496] = atlas.localeText("ruRU", "GUIDE_VISION_SOURCE_2496"), [2497] = atlas.localeText("ruRU", "GUIDE_VISION_SOURCE_2497"),
+    [2498] = atlas.localeText("ruRU", "GUIDE_VISION_SOURCE_2498"), [2499] = atlas.localeText("ruRU", "GUIDE_VISION_SOURCE_2499"),
 }) do
     atlas.acquisitionNotes[id] = {
         spell = atlas.mountGuides[id].spell, route = "loot", finalRewardItem = atlas.mountRewardItems[id][1].item,
         sourceNames = { sourceName, atlas.englishNames[id] },
-        text = "После победы выпадает один маунт на всю группу.",
-        englishText = "Defeating the summoned enemy awards one mount for the entire party.",
+        text = atlas.localizedField("GUIDE_REVISITED_VISION_TEXT_DEFEATING_SUMMONED_ENEMY_AWARDS_ONE_MOUNT_ENTIRE"),
+        englishText = atlas.localeText("enUS", "GUIDE_REVISITED_VISION_TEXT_DEFEATING_SUMMONED_ENEMY_AWARDS_ONE_MOUNT_ENTIRE"),
     }
 end
 
@@ -165,24 +159,24 @@ end
 -- https://warcraft.wiki.gg/wiki/Design%3A_Void-Crystal_Panther
 -- https://www.wowhead.com/item=238922/design-void-crystal-panther
 register(2502, 1218317, 1, {
-    point(2403, 0.724, 0.348, "Громила Кич", "Big Keech", 241024),
-    point(2403, 0.450, 0.528, "Слиток на алтаре", "Bar on the altar"),
-    point(2404, 0.638, 0.372, "Слиток в кузнице", "Bar at the forge"),
-    point(2339, 0.580, 0.565, "Клерк Греталь", "Clerk Gretal", 215258),
+    point(2403, 0.724, 0.348, npcNames[241024][1], npcNames[241024][2], 241024),
+    point(2403, 0.450, 0.528, atlas.localizedField("GUIDE_REVISITED_VISION_BAR_ALTAR"), atlas.localeText("enUS", "GUIDE_REVISITED_VISION_BAR_ALTAR")),
+    point(2404, 0.638, 0.372, atlas.localizedField("GUIDE_REVISITED_VISION_BAR_FORGE"), atlas.localeText("enUS", "GUIDE_REVISITED_VISION_BAR_FORGE")),
+    point(2339, 0.580, 0.565, npcNames[215258][1], npcNames[215258][2], 215258),
 }, {
-    step("Начни со сферы в Оргриммаре", "Start with the orb in Orgrimmar",
-        "Включи хотя бы одну маску Безликих. В Долине Чести зайди в ювелирную лавку {point:1}. Внутри ждёт {npc:1}. Победи его и забери 1 × {item:238924}. Оставь её в сумке, чтобы собирать остальные материалы. Сферу может получить персонаж с любой профессией.",
-        "Activate at least one Faceless Mask. Enter the jewelcrafting shop in the Valley of Honor {point:1}. Defeat {npc:1} and loot 1 × {item:238924}. Keep it in your bags to collect the remaining materials. Any character can collect the orb."),
-    step("Возьми самоцветы из сундука Валиры", "Get the gems from Valeera's chest",
-        "В видении Штормграда с хотя бы одной маской заверши цель Старого города. Помоги Валире добраться до босса и победи его ({npcID:233684}). После завершения видения открой {object:499029} Валиры и забери 1 × {item:239105}.",
-        "With at least one mask active in the Stormwind vision, complete the Old Town objective. Help Valeera reach {npcID:233684} and defeat him. Open Valeera's {object:499029} at the end of the run for 1 × {item:239105}."),
-    step("Собери двадцать ониксов", "Collect twenty onyx",
-        "В любом из двух городов проходи видения с хотя бы одной маской. Зачищай дополнительные кварталы и открывай их наградные сундуки в конце захода. Повторяй, пока не соберёшь 20 × {item:239106}.",
-        "Run either vision with at least one mask. Clear the side districts and open their reward chests at the end of the run. Repeat until you have 20 × {item:239106}."),
-    step("Подбери четыре слитка", "Pick up four bars",
-        "С хотя бы одной маской ищи {object:527842}. В Оргриммаре он лежит на алтаре Древних богов в Долине Мудрости {point:2}, в Штормграде — в кузнице Квартала дворфов {point:3}. Забирай слиток в каждом заходе, пока не соберёшь 4 × {item:239107}.",
-        "With at least one mask active, look for a {object:527842}. In Orgrimmar it sits on the Old God altar in the Valley of Wisdom {point:2}. In Stormwind it is at the blacksmith's forge in the Dwarven District {point:3}. Pick it up on repeat runs until you have 4 × {item:239107}."),
-    step("Изготовь или закажи пантеру", "Craft or commission the panther",
-        "Если у тебя есть ювелирное дело, победи Кича с хотя бы одной маской. У него может выпасть {item:238922}. Для изучения нужно 30 очков ювелирного дела Каз Алгара. Изготовь маунта сам или передай все четыре вида материалов через ремесленный заказ в Дорногале. Заказы принимает {npc:4} {point:4}. Для заказа подойдёт любая профессия. Готовая {item:235712} привязана к отряду.",
-        "With at least one mask active, Big Keech can drop {item:238922} for jewelcrafters. Learning it requires 30 Khaz Algar Jewelcrafting. Craft the mount yourself or supply all four reagents in a crafting order at {npc:4} in Dornogal {point:4}. Any character can place the order. The finished {item:235712} is Warbound.", 2502),
+    step("Start with the orb in Orgrimmar", "GUIDE_REVISITED_VISION_START_ORB_ORGRIMMAR",
+        atlas.localizedField("GUIDE_2502_START_ORB_ORGRIMMAR_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2502_START_ORB_ORGRIMMAR_TEXT")),
+    step("Get the gems from Valeera's chest", "GUIDE_REVISITED_VISION_GET_GEMS_VALEERAS_CHEST",
+        atlas.localizedField("GUIDE_2502_GET_GEMS_VALEERAS_CHEST_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2502_GET_GEMS_VALEERAS_CHEST_TEXT")),
+    step("Collect twenty onyx", "GUIDE_REVISITED_VISION_COLLECT_TWENTY_ONYX",
+        atlas.localizedField("GUIDE_2502_COLLECT_TWENTY_ONYX_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2502_COLLECT_TWENTY_ONYX_TEXT")),
+    step("Pick up four bars", "GUIDE_REVISITED_VISION_PICK_FOUR_BARS",
+        atlas.localizedField("GUIDE_2502_PICK_FOUR_BARS_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2502_PICK_FOUR_BARS_TEXT")),
+    step("Craft or commission the panther", "GUIDE_REVISITED_VISION_CRAFT_COMMISSION_PANTHER",
+        atlas.localizedField("GUIDE_2502_CRAFT_COMMISSION_PANTHER_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2502_CRAFT_COMMISSION_PANTHER_TEXT"), 2502),
 })

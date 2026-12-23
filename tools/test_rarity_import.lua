@@ -37,7 +37,7 @@ end
 
 local player, offline = "Player-current", "Player-offline"
 local time, timers = 1000, {}
-local trackingEvents, stageEvent, lootSource = {}, nil, nil
+local trackingEvents, stageEvent, dreamseedEvent, lootSource = {}
 local availableItems = {}
 function GetTime() return time end
 function GetServerTime() return time end
@@ -50,7 +50,7 @@ function GetLootSourceInfo() return lootSource, 1 end
 function RequestRaidInfo() end
 function CreateFrame()
     return { SetScript = function(self, _, handler) stageEvent = function(...) handler(self, ...) end end,
-        RegisterEvent = function() end, RegisterUnitEvent = function() end }
+        RegisterEvent = function() end, RegisterUnitEvent = function() end, UnregisterEvent = function() end }
 end
 C_Timer = { After = function(delay, callback) timers[#timers + 1] = { delay = delay, callback = callback } end }
 C_DateAndTime = { GetSecondsUntilDailyReset = function() return 3600 end }
@@ -61,12 +61,13 @@ LOOT_ITEM_SELF = "You receive loot: %s."
 LOOT_ITEM_SELF_MULTIPLE = "You receive loot: %1$s ×%2$d."
 LOOT_ITEM_PUSHED_SELF = "You receive item: %s."
 local cageSpells = { [611] = 171619, [622] = 171630, [643] = 171837 }
+local rareSpells = { [1372] = 332478, [1373] = 332480, [1229] = 291492, [2708] = 1253927 }
 local reportedSpells = { [304] = 63796, [1507] = 354358, [2176] = 447213 }
 local eggSpells = { [538] = 138641, [539] = 138642, [540] = 138643 }
 local islandSpells = { [993] = 254811, [1169] = 278979, [1175] = 279466, [1176] = 279467, [1178] = 279469,
     [1209] = 288712, [1211] = 288720, [1212] = 288721, [1213] = 288722 }
 C_MountJournal = { GetMountInfoByID = function(id)
-    return "Mount " .. id, cageSpells[id] or reportedSpells[id] or eggSpells[id] or islandSpells[id] or 100 + id
+    return "Mount " .. id, rareSpells[id] or cageSpells[id] or reportedSpells[id] or eggSpells[id] or islandSpells[id] or 100 + id
 end }
 
 local function nextTimer()
@@ -96,13 +97,15 @@ local atlas = {
     RegisterEvent = function(_, event, handler) trackingEvents[event] = handler end,
 }
 local cageMounts, catalog = {}, {}
+dofile("tools/test_locale_fixture.lua")(catalog)
+dofile("tools/test_locale_fixture.lua")(atlas)
 for _, file in ipairs({ "Data/Rares.lua", "Data/JournalData.lua", "Data/ReferenceNames.lua", "Data/LootSources.lua" }) do
     assert(loadfile(file))("PawAtlas", catalog)
 end
 for _, mount in ipairs(catalog.rares) do
     local id = mount.id
-    if cageSpells[id] then
-        cageMounts[#cageMounts + 1] = mount
+    if cageSpells[id] or rareSpells[id] then
+        if cageSpells[id] then cageMounts[#cageMounts + 1] = mount end
         atlas.mounts[#atlas.mounts + 1] = mount
         atlas.lootItems[id] = catalog.lootItems[id]
         atlas.attemptStages[id] = catalog.attemptStages[id]
@@ -122,10 +125,12 @@ for id in pairs(reportedSpells) do
     atlas.lootItems[id] = catalog.lootItems[id]
     atlas.attemptStages[id] = definitions
 end
-for _, id in ipairs({ 488, 624, 765, 1438 }) do
+for _, id in ipairs({ 488, 624, 765, 1389, 1438 }) do
     atlas.mounts[#atlas.mounts + 1] = { id = id, journalOnly = true }
     atlas.attemptStages[id] = catalog.attemptStages[id]
 end
+atlas.mounts[#atlas.mounts + 1] = { id = 16, journalOnly = true, journalName = catalog.englishNames[16], spell = 3363 }
+atlas.attemptStages[16], atlas.lootItems[16] = catalog.attemptStages[16], catalog.lootItems[16]
 atlas.mounts[#atlas.mounts + 1] = { id = 312, journalOnly = true, journalName = "Sea Turtle", spell = 64731 }
 atlas.attemptStages[312] = catalog.attemptStages[312]
 atlas.islandSalvageMounts = catalog.islandSalvageMounts
@@ -154,6 +159,7 @@ local ascended = { id = ascendedID, name = "Ascended Skymane", npcs = { 170832, 
 atlas.mounts[#atlas.mounts + 1] = ascended
 atlas.attemptStages[ascendedID], atlas.lootItems[ascendedID] = catalog.attemptStages[ascendedID], catalog.lootItems[ascendedID]
 atlas.attemptSpells = catalog.attemptSpells
+atlas.dreamseedPlants = catalog.dreamseedPlants
 local dreamSpells = { [1808] = 423871, [1810] = 423877, [1815] = 424476, [1816] = 424479,
     [1817] = 424482, [1833] = 426955, [1835] = 427043 }
 for id, spell in pairs(dreamSpells) do
@@ -173,8 +179,9 @@ for _, mount in ipairs({ azure, northWind }) do
     atlas.attemptStages[id] = catalog.attemptStages[id]
     atlas.killStatistics[id] = catalog.killStatistics[id]
 end
-for _, file in ipairs({ "Core/Tracking.lua", "Core/AttemptStages.lua", "Core/RarityImport.lua" }) do
+for _, file in ipairs({ "Core/Tracking.lua", "Core/Dreamseed.lua", "Core/AttemptStages.lua", "Core/RarityImport.lua" }) do
     assert(loadfile(file))("PawAtlas", atlas)
+    if file == "Core/Dreamseed.lua" then dreamseedEvent = stageEvent end
 end
 MountAtlasDB = { kills = { rare = 2 } }
 MountAtlasAccountDB = { characters = { [player] = { stageAttempts = { [stage.key] = 1 } } } }
@@ -427,6 +434,69 @@ do
     equal(#atlas.rarityImportSummary().changes, 81, "saved changes include every updated mount")
 end
 
+do
+    local rows = {
+        { type = "MOUNT", method = "NPC", spellId = 332480, itemId = 182085, npcs = { 162819 },
+            attempts = 42, found = true, realAttempts = 34 },
+        { type = "MOUNT", method = "NPC", spellId = 332480, itemId = 999999, attempts = 43 },
+        { type = "MOUNT", method = "ZONE", spellId = 332480, itemId = 182084, attempts = 44 },
+        { type = "MOUNT", method = "NPC", spellId = 332480, itemId = 182084, npcs = { 162819 }, attempts = 45 },
+        { type = "MOUNT", method = "NPC", spellId = 332480, attempts = 7 },
+        { type = "MOUNT", method = "NPC", itemId = 182085, attempts = 8 },
+        { type = "MOUNT", method = "NPC", itemId = 168823, npcs = { 151934 }, attempts = 9 },
+    }
+    Rarity.db.profile = { groups = { mounts = rows } }
+    local imported = run()
+    equal(imported.skipReasons.unit_mismatch, 4, "conflicting reward, method or NPC cannot import a rare attempt")
+    change(imported, 1373, "reward", 0, 7)
+    change(imported, 1372, "reward", 0, 8)
+    change(imported, 1229, "reward", 0, 9)
+    equal(atlas.acquisitionAttempts("mount:1373"), nil, "another reward cannot set Gorespine's successful roll")
+    equal(atlas.acquisitionAttempts("mount:1372"), nil, "a conflicting spell cannot set the item's successful roll")
+
+    local gorespine = { type = "MOUNT", method = "NPC", itemId = 182084, npcs = { 162690 },
+        attempts = 88, found = true, realAttempts = 85 }
+    Rarity.db.profile.groups.mounts = { gorespine }
+    for _, spell in ipairs({ 332480.1, 999999 }) do
+        gorespine.spellId = spell
+        equal(run().skipReasons.unit_mismatch, 1, "an invalid or unrelated spell cannot fall back to the reward item")
+    end
+    gorespine.spellId = 332480
+    C_MountJournal.GetMountInfoByID = nil
+    equal(run().skipReasons.unit_mismatch, 1, "an explicit spell cannot be verified without a journal identity")
+    equal(atlas.kills({ id = 1373 }), 7, "an unverifiable spell preserves prior history")
+    equal(atlas.acquisitionAttempts("mount:1373"), nil, "an unverifiable spell cannot establish success")
+    gorespine.spellId, gorespine.found, gorespine.attempts = nil, nil, 7
+    equal(run().unchanged, 1, "a profile without a spell can still use the verified item")
+    C_MountJournal.GetMountInfoByID = getMountInfo
+
+    -- Rarity CE v0.4.2 adds 246735 to the 15 eligible Harandar rares.
+    local petalwing = { type = "MOUNT", method = "NPC", spellId = 1253927, itemId = 252012,
+        npcs = copy(catalog.attemptStages[2708].reward.npcs), attempts = 29 }
+    Rarity.db.profile = { groups = { mounts = { petalwing } } }
+    change(run(), 2708, "reward", 0, 29)
+    table.insert(petalwing.npcs, 246735)
+    petalwing.attempts = 48
+    equal(run().skipReasons.unit_mismatch, 1, "a mixed NPC list cannot replace a known reward counter")
+    equal(atlas.kills({ id = 2708 }), 29, "a skipped import preserves the previous total")
+end
+
+do
+    Rarity.db.profile = { groups = { mounts = {
+        { type = "MOUNT", method = "FISHING", spellId = 3363, itemId = 268730, attempts = 51 },
+        { type = "MOUNT", method = "FISHING", spellId = 332480, itemId = 268730, attempts = 150,
+            found = true, realAttempts = 149 },
+        { type = "MOUNT", method = "NPC", spellId = 138643, itemId = 94295, npcs = { 69983 }, attempts = 8 },
+    } } }
+    local imported = run()
+    equal(imported.skipReasons.unit_mismatch, 1, "a foreign mount spell cannot update a prerequisite")
+    change(imported, 16, "stage", 0, 51, "item:268730")
+    equal(atlas.acquisitionAttempts("item:268730"), nil, "the foreign spell cannot establish item success")
+    for _, mount in ipairs(eggMounts) do
+        change(imported, mount.id, "stage", 0, 8, "item:94295")
+    end
+end
+
 equal(#cageMounts, 3, "all three Rattling Iron Cage mounts are available")
 local cageHistory = { [611] = 18, [622] = 24, [643] = 31 }
 local cageProfile = { groups = { mounts = {} } }
@@ -454,6 +524,17 @@ local function checkCageAttempts(extra)
 end
 equal(run().updated, 3, "all three cage mount histories are imported")
 checkCageAttempts(0)
+do
+    local icehoof = { type = "MOUNT", method = "NPC", spellId = 171619, itemId = 116658, npcs = { 123456 },
+        attempts = 88, found = true, realAttempts = 85 }
+    Rarity.db.profile = { groups = { mounts = { icehoof } } }
+    equal(run().skipReasons.unit_mismatch, 1, "a foreign NPC cannot count towards a cage reward")
+    equal(atlas.acquisitionAttempts("mount:611"), nil, "a foreign cage source cannot establish success")
+    icehoof.spellId, icehoof.npcs, icehoof.found, icehoof.attempts = nil, { 95044, 95053 }, nil, cageHistory[611]
+    equal(run().unchanged, 1, "the mount item and a subset of eligible NPCs identify the correct cage reward")
+    checkCageAttempts(0)
+    Rarity.db.profile = cageProfile
+end
 equal(run().updated, 0, "cage mount reimport does not increase any count")
 checkCageAttempts(0)
 lootSource = "Creature-0-1-2-3-95044-001"
@@ -636,6 +717,13 @@ Rarity = { db = { profile = { groups = { items = { ["Primal Egg"] = {
     type = "ITEM", method = "NPC", itemId = 94295, spellId = { 138642, 138643, 138641 },
     unique = true, attempts = 100,
 } } } } } }
+do
+    local egg = Rarity.db.profile.groups.items["Primal Egg"]
+    egg.npcs, egg.found, egg.realAttempts = { 69983, 123456 }, true, 85
+    equal(run().skipReasons.unit_mismatch, 1, "mixed NPCs cannot establish a shared prerequisite counter")
+    equal(atlas.acquisitionAttempts(eggKey), nil, "a rejected shared prerequisite has no winning attempt")
+    egg.npcs, egg.found, egg.realAttempts = { 69983 }, nil, nil
+end
 local eggResult = run()
 equal(eggResult.updated, 3, "one egg source updates every raptor")
 equal(eggResult.skipped, 0, "the shared egg source is not skipped")
@@ -825,11 +913,13 @@ do
     wrong.items, wrong.attempts, wrong.found, wrong.realAttempts = { 123456 }, 99, true, 12
     local egg = { type = "ITEM", method = "USE", itemId = 184159, items = { 181732, 123456 },
         attempts = 15, found = true, realAttempts = 6 }
-    Rarity.db.profile.groups = { mounts = { wrong }, items = { egg } }
+    local wrongSpell = copy(gift)
+    wrongSpell.spellId, wrongSpell.attempts, wrongSpell.found, wrongSpell.realAttempts = 999999, 88, true, 85
+    Rarity.db.profile.groups = { mounts = { wrong, wrongSpell }, items = { egg } }
     local rejected = run()
     equal(rejected.updated, 0, "other containers cannot supply attempts or awards for a mount or prerequisite")
-    equal(rejected.skipped, 2, "wrong mount and prerequisite containers are both skipped")
-    Rarity.db.profile.groups.mounts[2] = gift
+    equal(rejected.skipped, 3, "wrong containers and an unknown spell cannot reach the stage fallback")
+    Rarity.db.profile.groups.mounts[3] = gift
     change(run(), 3172, "stage", 2, 8, "mount:3172")
     checkEventAttempts(3172, 8)
     equal(MountAtlasAccountDB.rarityImport.entries[3172], nil, "no duplicate mount counter for gift openings")
@@ -867,9 +957,9 @@ checkEventAttempts(1735, 9)
 local previousMountInfo = C_MountJournal.GetMountInfoByID
 C_MountJournal.GetMountInfoByID = function(id)
     if id == ascendedID then return ascended.name, 342335, nil, nil, nil, nil, nil, nil, nil, nil, false end
+    if id == 1389 then return "Silessa", 333023 end
     return previousMountInfo(id)
 end
-atlas.L = function(s) return s end
 atlas.getLocale = function() return "enUS" end
 local cacheMessages = {}
 DEFAULT_CHAT_FRAME = { AddMessage = function(_, message) cacheMessages[#cacheMessages + 1] = message end }
@@ -929,28 +1019,91 @@ do
     local rejected = run()
     assert(rejected.updated == 0 and rejected.skipReasons.unit_mismatch == 1,
         "known mount spell and Dreamseed reward item identify different mounts")
+    -- Rarity CE's SPECIAL handler counts every cache towards every mount.
+    -- It cannot identify either the seed contribution or the dewdrop roll.
     Rarity.db.profile = { groups = { mounts = sources } }
-    equal(run().updated, 7, "all seven Dreamseed Cache histories remain importable")
+    for _, source in pairs(sources) do source.attempts = 0 end
+    local empty = run()
+    assert(empty.status == "empty" and empty.skipped == 0 and not next(empty.skipReasons),
+        "unused Dreamseed counters do not produce skip warnings")
+    for _, source in pairs(sources) do source.attempts = 10 end
+    sources[1815].found, sources[1815].realAttempts = true, 9
+    sources[1816].spellId = nil
+    local skipped = run()
+    assert(skipped.status == "empty" and skipped.updated == 0 and skipped.unchanged == 0 and skipped.skipped == 7,
+        "combined Dreamseed totals and successes cannot become personal rolls")
+    equal(skipped.skipReasons.incompatible, 7, "all seven combined histories are incompatible, including item-only rows")
+    sources[ascendedID] = copy(cache)
+    sources[ascendedID].attempts = 6
+    local mixed = run()
+    assert(mixed.status == "imported" and mixed.updated == 1 and mixed.unchanged == 0 and mixed.skipped == 7,
+        "incompatible Dreamseed histories do not block import of a compatible cache")
+    change(mixed, ascendedID, "stage", 5, 6, ascendedKey)
+    local report = atlas.rarityImportSummary()
+    equal(report.skipReasons.incompatible, 7, "the saved import details retain the incompatible counter reason")
+    equal(#report.skipEntries, 7, "one detail per skipped Dreamseed history")
+    for _, entry in ipairs(report.skipEntries) do
+        assert(entry.reason == "incompatible" and entry.name, "each skipped entry identifies the affected mount")
+    end
+    sources[ascendedID] = nil
+    local entries = MountAtlasAccountDB.rarityImport.entries
     local key = "mount:1815"
+    for id in pairs(dreamSpells) do
+        local stageKey = atlas.attemptStages[id].reward.key
+        assert(not entries[stageKey], "a skipped Dreamseed history must not establish an import baseline")
+        entries[stageKey] = { total = 10, source = 10, deltaByGUID = {} }
+        sources[id].attempts = 12
+    end
+    local previousMap, previousChoice = C_Map, C_PlayerChoice
+    C_Map = { GetBestMapForUnit = function() return 2200 end }
+    C_PlayerChoice = { GetCurrentPlayerChoiceInfo = function() return { options = { { widgetSetID = 869 } } } end }
+    dreamseedEvent("PLAYER_CHOICE_UPDATE")
+    dreamseedEvent("CURRENCY_DISPLAY_UPDATE", 2650, 12, -5)
+    dreamseedEvent("PLAYER_CHOICE_CLOSE")
+    lootSource = "GameObject-0-1-2-3-405303-000001"
+    stageEvent("LOOT_READY", false)
+    stageEvent("LOOT_OPENED", false, false)
+    stageEvent("LOOT_CLOSED")
+    drain()
+    C_Map, C_PlayerChoice, lootSource = previousMap, previousChoice, nil
+    equal(run().updated, 0, "repeat imports cannot raise historical Dreamseed baselines")
+    for id in pairs(dreamSpells) do
+        local stageKey = atlas.attemptStages[id].reward.key
+        local raw = atlas.rawStageAttempts(stageKey)
+        equal(raw, stageKey == key and 1 or 0, "only the personal dewdrop roll is credited")
+        equal(atlas.withImportedAttempts({ id = stageKey }, raw), stageKey == key and 11 or 10,
+            "personal rolls add to existing history without rewriting it")
+        equal(entries[stageKey].total, 10, "the previous import baseline is retained")
+    end
+end
+
+do
+    -- Silessa's Battle Harness has the same deferred node-name fallback and
+    -- a compatible Rarity CE SPECIAL counter, including overlap on LOOT_READY.
+    local id = 1389
+    local key = atlas.attemptStages[id].reward.key
+    local source = { type = "MOUNT", method = "SPECIAL", spellId = 333023, itemId = 183798, attempts = 10 }
+    Rarity.db.profile = { groups = { mounts = { source } } }
+    equal(run().updated, 1, "the Forgotten Chest history remains importable")
     local function attempts()
         return atlas.withImportedAttempts({ id = key }, atlas.rawStageAttempts(key))
     end
     local previousSlots = GetNumLootItems
     GetNumLootItems = function() return 1 end
-    local function openDreamseed()
+    local function openChest()
         lootSource = nil
-        stageEvent("UNIT_SPELLCAST_SENT", "player", "Dreamseed Cache", "Cast-dream", 3365)
-        stageEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-dream", 3365)
+        stageEvent("UNIT_SPELLCAST_SENT", "player", "Forgotten Chest", "Cast-chest", 3365)
+        stageEvent("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-chest", 3365)
         stageEvent("LOOT_READY", false)
         stageEvent("LOOT_OPENED", false, false)
         assert(atlas.hasPendingNodeLoot(), "visible loot without a GUID needs to settle")
     end
-    openDreamseed()
-    sources[1815].attempts = 11 -- Rarity counts at LOOT_READY.
+    openChest()
+    source.attempts = 11
     local function confirmPending()
         assert(atlas.startRarityImport())
         drain()
-        change(atlas.rarityImportProgress().preview, 1815, "stage", 10, 11, key)
+        change(atlas.rarityImportProgress().preview, id, "stage", 10, 11, key)
         local waiting
         assert(atlas.confirmRarityImport(function(state) waiting = state.waiting end))
         assert(waiting, "confirmation immediately reports the pending loot window")
@@ -978,14 +1131,14 @@ do
     drain()
     local revised = atlas.rarityImportProgress()
     assert(revised.changed and not revised.result, "the settled attempt requires a new approval")
-    change(revised.preview, 1815, "coverage", 11, 11, key)
+    change(revised.preview, id, "coverage", 11, 11, key)
     assert(atlas.confirmRarityImport())
     drain()
     equal(atlas.rarityImportProgress().result.updated, 1, "the revised coverage can be saved")
     equal(atlas.rawStageAttempts(key), 1, "the native cache opening remains recorded")
     equal(attempts(), 11, "the pending opening and Rarity history count only once")
 
-    sources[1815].attempts = 12
+    source.attempts = 12
     assert(atlas.startRarityImport())
     drain()
     local pauses, waiting = 0, false
@@ -994,7 +1147,7 @@ do
         if waiting then pauses = pauses + 1 end
     end))
     for i = 1, 2 do
-        openDreamseed() -- The window can open while the confirmation builds the journal index.
+        openChest() -- The window can open while the confirmation builds the journal index.
         nextTimer()
         assert(nextTimer() > 0 and waiting, "an opening during confirmation pauses the next index step")
         equal(pauses, i, "show the loot prompt once per pause")
@@ -1008,7 +1161,7 @@ do
     drain()
     revised = atlas.rarityImportProgress()
     assert(revised.changed and not revised.result, "a new profile with identical counters still needs approval")
-    change(revised.preview, 1815, "stage", 11, 12, key)
+    change(revised.preview, id, "stage", 11, 12, key)
     equal(attempts(), 11, "neither the rejected source nor the changed profile adds a local attempt")
     atlas.cancelRarityImport()
     GetNumLootItems, lootSource = previousSlots, nil

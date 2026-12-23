@@ -1,5 +1,5 @@
 local _, atlas = ...
-local english = atlas.getLocale() == "enUS"
+local english = atlas.getLocale() ~= "ruRU"
 local majorNames = {}
 for _, rules in ipairs({ atlas.vendorRenownRequirements, atlas.questRenownRequirements }) do
     for _, rule in pairs(rules) do majorNames[rule.faction.id] = atlas.dataName(rule.faction) end
@@ -82,12 +82,11 @@ local function factionName(context, id, fallback)
 end
 
 local function parseName(source)
-    if not source or not (source:find("Фракция:", 1, true) or source:find("Репутация:", 1, true)
-        or source:find("Известность:", 1, true) or source:find("Faction:", 1, true)
-        or source:find("Reputation:", 1, true) or source:find("Renown:", 1, true)) then return end
+    if not source or not source:find(":", 1, true) then return end
     local name
     for line in source:gmatch("[^\n]+") do
         local field, value = line:match("^%s*([^:]+):%s*(.-)%s*$")
+        field = atlas.sourceHeading(field)
         local current
         if field == "Фракция" or field == "Репутация" or field == "Faction" or field == "Reputation" then
             current = value:gsub("–", "-"):gsub("—", "-"):gsub("%s+%-%s+.+$", ""):gsub("%s*%b()$", "")
@@ -122,7 +121,7 @@ function atlas.treeReputationName(mount, context)
             local item = seller.items[id]
             if item and seller.reputation then
                 for _, quest in ipairs(reward.quests) do
-                    if quest.item == item then return usable(english and seller.englishReputation or seller.reputation) end
+                    if quest.item == item then return usable(atlas.getLocale() == "enUS" and seller.englishReputation or seller.reputation) end
                 end
             end
         end

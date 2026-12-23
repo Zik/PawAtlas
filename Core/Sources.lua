@@ -2,8 +2,7 @@ local _, atlas = ...
 
 -- Live Trading Post offers supplement sources; they never change availability,
 -- attempt accounting, or the historical acquisition route.
-local perksCache, perksGeneration
-perksGeneration = 0
+local perksCache, perksTimer
 local function perksNumber(value)
     return not (issecretvalue and issecretvalue(value)) and type(value) == "number"
         and value == value and value >= 0 and value < math.huge
@@ -19,15 +18,19 @@ local function refreshPerksTooltip()
         if enter then enter(owner) end
     end
 end
-local function invalidatePerks()
-    perksGeneration = perksGeneration + 1
+local function clearPerks()
+    if perksTimer then perksTimer:Cancel(); perksTimer = nil end
     perksCache = nil
+end
+local function invalidatePerks()
+    clearPerks()
     refreshPerksTooltip()
     if atlas.refreshSourceRoutes then atlas.refreshSourceRoutes() end
 end
 local function perksSnapshot()
     local now = GetTime()
     if perksCache and (not perksCache.expires or now < perksCache.expires) then return perksCache end
+    if perksCache then clearPerks() end
     local cache = { offers = {}, bonuses = {}, loaded = false }
     local api = C_PerksProgram
     local function offer(info, frozen)
@@ -69,11 +72,14 @@ local function perksSnapshot()
         end
     end
     perksCache = cache
-    if cache.expires and C_Timer and C_Timer.After then
-        local generation = perksGeneration
-        C_Timer.After(math.max(.1, cache.expires - now), function()
-            if generation == perksGeneration and perksCache == cache then invalidatePerks() end
+    if cache.expires and C_Timer and C_Timer.NewTimer then
+        local timer
+        timer = C_Timer.NewTimer(math.max(.1, cache.expires - now), function()
+            if perksTimer ~= timer then return end
+            perksTimer = nil
+            invalidatePerks()
         end)
+        perksTimer = timer
     end
     return cache
 end
@@ -193,10 +199,7 @@ local function hasTeachingItem(mount, itemID)
 end
 
 local function covenantSourceChoice(mount, covenant, kind, map, place, lines, vendor)
-    local L, en = atlas.L, atlas.getLocale() == "enUS"
-    local covenants = en and { "Kyrian", "Venthyr", "Night Fae", "Necrolord" }
-        or { "Кирии", "Вентиры", "Ночной народец", "Некролорды" }
-    local fields = { L("Ковенант") .. ": " .. covenants[covenant] }
+    local fields = { atlas.L("SOURCE_COVENANT") .. ": " .. atlas.covenantName(covenant) }
     for _, line in ipairs(lines) do fields[#fields + 1] = line end
     local raw = table.concat(fields, "\n")
     if vendor then vendor.conditions = raw end
@@ -207,13 +210,12 @@ local function covenantSourceChoice(mount, covenant, kind, map, place, lines, ve
 end
 
 local function conservatoryChoice(mount, entry)
-    local L, en = atlas.L, atlas.getLocale() == "enUS"
+    local L = atlas.L
     local spirit = ("{item:%d}"):format(entry.spirit)
     local grain = "{item:176832}"
-    return covenantSourceChoice(mount, 3, "Сокровище", 1662, en and "Queen's Conservatory" or "Королевский зимний сад", {
-        L("Добыча") .. ": " .. (en and "Queen's Conservatory Cache" or "Тайник королевского зимнего сада"),
-        (en and "Use %s ×%d, then plant %s or a higher-quality spirit of the same type."
-            or "Используй %s ×%d, затем посади %s или духа того же вида более высокого качества."):format(
+    return covenantSourceChoice(mount, 3, "Сокровище", 1662, atlas.L("SOURCE_QUEENS_CONSERVATORY"), {
+        L("UI_LOOT") .. ": " .. atlas.L("SOURCE_QUEEN_S_CONSERVATORY_CACHE"),
+        (atlas.L("SOURCE_CONSERVATORY_PLANTING")):format(
                 grain, entry.grains or 4, spirit),
     })
 end
@@ -229,11 +231,11 @@ local function singleCovenantSourceChoice(mount)
     if not matches then return end
     if entry.spirit then return conservatoryChoice(mount, entry) end
 
-    local en = atlas.getLocale() == "enUS"
+    local en = atlas.getLocale() ~= "ruRU"
     local target = en and entry.englishBoss or entry.boss
-    local condition = en and entry.englishCondition or entry.condition
-    local rewardLine = en and entry.englishRewardLine or entry.rewardLine
-    local lines = rewardLine and { condition, rewardLine } or { atlas.L("Добыча") .. ": " .. target, condition }
+    local condition = atlas.getLocale() == "enUS" and entry.englishCondition or entry.condition
+    local rewardLine = atlas.getLocale() == "enUS" and entry.englishRewardLine or entry.rewardLine
+    local lines = rewardLine and { condition, rewardLine } or { atlas.L("UI_LOOT") .. ": " .. target, condition }
     local choice = covenantSourceChoice(mount, entry.covenant, entry.kind or "Сокровище", entry.map,
         en and entry.englishPlace or entry.place, lines)
     choice.view.boss = target
@@ -253,17 +255,17 @@ function atlas.covenantVariantChoices(mount)
     local pages = atlas.covenantSourcePages(mount)
     if not pages or #pages ~= 4 then return end
     for _, page in ipairs(pages) do
-        local feature, covenant = atlas.normalizeSource(page):match("^([^\n]+)\n([^\n]+)$")
-        if not feature or not (feature:match("^Особенность ковенанта: ") or feature:match("^Covenant Feature: "))
-            or not (covenant:match("^Ковенант: ") or covenant:match("^Covenant: ")) then return end
+        -- covenantSourcePages already verified one covenant field per page.
+        local feature = atlas.normalizeSource(page):match("^([^\n]+)\n[^\n]+$")
+        if not feature or not (feature:match("^Особенность ковенанта: ") or feature:match("^Covenant Feature: ")) then return end
     end
     if not hasTeachingItem(mount, entry.item) then return end
 
-    local L, en = atlas.L, atlas.getLocale() == "enUS"
+    local L, en = atlas.L, atlas.getLocale() ~= "ruRU"
     local function offer(covenant, condition)
         local data = atlas.covenantVariantVendors[covenant]
         if data.reputation then
-            condition = ("%s: %s (%s)"):format(L("Репутация"), atlas.dataName(data.reputation), L("Превознесение"))
+            condition = ("%s: %s (%s)"):format(L("SOURCE_REPUTATION"), atlas.dataName(data.reputation), L("SOURCE_EXALTED"))
         end
         local vendor = { name = atlas.dataName(data), npc = data.npc, map = data.map, x = data.x, y = data.y,
             place = en and data.englishPlace or data.place }
@@ -273,18 +275,18 @@ function atlas.covenantVariantChoices(mount)
                 place = vendor.place }, { npc = alt.npc, map = alt.map, x = alt.x, y = alt.y, boss = vendor.name,
                 place = en and alt.englishPlace or alt.place } }
         end
-        local price = ("%s: %d |Hcurrency:1813|h[%s]|h"):format(L("Цена"), data.anima, en and "Reservoir Anima" or "Запасенная анима")
+        local price = ("%s: %d |Hcurrency:1813|h[%s]|h"):format(L("SOURCE_COST"), data.anima, atlas.L("SOURCE_RESERVOIR_ANIMA"))
         return covenantSourceChoice(mount, covenant, "Торговец", vendor.map, vendor.place, { condition, price }, vendor)
     end
     local kyrian = entry.achievement and offer(1, ("%s: |Hachievement:%d|h[%s]|h"):format(
-        L("Достижение"), entry.achievement, atlas.dataName(entry)))
-        or covenantSourceChoice(mount, 1, "Добыча", 1707, en and "Elysian Hold" or "Элизийская цитадель", {
-            en and "Defeat Azaruux on Wisdom difficulty." or "Победи Азаруукса на сложности «Мудрость».",
+        L("UI_ACHIEVEMENT"), entry.achievement, atlas.dataName(entry)))
+        or covenantSourceChoice(mount, 1, "Добыча", 1707, atlas.L("SOURCE_ELYSIAN_HOLD"), {
+            atlas.L("SOURCE_DEFEAT_AZARUUX_ON_WISDOM_DIFFICULTY"),
         })
     local venthyr
     if entry.chests then
-        venthyr = covenantSourceChoice(mount, 2, "Сокровище", 1644, en and "Ember Court" or "Пепельный двор", {
-            L("Добыча") .. ": " .. entry.chests[1][en and 3 or 2] .. "; " .. entry.chests[2][en and 3 or 2],
+        venthyr = covenantSourceChoice(mount, 2, "Сокровище", 1644, atlas.L("SOURCE_EMBER_COURT"), {
+            L("UI_LOOT") .. ": " .. entry.chests[1][en and 3 or 2] .. "; " .. entry.chests[2][en and 3 or 2],
         })
     else
         venthyr = offer(2)
@@ -397,23 +399,30 @@ local function merchantHasQuestReward(mount, reward, vendor)
     return false
 end
 
+local vendorPriceLabels = { ["Цена"] = true, ["Стоимость"] = true, Price = true, Cost = true }
+local function hasVendorPrice(conditions)
+    for line in conditions:gmatch("[^\n]+") do
+        if vendorPriceLabels[atlas.sourceHeading(line:match("^([^:]+):"))] then return true end
+    end
+end
+
 local function questMerchantOffer(mount, merchant)
-    local L, en = atlas.L, atlas.getLocale() == "enUS"
+    local L, en = atlas.L, atlas.getLocale() ~= "ruRU"
     local offer = merchant.offers and merchant.offers[mount.id] or merchant
     local place = en and merchant.englishPlace or merchant.place
     local name = atlas.dataName(merchant)
-    local reputation = en and merchant.englishReputation or merchant.reputation
-    local price = L("Цена") .. ": " .. (merchant.gold and ("%d|TInterface\\MoneyFrame\\UI-GoldIcon.blp:0|t"):format(merchant.gold)
+    local reputation = atlas.getLocale() == "enUS" and merchant.englishReputation or merchant.reputation
+    local price = L("SOURCE_COST") .. ": " .. (merchant.gold and ("%d|TInterface\\MoneyFrame\\UI-GoldIcon.blp:0|t"):format(merchant.gold)
         or en and offer.englishPrice or offer.price)
     local conditions = {}
     if offer.renown then
-        conditions[#conditions + 1] = L("Фракция") .. ": " .. reputation
-        conditions[#conditions + 1] = L("Известность") .. ": " .. offer.renown
+        conditions[#conditions + 1] = L("SOURCE_FACTION") .. ": " .. reputation
+        conditions[#conditions + 1] = L("SOURCE_RENOWN") .. ": " .. offer.renown
     elseif reputation then
-        conditions[#conditions + 1] = ("%s: %s (%s)"):format(L("Репутация"), reputation, L("Превознесение"))
+        conditions[#conditions + 1] = ("%s: %s (%s)"):format(L("SOURCE_REPUTATION"), reputation, L("SOURCE_EXALTED"))
     end
     conditions[#conditions + 1] = price
-    if merchant.condition then conditions[#conditions + 1] = en and merchant.englishCondition or merchant.condition end
+    if merchant.condition then conditions[#conditions + 1] = atlas.getLocale() == "enUS" and merchant.englishCondition or merchant.condition end
     local vendor = { name = name, place = place, faction = merchant.faction, npc = merchant.npc, map = merchant.map,
         x = merchant.x, y = merchant.y, conditions = table.concat(conditions, "\n") }
     local alt = merchant.alternate
@@ -454,8 +463,7 @@ function atlas.addQuestRewardVendors(mount, choices)
                     existing.waypoints = vendor.waypoints
                 end
                 local normalized = atlas.normalizeSource(existing.conditions)
-                if not ("\n" .. normalized):find("\nЦена:", 1, true) and not ("\n" .. normalized):find("\nPrice:", 1, true)
-                    and not ("\n" .. normalized):find("\nCost:", 1, true) then
+                if not hasVendorPrice(normalized) then
                     existing.conditions = normalized == "" and price or normalized .. "\n" .. price
                 end
             else
@@ -1128,7 +1136,7 @@ function atlas.questRewardTarget(reward, point)
             local title = atlas.guideQuestName(quest.id)
             point = { questNavigation = true, npc = interaction.npc, quest = quest.id, questName = title,
                 place = atlas.sourcePlaceLabel and atlas.sourcePlaceLabel(interaction.map) or atlas.mapName(interaction.map),
-                condition = atlas.L("Финальное взаимодействие: %s", title) }
+                condition = atlas.L("SOURCE_FINAL_INTERACTION_FOR", title) }
         end
     end
     if point then
@@ -1158,7 +1166,7 @@ function atlas.questRewardTarget(reward, point)
         local title = quest and atlas.guideQuestName(quest.id)
         return { boss = table.concat(rawNames, " · "), targetLabel = table.concat(captions, " · "),
             npc = #captions == 1 and first or nil,
-            quest = quest and quest.id, questName = title, condition = title and atlas.L("Задание") .. ": "
+            quest = quest and quest.id, questName = title, condition = title and atlas.L("SOURCE_QUEST_LABEL") .. ": "
                 .. (atlas.sourceQuestReference(quest.id, title) or title) }
     end
 end
@@ -1187,8 +1195,8 @@ function atlas.questRewardWaypoints(mount, choice, existing)
                 end
                 local name = atlas.guideQuestName(quest.id)
                 local target = atlas.dataName((atlas.questGiverNames or {})[coordinate.npc])
-                local condition = interaction and atlas.L("Финальное взаимодействие: %s", name)
-                    or atlas.L("Задание") .. ": " .. (atlas.sourceQuestReference(quest.id, name) or name)
+                local condition = interaction and atlas.L("SOURCE_FINAL_INTERACTION_FOR", name)
+                    or atlas.L("SOURCE_QUEST_LABEL") .. ": " .. (atlas.sourceQuestReference(quest.id, name) or name)
                 points[#points + 1] = { map = coordinate.map, x = x, y = y, npc = coordinate.npc,
                     place = place, boss = target or name, quest = quest.id, questName = name, questNavigation = true, condition = condition }
             end
@@ -1203,7 +1211,7 @@ function atlas.extraQuestRewardSource(mount)
     if not reward or not reward.alternative then return end
     local lines = {}
     for _, quest in ipairs(reward.quests) do
-        lines[#lines + 1] = ("%s: {quest:%d}"):format(atlas.L("Задание"), quest.id)
+        lines[#lines + 1] = ("%s: {quest:%d}"):format(atlas.L("SOURCE_QUEST_LABEL"), quest.id)
     end
     return { category = "quest", questReward = reward, compact = true,
         view = { id = mount.id, spell = mount.spell, kind = "Квест", journalSourceRaw = table.concat(lines, "\n"),
@@ -1221,6 +1229,7 @@ function atlas.factionMountSourceChoices(mount, blocks)
         if block.faction == gift.faction then
             for line in block.journalSourceRaw:gmatch("[^\n]+") do
                 local label, value = line:match("^([^:]+):%s*(.+)$")
+                label = atlas.sourceHeading(label)
                 if label == "Предмет" or label == "Item" or label == "Источник" or label == "Source" then
                     local itemID = value:match("|Hitem:(%d+)")
                     local name = atlas.searchKey(value)
@@ -1241,10 +1250,9 @@ function atlas.factionMountSourceChoices(mount, blocks)
         local lines, portalName = {}, nil
         for line in (block.journalSourceRaw .. "\n"):gmatch("(.-)\n") do
             local label, value = line:match("^([^:]+):%s*(.+)$")
+            label = atlas.sourceHeading(label)
             if block == giftBlock and line == giftLine then
-                local english = atlas.getLocale() == "enUS"
-                lines[#lines + 1] = english and "A player from the opposite faction can gift you this mount."
-                    or "Игрок противоположной фракции может подарить тебе этого маунта"
+                lines[#lines + 1] = atlas.L("SOURCE_OTHER_FACTION_GIFT")
             elseif block.faction ~= gift.faction and atlas.isTimeRiftDropLine(mount.id, label, value) then
                 portalName = value
             else
@@ -1273,7 +1281,7 @@ function atlas.factionMountSourceChoices(mount, blocks)
                     boss = portalName, place = block.place, sourceKind = "Добыча",
                     sourceMap = info and info.map, sourcePlaceKind = info and info.placeKind,
                     difficultyLocalOnly = true, trackingCompatible = true,
-                    journalSourceRaw = ("%s: %s"):format(atlas.L("Источник"), portalName),
+                    journalSourceRaw = ("%s: %s"):format(atlas.L("SOURCE_SOURCE"), portalName),
                 } }
             elseif not vendors then
                 choices[#choices + 1] = { view = block, compact = true }
@@ -1459,7 +1467,6 @@ function atlas.classifyMountSource(mount, choice)
     return result
 end
 
-local vendorPriceLabels = { ["Цена"] = true, ["Стоимость"] = true, Price = true, Cost = true }
 local indirectRewardLabels = {
     ["Добыча"] = true, ["Сокровище"] = true, ["Контейнер"] = true,
     Drop = true, Treasure = true, Container = true,
@@ -1471,6 +1478,7 @@ local function directVendorPrice(vendor, reward)
     local priced, directItem
     for line in atlas.normalizeSource(vendor.conditions):gmatch("[^\n]+") do
         local label, value = line:match("^([^:{]+):%s*(.-)%s*$")
+        label = atlas.sourceHeading(label)
         if indirectRewardLabels[label] then return false end
         if label == "Предмет" or label == "Item" then
             local item = tonumber(value:match("|Hitem:(%d+)") or value:match("{item:(%d+)[:}]"))
@@ -1493,6 +1501,7 @@ local function randomContainerSource(mount, view)
     local source = atlas.normalizeSource(view.journalSourceOverride or view.journalSourceRaw or view.journalSource)
     for line in source:gmatch("[^\n]+") do
         local label, text = line:match("^([^:{]+):%s*(.+)$")
+        label = atlas.sourceHeading(label)
         if indirectRewardLabels[label] or label == "Источник" or label == "Source" or label == "Предмет" or label == "Item" then
             local id = tonumber(text:match("|Hitem:(%d+)") or text:match("{item:(%d+)[:}]"))
             for _, container in ipairs(reward.items or {}) do
@@ -1604,7 +1613,7 @@ function atlas.sourceGuaranteedReward(mount, choice)
         and (not choice.vendor or note.vendorNPC == (choice.vendor.npc or
             (choice.vendor.waypoints and choice.vendor.waypoints[1] or {}).npc)) then
         return { method = "completion", item = note.finalRewardItem,
-            condition = atlas.L("Награда за выполнение всех условий этого источника.") }
+            condition = atlas.L("UI_SOURCE_REQUIREMENTS_HINT") }
     end
 
     local vendor = choice.vendor
@@ -1674,16 +1683,13 @@ end
 
 function atlas.raidLootGuaranteeCondition(reward)
     if not reward then return end
-    local english = atlas.getLocale() == "enUS"
-    local fallback = english and reward.englishCondition or reward.condition
+    local english = atlas.getLocale() ~= "ruRU"
+    local fallback = atlas.getLocale() == "enUS" and reward.englishCondition or reward.condition
     if reward.npc ~= 28860 or not reward.size or not atlas.sourceNpcLabel then return fallback end
     local fallbackName = english and reward.englishBoss or reward.boss
     local name = atlas.sourceNpcLabel(reward.npc, fallbackName)
     if not name or name == fallbackName then return fallback end
-    if english then
-        return ("Defeat %s in %d-player mode with all three twilight drakes alive at the start of the fight. One mount drops for the raid."):format(name, reward.size)
-    end
-    return ("Босс — %s. Победи его в режиме на %d игроков, оставив в живых всех трёх сумеречных драконов к началу боя. Выпадает один маунт на рейд."):format(name, reward.size)
+    return atlas.L("CATALOG_SARTHARION_NAMED", name, reward.size)
 end
 
 -- A current journal/live calendar offer is its own route, including when the
@@ -1714,10 +1720,10 @@ function atlas.addVerifiedDropSource(mount, choices, hasVendor, hasDrop)
                 sourceMap = entry.map or route.map, conditions = condition,
                 difficultyLocalOnly = true, trackingCompatible = true, hasSourcePanels = true,
             }
-            local english = atlas.getLocale() == "enUS"
+            local english = atlas.getLocale() ~= "ruRU"
             local targetName = english and view.englishBoss or boss
             local placeName = english and view.englishPlace or place
-            view.journalSourceRaw = "Источник: " .. targetName .. "\nМесто: " .. placeName .. (condition and "\n" .. condition or "")
+            view.journalSourceRaw = atlas.L("SOURCE_SOURCE") .. ": " .. targetName .. "\n" .. atlas.L("UI_LOCATION") .. ": " .. placeName .. (condition and "\n" .. condition or "")
             choices[#choices + 1] = { view = view, separated = true, scopedPoints = true, verifiedDrop = true,
                 attemptStage = route.counterKey, tabOverride = route.counterKey and placeKind == "Гарнизон" and "garrison" or nil }
         end
@@ -1749,7 +1755,7 @@ function atlas.addIslandSalvageSource(mount, choices)
     end
     if not expedition then return end
 
-    local english = atlas.getLocale() == "enUS"
+    local english = atlas.getLocale() ~= "ruRU"
     local currencyName = english and salvage.englishCurrencyName or salvage.currencyName
     local currency = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(salvage.currency)
     local icon = currency and currency.iconFileID
@@ -1772,8 +1778,8 @@ function atlas.addIslandSalvageSource(mount, choices)
         rotating = rotating or bag.rotating
     end
     if #lines == 0 then return end
-    local intro = atlas.L("Маунт может выпасть при открытии.")
-    if rotating then intro = intro .. " " .. atlas.L("Ассортимент меняется каждую неделю.") end
+    local intro = atlas.L("SOURCE_BAG_LOOT_HINT")
+    if rotating then intro = intro .. " " .. atlas.L("SOURCE_THE_SELECTION_ROTATES_WEEKLY") end
     table.insert(lines, 1, intro)
     local conditions = table.concat(lines, "\n")
 
@@ -1804,7 +1810,7 @@ function atlas.extraBlackMarketSource(mount)
     if not listing or listing.spell ~= mount.spell or atlas.hasNativeBlackMarketSource(mount) then return end
     return { category = "vendor", compact = true, contextOnly = true, blackMarket = listing, view = {
         id = mount.id, spell = mount.spell, kind = "Чёрный рынок", contextOnly = true, trackingCompatible = false,
-        journalSourceRaw = atlas.L("Чёрный рынок: лот с маунтом."),
+        journalSourceRaw = atlas.L("SOURCE_BLACK_MARKET_MOUNT"),
     } }
 end
 
@@ -1828,18 +1834,18 @@ local sourceCategoryByKind = {
     ["Торговец"] = "vendor", ["Торговая лавка"] = "vendor", ["Покупка"] = "vendor",
 }
 local function keystoneChestChoice(mount, place, englishPlace, map, reins)
-    local english = atlas.getLocale() == "enUS"
+    local english = atlas.getLocale() ~= "ruRU"
     local location = english and englishPlace or place
     return {
         keystoneChest = true, quantumCourser = reins, tabOverride = reins and "quantumChest" or "keystoneChest",
-        routeCaption = (english and "Cache · " or "Тайник · ") .. location,
+        routeCaption = (atlas.L("SOURCE_CACHE")) .. location,
         category = "loot", separateSource = true, compact = true,
         view = { id = mount.id, spell = mount.spell, kind = "Добыча", sourceKind = "Сокровище",
-            boss = english and "Challenger's Cache" or "Тайник претендента",
+            boss = atlas.L("SOURCE_CHALLENGER_S_CACHE"),
             place = location, englishPlace = englishPlace, sourcePlaceKind = "Подземелье", sourceMap = map,
             hasSourcePanels = true, difficultyLocalOnly = true, difficulties = { [8] = true },
             trackingCompatible = not reins, separateReward = reins ~= nil,
-            decoratedSource = english and "Chest at the end of a Mythic+ run." or "Сундук в конце эпохального ключа." },
+            decoratedSource = atlas.L("SOURCE_KEYSTONE_CHEST") },
     }
 end
 
@@ -1870,7 +1876,7 @@ local function classifySourceChoices(mount, choices)
     addKeystoneChest(mount, choices)
     local reins = atlas.quantumCourser
     if reins and mount.spell and reins.mounts[mount.id] == mount.spell then
-        local english = atlas.getLocale() == "enUS"
+        local english = atlas.getLocale() ~= "ruRU"
         local view = {
             id = mount.id, spell = mount.spell, kind = "Добыча", sourceKind = "Босс", sourcePlaceKind = "Подземелье",
             npc = reins.npc, boss = reins.npcName, englishBoss = reins.englishNpcName, displayID = reins.displayID,
@@ -1879,8 +1885,7 @@ local function classifySourceChoices(mount, choices)
             journalInstance = reins.journalInstance, journalEncounter = reins.journalEncounter,
             difficulties = reins.difficulties, difficultyLocalOnly = true, hasSourcePanels = true,
             trackingCompatible = false, separateReward = true,
-            decoratedSource = english and "Each use gives you one random mount from this group. Mounts you already own cannot repeat. Once you own them all, you can no longer use the reins."
-                or "За одно использование ты получишь одного случайного маунта из этой группы. Уже собранные не повторяются. Когда собраны все, использовать поводья нельзя.",
+            decoratedSource = atlas.L("SOURCE_RANDOM_REINS_HINT"),
         }
         choices[#choices + 1] = { view = view, category = "loot", tabOverride = "quantumCourser",
             quantumCourser = reins, waypoints = { view }, separateSource = true, compact = true }
@@ -1902,7 +1907,7 @@ function atlas.calendarCardChoices(mount, choices, eventSelected)
     if not eventSelected or not atlas.anniversaryActive() then
         if not route.eventOnly then return choices end
         local holiday = atlas.eventReminderHolidays[1808]
-        local name = atlas.getLocale() == "enUS" and holiday.englishName or holiday.name
+        local name = atlas.getLocale() ~= "ruRU" and holiday.englishName or holiday.name
         local view = { id = mount.id, spell = mount.spell, kind = "Событие", sourceKind = "Событие",
             trackingCompatible = false, noJournalEncounter = true, decoratedSource = name }
         return { { view = view, compact = true, contextOnly = true, calendarOverview = true,
@@ -1925,7 +1930,7 @@ function atlas.calendarCardChoices(mount, choices, eventSelected)
             waypoints = pvp and {} or { entry } }
         if pvp then
             local currency = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(entry.currency)
-            local name = currency and currency.name or atlas.L("Искаженный временем знак")
+            local name = currency and currency.name or atlas.L("CHAT_TIMEWARPED_BADGE")
             local quest = atlas.sourceQuestReference(entry.quest, atlas.questPlaceholder(entry.quest))
             choice.requirementText = ("%s · %s ×%d"):format(quest, name, entry.required)
         end
@@ -2002,7 +2007,7 @@ function atlas.mountSourceChoices(mount)
     local stages = reagent and (atlas.attemptStages or {})[mount.id]
     if hasVendor and reagent and reagent.spell == mount.spell
         and stages and stages.item and stages.item.item == reagent.item then
-        local english = atlas.getLocale() == "enUS"
+        local english = atlas.getLocale() ~= "ruRU"
         local boss = english and reagent.englishBoss or reagent.boss
         local place = english and reagent.englishPlace or reagent.place
         choices[#choices + 1] = {
@@ -2012,7 +2017,7 @@ function atlas.mountSourceChoices(mount)
                 npc = reagent.npc, boss = reagent.boss, englishBoss = reagent.englishBoss,
                 sourceMap = reagent.map, place = place, sourcePlaceKind = "Открытый мир",
                 noJournalEncounter = true, separateReward = true, hasSourcePanels = true,
-                journalSourceRaw = "Источник: " .. boss .. "\nЗона: " .. place,
+                journalSourceRaw = atlas.L("CATALOG_NAMED_DROP", boss, place),
             },
         }
     end
@@ -2025,7 +2030,7 @@ function atlas.mountSourceChoices(mount)
     for _, offer in ipairs((atlas.vendorAlternatives or {})[mount.id] or {}) do
         local holiday = atlas.eventReminderHolidays and atlas.eventReminderHolidays[offer.holiday]
         if offer.spell == mount.spell and holiday then
-            local english = atlas.getLocale() == "enUS"
+            local english = atlas.getLocale() ~= "ruRU"
             local name = english and offer.englishName or offer.name
             local existing
             for _, choice in ipairs(choices) do
@@ -2041,8 +2046,8 @@ function atlas.mountSourceChoices(mount)
             end
             if not existing then
                 local currency = english and offer.englishCurrencyName or offer.currencyName
-                local price = ("%s: %d |Hcurrency:%d|h[%s]|h"):format(L("Цена"), offer.amount, offer.currency, currency)
-                local conditions = price .. "\n" .. L("Событие") .. ": " .. (english and holiday.englishName or holiday.name)
+                local price = ("%s: %d |Hcurrency:%d|h[%s]|h"):format(L("SOURCE_COST"), offer.amount, offer.currency, currency)
+                local conditions = price .. "\n" .. L("SOURCE_EVENT") .. ": " .. (english and holiday.englishName or holiday.name)
                 choices[#choices + 1] = {
                     vendor = { name = name, place = english and offer.englishPlace or offer.place,
                         conditions = conditions, holiday = offer.holiday, npc = offer.npc,
@@ -2070,7 +2075,7 @@ function atlas.mountSourceChoices(mount)
         }
         local lines = {}
         for line in atlas.decorateSource(mount):gmatch("[^\n]+") do
-            local label = line:match("^%s*([^:]+):")
+            local label = atlas.sourceHeading(line:match("^%s*([^:]+):"))
             if label and questLabels[label] then lines[#lines + 1] = line end
         end
         if #lines > 0 then questText = table.concat(lines, "\n") end
@@ -2087,7 +2092,7 @@ function atlas.mountSourceChoices(mount)
         if not atlas.classifyMountSource(mount, questChoice).requirement then
             choices[#choices + 1] = questChoice
         else
-            local text = questText or L("Квест") .. ": " .. L(mount.quest)
+            local text = questText or L("UI_QUEST") .. ": " .. L(atlas.labelKey(mount.quest))
             for _, routeChoice in ipairs(choices) do
                 if not routeChoice.vendor and not routeChoice.verifiedDrop then
                     routeChoice.requirementText = text
@@ -2186,7 +2191,7 @@ function atlas.sourcePointCondition(point)
     if not point then return end
     local english = point.englishCondition
     if atlas.getLocale() == "enUS" and type(english) == "string" and english ~= "" then return english end
-    if type(point.condition) == "string" and point.condition ~= "" then return point.condition end
+    if type(point.condition) == "string" and point.condition ~= "" then return atlas.L(atlas.labelKey(point.condition)) end
 end
 
 local sourceFactions = {
@@ -2195,12 +2200,12 @@ local sourceFactions = {
 
 function atlas.sourcePointFaction(point)
     if not point then return end
-    local explicit = sourceFactions[point.faction]
+    local explicit = sourceFactions[atlas.sourceHeading(point.faction)]
     if explicit then return explicit end
     local faction
     if type(point.condition) == "string" then
         for line in (point.condition .. "\n"):gmatch("(.-)\n") do
-            local side = sourceFactions[line:match("^%s*(.-)%s*$")]
+            local side = sourceFactions[atlas.sourceHeading(line:match("^%s*(.-)%s*$"))]
             if faction and side and side ~= faction then return end
             faction = side or faction
         end
@@ -2284,7 +2289,7 @@ local function contextValue(key, value, zoneMatch, faction)
     -- A sighting locates the same NPC, and a faction label can repeat its fixed eligibility.
     if zoneMatch and key == "kind" and value == "sighting" then return end
     if faction and (key == "faction" or key == "condition" or key == "englishCondition")
-        and sourceFactions[value] == faction then return end
+        and sourceFactions[atlas.sourceHeading(value)] == faction then return end
     return value
 end
 local function samePointSource(a, b, zoneMatch, inheritCondition)
@@ -2834,11 +2839,11 @@ function atlas.sourcePortrait(mount, view, point)
 end
 
 function atlas.openPlace(mount)
-    if mount.unavailable then return atlas.L("Недоступно для получения") end
+    if mount.unavailable then return atlas.L("SOURCE_NO_LONGER_OBTAINABLE") end
     if not mount.journalInstance then return end
-    if InCombatLockdown() then return atlas.L("Открой путеводитель после боя.") end
+    if InCombatLockdown() then return atlas.L("SOURCE_GUIDE_AFTER_COMBAT") end
     if not EncounterJournal_OpenJournal then C_AddOns.LoadAddOn("Blizzard_EncounterJournal") end
-    if not EncounterJournal_OpenJournal then return atlas.L("Путеводитель недоступен.") end
+    if not EncounterJournal_OpenJournal then return atlas.L("SOURCE_GUIDE_UNAVAILABLE") end
     EncounterJournal_OpenJournal(mount.journalDifficulty or next(mount.difficulties or {}), mount.journalInstance)
     MountAtlasWindow:Hide()
 end
@@ -2858,14 +2863,12 @@ function atlas.mountClassName(mount)
     if not id then return end
     local locale = atlas.getLocale()
     local names = classNames[id]
-    if not GetLocale or GetLocale() == locale then
-        local info = C_CreatureInfo and C_CreatureInfo.GetClassInfo and C_CreatureInfo.GetClassInfo(id)
-        local name = info and info.className or (GetClassInfo and GetClassInfo(id))
-        if not (issecretvalue and issecretvalue(name)) and type(name) == "string" and name ~= "" then
-            return name, names and names[3] or info and info.classFile
-        end
+    local info = C_CreatureInfo and C_CreatureInfo.GetClassInfo and C_CreatureInfo.GetClassInfo(id)
+    local name = info and info.className or (GetClassInfo and GetClassInfo(id))
+    if not (issecretvalue and issecretvalue(name)) and type(name) == "string" and name ~= "" then
+        return name, names and names[3] or info and info.classFile
     end
-    if names then return names[locale == "enUS" and 2 or 1], names[3] end
+    if names then return names[locale == "ruRU" and 1 or 2], names[3] end
 end
 
 local function validUiMapID(id)
@@ -2992,13 +2995,14 @@ local function uniqueNamedMap(key, parentKey)
     end
 end
 
-function atlas.mapName(id)
+function atlas.mapName(id, nativeOnly)
     local info = nativeMapInfo(id)
     if not info then return end
     local name = info.name
     if not (issecretvalue and issecretvalue(name)) and type(name) == "string" and name ~= "" then return name end
+    if nativeOnly then return end
     local row = uiMaps[id]
-    return row and row[atlas.getLocale() == "enUS" and 2 or 1]
+    return row and atlas.fieldCaption(row[1], row[2])
 end
 
 function atlas.instanceEntrancePoints(view)
@@ -3056,12 +3060,12 @@ function atlas.instanceEntrancePoints(view)
     end
 
     local points, nativeCounts, seenPoints = {}, {}, {}
-    local english = atlas.getLocale() == "enUS"
+    local english = atlas.getLocale() ~= "ruRU"
     local title = instance and EJ_GetInstanceInfo and EJ_GetInstanceInfo(instance)
     if not sourceTargetKey(title) then title = english and view.englishPlace or view.place end
     local function addPoint(map, x, y)
         local point = { map = map, x = x, y = y, boss = title, place = atlas.mapName(map), entrance = true,
-            condition = atlas.L("Вход") }
+            condition = atlas.L("SOURCE_ENTRANCE") }
         if not point.place or not atlas.hasSourceCoordinates(point) then return end
         local key = ("%d:%.1f:%.1f"):format(map, x * 100, y * 100)
         if seenPoints[key] then return end
@@ -3190,14 +3194,14 @@ function atlas.hasTomTomWaypoints()
 end
 
 function atlas.bulkWaypointUnavailableText()
-    return atlas.L(atlas.tomTomAvailable() and "Для нескольких меток выбери TomTom" or "Для нескольких меток нужен TomTom")
+    return atlas.L(atlas.tomTomAvailable() and "UI_SELECT_TOMTOM_HINT" or "UI_MULTIPLE_WAYPOINTS_REQUIRE_TOMTOM")
 end
 
 local function waypointTitle(mount, point)
     local event = atlas.eventPointSource and atlas.eventPointSource(mount, point)
     local name = event and atlas.eventSourceBoss(event)
     if name then return name end
-    local label = point.englishBoss and atlas.getLocale() == "enUS" and point.englishBoss or point.boss or point.name
+    local label = atlas.fieldCaption(point.boss, point.englishBoss) or point.name
     local fallback = label and atlas.displayName(label, "target")
     if point.questNavigation and atlas.sourceNpcLabel then
         name = atlas.sourceNpcLabel(point.npc, fallback)
@@ -3228,18 +3232,18 @@ function atlas.addSourceWaypoints(points, mount)
 end
 
 function atlas.openSource(mount, point)
-    if mount.unavailable then return atlas.L("Недоступно для получения") end
+    if mount.unavailable then return atlas.L("SOURCE_NO_LONGER_OBTAINABLE") end
     if mount.journalEncounter then
-        if InCombatLockdown() then return atlas.L("Открой путеводитель после боя.") end
+        if InCombatLockdown() then return atlas.L("SOURCE_GUIDE_AFTER_COMBAT") end
         if not EncounterJournal_OpenJournal then C_AddOns.LoadAddOn("Blizzard_EncounterJournal") end
-        if not EncounterJournal_OpenJournal then return atlas.L("Путеводитель недоступен.") end
+        if not EncounterJournal_OpenJournal then return atlas.L("SOURCE_GUIDE_UNAVAILABLE") end
         EncounterJournal_OpenJournal(mount.journalDifficulty or next(mount.difficulties or {}), mount.journalInstance, mount.journalEncounter)
         MountAtlasWindow:Hide()
         return
     end
 
     if point and point.navigation == false then return end
-    if not atlas.hasSourceCoordinates(point) then return atlas.L("Точная точка неизвестна.") end
+    if not atlas.hasSourceCoordinates(point) then return atlas.L("SOURCE_LOCATION_UNKNOWN") end
     local boss = waypointTitle(mount, point)
     local destination = ("%s · %.1f, %.1f"):format(boss, point.x * 100, point.y * 100)
     if atlas.hasTomTomWaypoints() then
@@ -3255,12 +3259,12 @@ function atlas.openSource(mount, point)
         and C_Map.CanSetUserWaypointOnMap(point.map)
         and C_Map.SetUserWaypoint(UiMapPoint.CreateFromCoordinates(point.map, point.x, point.y)) then
         if C_SuperTrack and C_SuperTrack.SetSuperTrackedUserWaypoint then C_SuperTrack.SetSuperTrackedUserWaypoint(true) end
-        return atlas.L("Метка карты · %s", destination)
+        return atlas.L("SOURCE_MAP_PIN", destination)
     end
     if mount.inlineWaypoint then atlas.openMap(point.map) end
     local event = atlas.eventPointSource and atlas.eventPointSource(mount, point)
     local place = event and atlas.eventSourcePlace(event)
         or atlas.sourcePlaceLabel and atlas.sourcePlaceLabel(point.map, point.place, point.englishPlace)
-        or atlas.displayName(atlas.getLocale() == "enUS" and point.englishPlace or point.place)
-    return atlas.L("Ориентир · %s · %s", place, destination)
+        or atlas.displayName(atlas.getLocale() ~= "ruRU" and point.englishPlace or point.place)
+    return atlas.L("SOURCE_LOCATION_DETAILS", place, destination)
 end

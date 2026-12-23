@@ -16,19 +16,63 @@ function ui.markGuideQuestLinks(text, marks)
     end))
 end
 
+-- Inline links can stay cached after a lost event or a successful event that
+-- arrived before the title. Share a bounded recovery sequence across open rows.
+function ui.watchGuideQuestTitles(window, references, text, invalidate)
+    if not references.quest or not text:find("|Hquest:", 1, true) then return end
+    local checks = window.questTitleChecks
+    for linkText, rawID, label in text:gmatch("(|Hquest:(%d+):[^|]*|h%[(.-)%]|h)") do
+        local id = tonumber(rawID)
+        local sections = references.quest[id]
+        if sections and not checks[id] and (label == atlas.questPlaceholder(id) or label == atlas.questTitleBackup(id)) then
+            checks[id] = true
+            local token = "|Hquest:" .. rawID .. ":"
+            local displayed = linkText
+            local attempts = 0
+            local function check()
+                if window.questTitleChecks ~= checks then return end
+                local visible = false
+                for row in pairs(sections) do
+                    -- Another quest in the same row may already have queued a redraw.
+                    if not row.caption or row.caption:find(token, 1, true) then
+                        if window:IsVisible() and not window.folded
+                            and (row.body:IsShown() or row.collectionLine and row.button:IsShown()) then
+                            visible = true
+                        else
+                            row.caption = nil
+                        end
+                    end
+                end
+                if not visible then checks[id] = nil; return end
+                attempts = attempts + 1
+                if attempts <= 2 then atlas.retryMissingQuestTitle(id) end
+                local link, native = atlas.sourceQuestReference(id)
+                local updated = link and link:match("|Hquest:[^|]*|h.-|h")
+                if updated and updated ~= displayed then
+                    displayed = updated
+                    invalidate("quest", id)
+                end
+                if native then checks[id] = nil; return end
+                if attempts <= 2 then C_Timer.After(5, check) end
+            end
+            C_Timer.After(2, check)
+        end
+    end
+end
+
 function ui.questMarkTooltipLines(section, personalMark)
     local finishers, count = atlas.warbandQuestFinishers(section, personalMark)
     if not finishers then return end
-    GameTooltip:AddLine(ACCOUNT_COMPLETED_QUEST_NOTICE or L("Ваш отряд уже выполнял это задание."), 1, 1, 1, true)
+    GameTooltip:AddLine(ACCOUNT_COMPLETED_QUEST_NOTICE or L("UI_WARBAND_QUEST_COMPLETE"), 1, 1, 1, true)
     if count == 0 then return end
     GameTooltip:AddLine(" ")
-    ui.tooltipLine(L("Выполнено:"), 1, 1, 1)
+    ui.tooltipLine(L("UI_COMPLETED_BY"), 1, 1, 1)
     for _, character in ipairs(finishers) do
         local label = ui.classColoredName(character.name, character.class)
         if character.realm and character.realm ~= "" and character.realm ~= "—" then label = label .. " — " .. character.realm end
         GameTooltip:AddLine(ui.inlineClassIcon(character.class) .. " " .. label, 1, 1, 1, true)
     end
-    if count > #finishers then ui.tooltipLine(L("И ещё %d", count - #finishers), unpack(ui.muted)) end
+    if count > #finishers then ui.tooltipLine(L("UI_AND_MORE", count - #finishers), unpack(ui.muted)) end
 end
 
 local function anchorTopLeft(frame)
@@ -79,7 +123,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     header:SetScript("OnLeave", function()
         if GameTooltip:IsOwned(header) then GameTooltip:Hide() end
     end)
-    local close = ui.crossButton(window, 0, 0, 24, 24, function() window:Hide() end, "Закрыть")
+    local close = ui.crossButton(window, 0, 0, 24, 24, function() window:Hide() end, "UI_CLOSE")
     close.atlasMountGuide = true
     close:ClearAllPoints()
     close:SetPoint("TOPRIGHT", -6, -7)
@@ -93,7 +137,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         minus:SetColorTexture(unpack(ui.gold))
         plus:SetColorTexture(unpack(ui.gold))
         ui.setTooltipOwner(fold)
-        ui.tooltipTitle(L(window.folded and "Развернуть" or "Свернуть"))
+        ui.tooltipTitle(L(window.folded and "UI_EXPAND" or "UI_MINIMIZE"))
         ui.showTooltip(fold)
     end)
     local function leaveFold()
@@ -204,6 +248,8 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         sections[row] = true
     end
     local function indexReferences(row, points)
+        local titlePoint = row.section.npcTitle and points and points[row.section.point]
+        if titlePoint then trackReference("npc", titlePoint.npc, row) end
         atlas.forEachMountGuideReference(row.section, points, function(kind, id)
             trackReference(kind, id, row)
         end)
@@ -224,6 +270,11 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         if not byID or rows ~= noteRows or not window:IsShown() then return end
         local function clear(sections)
             for row in pairs(sections) do
+                -- A collapsed step has a visible heading even before its body is rendered.
+                if kind == "npc" and row.section.npcTitle then
+                    row.heading:SetText(atlas.mountGuideSectionTitle(row.section, window.guide.points))
+                    queueLayout()
+                end
                 if row.caption then
                     row.caption = nil
                     if row.body:IsShown() or row.collectionLine and row.button:IsShown() then queueLayout() end
@@ -252,6 +303,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
     local function noteCaption(row, sectionIndex)
         local points = atlas.mountGuidePoints(window.mount)
         local text = ui.scaleInlineIcons(atlas.mountGuideSectionText(window.mount, row.section))
+        ui.watchGuideQuestTitles(window, references, text, invalidate)
         text = ui.markGuideQuestLinks(text, questMarks)
         -- A mount link uses its teaching spell, whose data can arrive after its journal entry.
         for spellID in text:gmatch("|Hspell:(%d+)") do
@@ -307,7 +359,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
 
     local function showCheckTooltip(check)
         ui.setTooltipOwner(check)
-        ui.tooltipTitle(L(check.manual and "Вручную" or "Автоматически"))
+        ui.tooltipTitle(L(check.manual and "UI_MANUALLY" or "UI_AUTOMATICALLY"))
         ui.showTooltip(check)
     end
 
@@ -397,9 +449,9 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
                 atlas.setGuideStepMarked(mountID, section, value)
                 updateRowCompletion(row)
             end
-            menu:CreateButton(L(marked and "Не выполнено" or "Выполнено"), function() apply(not marked) end)
+            menu:CreateButton(L(marked and "SOURCE_INCOMPLETE" or "SOURCE_COMPLETED"), function() apply(not marked) end)
             if manual then
-                menu:CreateButton(L("Сбросить ручную отметку"), function() apply(nil) end)
+                menu:CreateButton(L("UI_CLEAR_MANUAL_MARK"), function() apply(nil) end)
             end
         end)
     end
@@ -463,25 +515,25 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         end
         local function enterStep(owner)
             local actions = hasStepActions(row)
-            if actions then shareHint:SetText(L("ПКМ — действия")) end
+            if actions then shareHint:SetText(L("UI_PLAN_ACTIONS_HINT")) end
             shareHint:SetShown(actions)
             if owner == check then showCheckTooltip(check)
             elseif row.group and not row.linkHovered then
-                local hint = atlas.getLocale() == "ruRU" and row.section.hint or row.section.englishHint
+                local hint = atlas.getLocale() == "enUS" and row.section.englishHint or row.section.hint
                 if not hint then return end
                 ui.setTooltipOwner(owner)
                 GameTooltip:ClearLines()
                 if row.section.storyAchievement then
                     local progress = atlas.delveStoryProgress(row.section.storyAchievement)
                     if progress then
-                        ui.tooltipLine(L("Пройдено сюжетов: %d/%d", progress.completed, #progress.lines), unpack(ui.gold))
+                        ui.tooltipLine(L("UI_STORIES_COMPLETED", progress.completed, #progress.lines), unpack(ui.gold))
                         for _, line in ipairs(progress.lines) do ui.tooltipLine(line, 1, 1, 1, true) end
                     else
-                        ui.tooltipLine(RETRIEVING_DATA or L("Нет данных"), unpack(ui.muted))
+                        ui.tooltipLine(RETRIEVING_DATA or L("UI_NO_DATA"), unpack(ui.muted))
                     end
                     GameTooltip:AddLine(" ")
                 elseif row.collected then
-                    ui.tooltipLine(L("Собрано"), unpack(ui.completedStatus))
+                    ui.tooltipLine(L("UI_ITEMS_COLLECTED"), unpack(ui.completedStatus))
                 end
                 ui.tooltipSourceText(atlas.sourceGuideText(window.mount, hint, window.guide.points))
                 ui.showTooltip(owner)
@@ -613,7 +665,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         local observation = { account = {}, character = {} }
         for i, group in ipairs(window.guide.collection.groups) do
             local count, total = atlas.guideCollectionProgress(window.guide, group, observation)
-            local title = atlas.getLocale() == "ruRU" and group.title or group.englishTitle
+            local title = atlas.mountGuideSectionTitle(group)
             collectionHeaders[i + 1].heading:SetText(("%s (%s/%d)"):format(title, count or "?", total))
         end
         local owner = GameTooltip:IsShown() and GameTooltip:GetOwner()
@@ -1308,7 +1360,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         if not progressView and not guide.collection then atlas.observeGuideQuests(mount.id) end
         local newRows = progressView and questNodes or noteRows
         local sizeKey = guide.branches and "branches" or newRows
-        title:SetText(L(progressView and "Этапы задания" or "Примечание") .. " — " .. atlas.displayMountName(mount))
+        title:SetText(L(progressView and "UI_QUEST_STEPS" or "UI_NOTE") .. " — " .. atlas.displayMountName(mount))
         local titleWidth = math.min(widthForTitle(), UIParent:GetWidth() - 12)
         if self.sizeKey ~= sizeKey then
             if self.guide then
@@ -1339,12 +1391,12 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
         end
         rows, self.sizeKey = newRows, sizeKey
         references, questMarks = {}, {}
+        self.questTitleChecks = {}
         self.guide, self.mount, content.guideMount = guide, mount, mount
         self.hasQuestProgress = progressView
         self.hasLiveProgress = false
         self.hasLiveCriteria = false
         missingHeadings = progressView and {} or nil
-        local english = atlas.getLocale() ~= "ruRU"
         local points = atlas.mountGuidePoints(mount)
         openCollectionList = nil
         local groups = guide.collection and guide.collection.groups
@@ -1368,7 +1420,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
                     end
                 end
             end
-            collectionHeaders[1].heading:SetText(L("Введение"))
+            collectionHeaders[1].heading:SetText(L("UI_INTRODUCTION"))
         end
         local groupIndex = 1
         local firstIncomplete
@@ -1412,7 +1464,7 @@ function atlas.makeMountGuide(card, details, onVisibilityChanged, setFooter)
             end
             row.button:Show()
             if progressView then readQuestHeading(i)
-            else row.heading:SetText(atlas.covenantLabels(english and section.englishTitle or section.title)) end
+            else row.heading:SetText(atlas.mountGuideSectionTitle(section, points)) end
             if not groups then
                 local complete = updateRowCompletion(row, observation)
                 if not progressView and not complete and not firstIncomplete then firstIncomplete = i end

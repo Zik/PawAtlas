@@ -24,10 +24,11 @@ local lists = {
     completionAllAchievements = "achievement", completionAchievement = "achievement", completionPet = "pet",
 }
 local linkFields = {
-    text = true, englishText = true, introText = true, englishIntroText = true, note = true,
-    title = true, englishTitle = true, hint = true, englishHint = true, source = true, englishSource = true,
-    journalSourceRaw = true, journalSourceOverride = true, condition = true, englishCondition = true,
-    conditions = true, price = true, englishPrice = true, tooltip = true, englishTooltip = true,
+    text = "englishText", introText = "englishIntroText", title = "englishTitle", hint = "englishHint",
+    source = "englishSource", condition = "englishCondition", price = "englishPrice", tooltip = "englishTooltip",
+    englishText = true, englishIntroText = true, englishTitle = true, englishHint = true,
+    englishSource = true, englishCondition = true, englishPrice = true, englishTooltip = true,
+    note = true, journalSourceRaw = true, journalSourceOverride = true, conditions = true, searchText = true,
 }
 local linkKinds = {
     item = true, spell = true, npc = true, quest = true, achievement = true, currency = true, object = true,
@@ -79,8 +80,10 @@ function atlas.forEachCatalogSearchReference(mount, add)
         local row = atlas[key] and atlas[key][id]
         if row and (not row.spell or row.spell == spell) then return row end
     end
-    local function emit(kind, key, ru, en)
+    local function emit(kind, key, ru, en, fieldKey)
         if type(key) ~= "number" or key <= 0 or key % 1 ~= 0 then key = nil end
+        local alias = atlas.fieldAlias(ru, en, fieldKey)
+        if alias and alias ~= ru and alias ~= en and label(alias) then add("name", nil, alias) end
         if ru then ru = label(ru) end
         if en then en = label(en) end
         if ru and en then add(kind, key, ru, en)
@@ -136,9 +139,9 @@ function atlas.forEachCatalogSearchReference(mount, add)
             emit("npc", row.npc, row.npcName, row.englishNpcName)
         end
         if row.boss ~= row.npcName or row.englishBoss ~= row.englishNpcName then
-            emit("name", nil, row.boss, row.englishBoss)
+            emit("name", nil, row.boss, row.englishBoss, row.bossKey)
         end
-        if row.place or row.englishPlace then emit("name", nil, row.place, row.englishPlace) end
+        if row.place or row.englishPlace then emit("name", nil, row.place, row.englishPlace, row.placeKey) end
         if row.zone or row.englishZone then emit("name", nil, row.zone, row.englishZone) end
         if row.currency then emit("currency", row.currency, row.currencyName, row.englishCurrencyName) end
         if row.kind ~= "loot" and type(row.quest) == "number" then emit("quest", row.quest) end
@@ -156,7 +159,15 @@ function atlas.forEachCatalogSearchReference(mount, add)
                 elseif lists[field] and (field ~= "items" or row.method) then
                     for _, ref in ipairs(value) do emit(lists[field], ref) end
                 end
-            elseif linkFields[field] then links(value, points) end
+            elseif linkFields[field] then
+                links(value, points)
+                local pair = linkFields[field]
+                if pair ~= true then
+                    local english = row[pair]
+                    local alias = atlas.fieldAlias(value, english)
+                    if alias and alias ~= value and alias ~= english then links(alias, points) end
+                end
+            end
         end
         if row.offerings then emit("currency", 1885) end
         if row.anima then emit("currency", 1813) end

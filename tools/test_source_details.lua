@@ -14,9 +14,12 @@ function atlas.L(value, ...) return select('#', ...) > 0 and value:format(...) o
 function atlas.getLocale() return "enUS" end
 function atlas.displayName(value) return value end
 function atlas.normalizeSource(value) return value or "" end
+-- Keep Russian card labels while exercising both native journal languages.
+dofile("tools/test_locale_fixture.lua")(atlas, "ruRU")
 assert(loadfile("Data/Mounts.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/JournalData.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/ReferenceNames.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/QuestNames.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/QuestSources.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/SecretMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/DragonIslesMountGuides.lua"))("PawAtlas", atlas)
@@ -298,6 +301,7 @@ do
     local unnamed = { npc = 91003, x = 0.25, y = 0.5 }
     local guide = { spell = mount.spell, points = { npc, unnamed } }
     local section = {
+        npcTitle = true, point = 1,
         text = "{npc:1} {point:1} {npc:2} {npcID:91002}",
         englishText = "{npc:1} {point:1} {npc:2} {npcID:91002:Name without coordinates}",
     }
@@ -319,6 +323,7 @@ do
     atlas.eventSourceNamesReady = function() eventRefreshes = eventRefreshes + 1 end
 
     local text = atlas.mountGuideSectionText(mount, section)
+    assert(atlas.mountGuideSectionTitle(section, guide.points) == "Fallback name")
     assert(select(2, atlas.eventCreatureName(npc.npc)) and select(2, atlas.eventCreatureName(unnamed.npc)))
     assert(text:find("|Hpawatlasnpc:91001:1|hFallback name|h", 1, true))
     assert(text:find("|Hpawatlasnpcid:91001:91002|hName without coordinates|h", 1, true))
@@ -334,6 +339,7 @@ do
     title = "Имя Retail"
     while #pending > 0 do table.remove(pending, 1)() end
     assert(#loaded == 1 and loaded[1] == npc.npc)
+    assert(atlas.mountGuideSectionTitle(section, guide.points) == title)
     assert(eventRefreshes == 2 and atlas.eventCreatureName(npc.npc) == title
         and not select(2, atlas.eventCreatureName(unnamed.npc)), "both a successful load and exhausted retries release event consumers")
     local variants = { text = "{npcIDs:91003,91002:Общее имя}" }
@@ -344,6 +350,7 @@ do
     assert(atlas.pointTargetLabel({ npc = npc.npc, boss = npc.npcName, kind = "caveEntrance" }) == title)
     assert(atlas.pointTargetLabel({ npc = npc.npc, boss = "Таверна", npcName = npc.npcName }) == "Таверна")
     npc.phasedNpcName = true
+    assert(atlas.mountGuideSectionTitle(section, guide.points) == "Запасное имя")
     assert(atlas.pointTargetLabel(npc, npc.npcName) == npc.npcName)
     assert(atlas.guideNpcName(npc) == "Запасное имя", "a verified quest-phase name takes precedence over the generic creature tooltip")
     npc.phasedNpcName = nil
@@ -445,6 +452,8 @@ do
     has(cold, "Champion's Seal")
     has(cold, "The Silver Covenant")
     has(cold, "Lance Rack")
+    has(atlas.sourceInlineLinks(atlas.guaranteedRewards[2713].condition), "|Hpawatlasobject:614483|h")
+    has(atlas.sourceInlineLinks(atlas.guaranteedRewards[2786].condition), "|Hpawatlasobject:539047|h")
     C_CurrencyInfo = { GetCurrencyInfo = function(id) if id == 241 then return { name = "Live currency" } end end }
     C_Reputation = { GetFactionDataByID = function(id) if id == 1094 then return { name = "Live faction" } end end }
     C_Covenants = { GetCovenantData = function(id) if id == 1 then return { name = "LiveCovenant" } end end }
@@ -458,17 +467,44 @@ end
 do
     local coin = "|TInterface\\MoneyFrame\\UI-GoldIcon:0|t"
     local gold = " |TInterface\\MoneyFrame\\UI-GoldIcon:0:0|t"
+    local function coinLink(amount, caption)
+        return "|Hpawatlascoin:" .. (amount * 10000) .. "|h" .. caption .. gold .. "|h"
+    end
+    local guideGold = " |TInterface\\MoneyFrame\\UI-GoldIcon:14:14|t|h"
+    local guide = atlas.sourceGuideText({ id = 1313 }, "{gold:3000} / {gold:500000}")
+    has(guide, "|Hpawatlascoin:30000000|h3000" .. guideGold)
+    has(guide, "|Hpawatlascoin:5000000000|h500000" .. guideGold)
     local locale = atlas.getLocale
     atlas.getLocale = function() return "ruRU" end
-    local expected = "Цена: 500 000" .. gold .. " (Не хватает: 484 517" .. gold .. ")"
+    local expected = "Цена: " .. coinLink(500000, "500 000") .. " (Не хватает: " .. coinLink(484517, "484 517") .. ")"
     for _, price in ipairs({ "500000", "500 000", "500 000" }) do
-        assert(atlas.displaySourceText("Цена: " .. price .. coin .. " (Не хватает: 484517" .. coin .. ")") == expected)
+        assert(atlas.displaySourceText("Цена: " .. price .. coin .. " (Не хватает: 484517" .. coin .. ")", true) == expected)
     end
-    assert(atlas.displaySourceText(expected) == expected, "price and shortage keep plain icons on redraw")
+    assert(atlas.displaySourceText(expected, true) == expected, "price and shortage links survive redraw")
+    local colored = "Цена: |cffff0000500" .. coin .. "|r"
+    local coloredResult = atlas.displaySourceText(colored, true)
+    has(coloredResult, "|cffff0000" .. coinLink(500, "500") .. "|r")
+    assert(atlas.displaySourceText(coloredResult, true) == coloredResult, "colored gold links survive redraw")
     local silver, copper = coin:gsub("Gold", "Silver"), coin:gsub("Gold", "Copper")
-    assert(atlas.displaySourceText("Цена: 5000000" .. coin .. " (Не хватает: 4957335" .. coin .. " 88" .. silver .. " 26" .. copper .. ")")
-        == "Цена: 5 000 000" .. gold .. " (Не хватает: 4 957 335" .. gold .. " 88" .. gold:gsub("Gold", "Silver")
-            .. " 26" .. gold:gsub("Gold", "Copper") .. ")")
+    local oldMoney, oldLabel = GetMoney, atlas.L
+    local price = "2" .. coin .. " 88" .. silver .. " 26" .. copper
+    for _, language in ipairs({ "ruRU", "enUS" }) do
+        atlas.getLocale = function() return language end
+        atlas.L = function(key, ...) return atlas.localeText(language, key, ...) end
+        local function card(balance)
+            GetMoney = function() return balance end
+            return atlas.decorateSource({ id = 1313, journalSourceRaw = atlas.L("SOURCE_COST") .. ": " .. price })
+        end
+        local missing = language == "ruRU" and "(Не хватает: " or "(Missing: "
+        local oneCopperShort = card(28825)
+        has(oneCopperShort, coinLink(2, "2") .. " 88" .. gold:gsub("Gold", "Silver") .. " 26" .. gold:gsub("Gold", "Copper"))
+        has(oneCopperShort, missing .. coinLink(1, "1") .. ")")
+        has(card(18826), missing .. coinLink(1, "1") .. ")")
+        has(card(18825), missing .. coinLink(2, "2") .. ")")
+        local exact = card(28826)
+        assert(not exact:find(missing, 1, true) and exact:find("ui-questtracker-tracker-check", 1, true))
+    end
+    GetMoney, atlas.L = oldMoney, oldLabel
     atlas.getLocale = locale
     has(atlas.displaySourceText("Цена: 1000000" .. coin), "1,000,000" .. gold)
     for _, row in ipairs({ {864, 229385, "Испытание Бань Лу", 46350}, {1545, 395644, '"Шепот ветра"', 72512} }) do
@@ -916,12 +952,16 @@ has(riverbeast, "|Hpawatlasmission:615|h[It's a Boat, It's a Plane, It's... Just
 assert(not riverbeast:find("|Hquest:", 1, true), "a verified mission retains its own reference type")
 do
     local requested, loaded, current, refreshed = {}, {}, 1600, nil
+    local originalLocale = atlas.getLocale
+    atlas.getLocale = function() return "ruRU" end
     C_QuestLog = { RequestLoadQuestByID=function(id) requested[id]=(requested[id] or 0)+1 end }
     GetQuestLink = function(id) if loaded[id] then return "|Hquest:"..id..":80|h[Loaded quest]|h" end end
     atlas.refreshSourceDetails=function() refreshed=current end
     local pending=atlas.decorateSource({id=1600,spell=370620,journalSourceRaw=atlas.journalSourceDetails[1600].source})
-    has(pending, "|Hquest:63490:0|")
-    has(pending, "|Hquest:65653:0|")
+    for _, id in ipairs({ 63490, 65653 }) do
+        local title = assert(atlas.referenceNames.quest[id])[1]
+        has(pending, ("|Hquest:%d:0|h[%s]|h"):format(id, title))
+    end
     assert(pending:find("— для паладинов", 1, true), "source qualifiers stay outside the link")
     atlas.decorateSource({id=1600,spell=370620,journalSourceRaw=atlas.journalSourceDetails[1600].source})
     assert(requested[63490]==1 and requested[65653]==1,"pending quest requests coalesce by exact ID")
@@ -942,15 +982,93 @@ do
     frames[1].callback(nil,"QUEST_DATA_LOAD_RESULT",65653,false)
     atlas.sourceQuestLink(65653)
     assert(requested[65653] == 2, "a second failure does not schedule another request")
+    local oldRefresh = atlas.refreshPendingCard
+    local visible
+    local function renderLateQuest() visible = atlas.sourceQuestReference(65653) end
+    local dependencies = atlas.collectCardDependencies(renderLateQuest)
+    has(visible, "|Hquest:65653:0|h[" .. assert(atlas.referenceNames.quest[65653])[1] .. "]|h")
+    assert(dependencies.quest[65653], "the fallback stays visible and subscribed after the last retry")
+    atlas.refreshPendingCard = function(kind, loadedID)
+        if kind == "quest" and dependencies.quest[loadedID] then renderLateQuest() end
+    end
+    loaded[65653] = true
+    frames[1].callback(nil, "QUEST_DATA_LOAD_RESULT", 65653, true)
+    has(visible, "|Hquest:65653:80|h[Loaded quest]|h")
+    assert(requested[65653] == 2, "a late success does not restart the retry budget")
+    while #timers > 0 and timers[1][1] == 0 do table.remove(timers, 1)[2]() end
+    atlas.refreshPendingCard = oldRefresh
     assert(atlas.sourceQuestLink(-1)==nil and requested[-1]==nil,"invalid quest ID is never requested")
     local grant = atlas.directMountGrants[221]
+    local names, savedLocale = assert(atlas.referenceNames.quest[12687]), atlas.getLocale
     local russian = atlas.sourceInlineLinks(grant.text)
+    atlas.getLocale = function() return "enUS" end
     local english = atlas.sourceInlineLinks(grant.englishText)
-    has(russian, "|Hquest:12687:0|h[Задание #12687]|h")
-    has(english, "|Hquest:12687:0|h[Задание #12687]|h")
+    atlas.getLocale = function() return "deDE" end
+    has(atlas.sourceInlineLinks("{quest:12687}"), "|Hquest:12687:0|h[" .. names[2] .. "]|h")
+    atlas.getLocale = savedLocale
+    has(russian, "|Hquest:12687:0|h[" .. names[1] .. "]|h")
+    has(english, "|Hquest:12687:0|h[" .. names[2] .. "]|h")
     assert(requested[12687] == 1, "cold inline references share one request")
+    local oldTask = C_TaskQuest
+    local oldAccount, oldLocale = MountAtlasAccountDB, GetLocale
+    MountAtlasAccountDB = {}
+    GetLocale = function() return "enUS" end
+    C_TaskQuest = { GetQuestInfoByQuestID = function(id)
+        if id == 42922 then return "World quest from the client", 123 end
+    end }
+    has(atlas.sourceInlineLinks("{quest:42922}"), "|Hquest:42922:0|h[World quest from the client]|h")
+    C_TaskQuest = oldTask
+    local saved = assert(MountAtlasAccountDB.questTitles, "remember a client title missing from the static data")
+    MountAtlasAccountDB = { questTitles = saved }
+    local cached, native = atlas.sourceQuestReference(42922)
+    has(cached, "[World quest from the client]")
+    assert(not native, "saved data must not prevent a later live update")
+    GetLocale = function() return "deDE" end
+    assert(not atlas.questTitleBackup(42922), "do not leak the cached client language")
+    GetLocale = function() return "enUS" end
+    loaded[42922] = true
+    atlas.sourceQuestLink(42922)
+    loaded[42922] = nil
+    assert(atlas.questTitleBackup(42922) == "Loaded quest", "new native links replace the cached title")
+    C_QuestLog.GetTitleForQuestID = function() return "Current title" end
+    for _, id in ipairs({ 42922, 12687, 990007 }) do atlas.sourceQuestReference(id) end
+    assert(saved.enUS[42922] == "Current title" and not saved.enUS[12687] and not saved.enUS[990007],
+        "only catalog gaps can be saved")
+    frames[1].callback(nil, "QUEST_DATA_LOAD_RESULT", 63953, true)
+    assert(saved.enUS[63953] == "Current title" and not requested[63953],
+        "a successful client load can fill a catalog gap without requesting the quest")
+    C_QuestLog.GetTitleForQuestID = nil
+    saved.enUS[42922] = "|Hitem:1|h[Bad link]|h"
+    assert(not atlas.questTitleBackup(42922), "corrupted cache entries cannot inject links")
+    MountAtlasAccountDB, GetLocale = oldAccount, oldLocale
     local raw = "Фраза «в кавычках» и {quest:0:неверный ID}."
     assert(atlas.sourceInlineLinks(raw) == "Фраза «в кавычках» и неверный ID.", "arbitrary quotation stays plain")
+
+    local titles = { [71209] = "Beast of the Plains" }
+    C_QuestLog.GetTitleForQuestID = function(id) return titles[id] end
+    for _, row in ipairs({
+        { 1545, 395644, 72512, "Ein leises Flüstern", 25 },
+        { 1729, 408313, 75598, "Schneckenrennen", 7 },
+        { 1639, 374247, 71196, "Einen Donnerrücken zähmen", 9 },
+    }) do
+        local mountID, spell, id, title, level = unpack(row)
+        local mount = { id = mountID, spell = spell, journalSourceRaw = "Quest: " .. title }
+        local body
+        local function render() body = atlas.decorateSource(mount) end
+        local dependencies = atlas.collectCardDependencies(render)
+        assert(dependencies.quest[id] and requested[id] == 1 and not body:find("|Hquest:", 1, true))
+        atlas.refreshPendingCard = function(kind, loadedID)
+            if kind == "quest" and dependencies.quest[loadedID] then render() end
+        end
+        titles[id] = title
+        frames[1].callback(nil, "QUEST_DATA_LOAD_RESULT", id, true)
+        has(body, "|Hquest:" .. id .. ":0|h[" .. title .. "]|h")
+        has(body, "Известность: " .. level)
+        mount.spell = spell + 1
+        render()
+        assert(not body:find("|Hquest:", 1, true) and not body:find("Известность:", 1, true))
+    end
+    C_QuestLog.GetTitleForQuestID, atlas.refreshPendingCard, atlas.getLocale = nil, oldRefresh, originalLocale
 end
 do
     local requested, loaded = {}, {}
@@ -1914,6 +2032,20 @@ do
             has(mawshroom, "|Hpawatlasobject:369329|h[" .. name .. "]|h")
             has(mawshroom, "|Hitem:187153")
             has(mawshroom, "|Hpawatlaszone:1961|h")
+            local portal = atlas.mountGuides[682]
+            local portalName = locale == "ruRU" and "Грань Реальности" or "Edge of Reality"
+            local note = atlas.acquisitionNotes[682]
+            local card = atlas.sourceInlineLinks(locale == "ruRU" and note.text or note.englishText)
+            has(card, "|Hpawatlasobject:239828|h[" .. portalName .. "]|h")
+            has(card, "|Hpawatlasobject:239901|h")
+            for _, step in ipairs({ 1, 5 }) do
+                local text = atlas.mountGuideSectionText({ id = 682, spell = portal.spell }, portal.sections[step])
+                has(text, "|Hpawatlasobject:239828|h[" .. portalName .. "]|h")
+                if step == 5 then
+                    has(text, "|Hpawatlasobject:239901|h")
+                    has(text, "|Hitem:121815")
+                end
+            end
             -- The two ottuks have different barter lists. Other captures require a specific
             -- item in the field, which should remain an actionable link in both languages.
             for _, row in ipairs({
@@ -2049,18 +2181,34 @@ do
             end
             assert(found == expected, "incomplete search route for " .. id)
         end
+        -- Declined labels and reordered sentences must preserve every object link.
+        local function objectIDs(text, pattern)
+            local ids = {}
+            for id in (text or ""):gmatch(pattern) do ids[#ids + 1] = id end
+            table.sort(ids)
+            return table.concat(ids, ",")
+        end
         for id, guide in pairs(atlas.mountGuides) do
             local mount = { id = id, spell = guide.spell }
             local points = atlas.mountGuidePoints(mount) or {}
+            for index, point in ipairs(points) do
+                assert(not point.map or atlas.sourceUiMaps[point.map],
+                    ("missing map %s in guide %d, point %d"):format(tostring(point.map), id, index))
+            end
             for _, locale in ipairs({ "ruRU", "enUS" }) do
                 atlas.getLocale = function() return locale end
-                for _, section in ipairs(guide.sections) do
+                if guide.collection then
+                    local intro = atlas.mountGuideSectionText(mount, guide.collection)
+                    assert(objectIDs(intro, "|Hpawatlasobject:(%d+)|h") == objectIDs(guide.collection.englishIntroText, "{object:(%d+)"),
+                        ("world object links differ in %s guide %d intro"):format(locale, id))
+                end
+                for step, section in ipairs(guide.sections) do
                     local body = locale == "ruRU" and section.text or section.englishText
                     for kind, token in (body or ""):gmatch("{(%a+):([^{}]*)}") do
                         if kind == "quest" or kind == "item" or kind == "achievement" or kind == "mount" then
                             assert(token:match("^[1-9]%d*$"), "guide " .. id .. " requires " .. kind .. " ID: " .. token)
                         end
-                        local ref = tonumber(token)
+                        local ref = tonumber(kind == "object" and token:match("^(%d+)") or token)
                         if ref and (kind == "object" or kind == "currency" or kind == "journal" or kind == "faction") then
                             local pair = atlas.referenceNames[kind][ref]
                             assert(pair and pair[1] and pair[2], "missing " .. kind .. " labels in guide " .. id .. ": " .. token)
@@ -2080,6 +2228,8 @@ do
                     end
                     local text = atlas.mountGuideSectionText(mount, section)
                     assert(#text > 0 and not text:match("{%a+:%d+"), "unresolved link in guide " .. id)
+                    assert(objectIDs(text, "|Hpawatlasobject:(%d+)|h") == objectIDs(section.englishText, "{object:(%d+)"),
+                        ("world object links differ in %s guide %d, step %d"):format(locale, id, step))
                     for index, caption in text:gmatch("|Hpawatlasnpc:%d+:(%d+)|h(.-)|h") do
                         local name = atlas.guideNpcName(points[tonumber(index)])
                         assert(not name or caption == name, "NPC in " .. locale .. " guide " .. id .. ": " .. caption .. " / " .. tostring(name))
@@ -2087,6 +2237,22 @@ do
                 end
             end
         end
+        local oldMap = atlas.mapName
+        atlas.mapName = function(id) return "Map " .. id end
+        local function place(point)
+            return atlas.sourcePlaceLabel(point.map, point.place, point.englishPlace)
+        end
+        local front = atlas.mountGuides[413].points
+        assert(place(front[3]) == "Map 338" and place(front[6]) == "The Molten Flow")
+        local maps = { [2613] = true, [2636] = true, [2638] = true }
+        for _, point in ipairs(atlas.mountGuides[3062].points) do
+            if maps[point.map] then
+                assert(place(point) == "Map " .. point.map)
+                maps[point.map] = nil
+            end
+        end
+        assert(not next(maps), "all Atal'Utek vaults have waypoints")
+        atlas.mapName = oldMap
         atlas.getLocale, C_Item.RequestLoadItemDataByID = originalLocale, requestItem
         local gearglider = { id = 1482, spell = 353264 }
         local tidestallion = { id = 1260, spell = 300153 }
@@ -2167,6 +2333,17 @@ do
             local theme = setmetatable({}, { __index = atlas })
             assert(loadfile("UI/Theme.lua"))("PawAtlas", theme)
             do
+                local mount = { id = 3161 }
+                local detail = { tradingPost = true, history = "Past offer" }
+                theme.legacySourceDetails = function() return detail end
+                theme.tradingPostOffer = function() return { unknown = true } end
+                assert(not theme.ui.sourceAlternatives(mount, true), "Trading Post is already on the card")
+                assert(theme.ui.sourceAlternatives(mount, false).offer.unknown, "keep Trading Post as an alternate source")
+                detail.alternatives = "Another source"
+                assert(theme.ui.sourceAlternatives(mount, true).text == detail.alternatives)
+                theme.legacySourceDetails, theme.tradingPostOffer = nil, nil
+            end
+            do
                 local savedTooltip, savedParent, savedCursor = GameTooltip, UIParent, GetCursorPosition
                 local anchor, left, top
                 UIParent = { GetEffectiveScale = function() return .75 end, GetSize = function() return 1600, 1000 end }
@@ -2180,10 +2357,21 @@ do
                     end,
                 }
                 GetCursorPosition = function() return 360, 300 end
-                local card, scroll = {}, { atlasMountGuide = true }
+                local button = { GetHyperlinksEnabled = function() return false end }
+                local card = { GetHyperlinksEnabled = function() return true end }
+                local scroll = { atlasMountGuide = true }
+                theme.ui.setTooltipOwner(button)
+                theme.ui.showTooltip(button)
+                assert(anchor == "ANCHOR_TOP" and not left, "ordinary controls keep their owner anchor")
+                local label = { atlasCursorTooltip = true, GetHyperlinksEnabled = button.GetHyperlinksEnabled }
+                theme.ui.setTooltipOwner(label)
+                theme.ui.showTooltip(label)
+                assert(anchor == "ANCHOR_NONE" and left == 732 and top - 320 == 612, "text labels can opt into cursor placement")
+                left, top = nil, nil
                 theme.ui.setTooltipOwner(card)
                 theme.ui.showTooltip(card)
-                assert(anchor == "ANCHOR_TOP" and not left, "ordinary cards keep their owner anchor")
+                assert(anchor == "ANCHOR_NONE" and left == 732 and top - 320 == 612, "card links anchor at the cursor, not the center of the price row")
+                left, top = nil, nil
                 theme.ui.setTooltipOwner(scroll)
                 theme.ui.showTooltip(scroll)
                 assert(anchor == "ANCHOR_NONE" and left == 732 and top - 320 == 612, "guide tooltips clear the scaled cursor by their bottom edge")
@@ -2211,9 +2399,11 @@ do
             local section = { title = "Walkthrough heading", englishTitle = "Walkthrough heading",
                 progressQuest = { id = coldID, name = "Reward name", englishName = "Reward name" } }
             local missing = {}
-            local placeholder = atlas.L("Задание") .. " #" .. coldID
+            local placeholder = atlas.L("SOURCE_QUEST_LABEL") .. " #" .. coldID
+            assert(not atlas.referenceNames.quest[coldID], "an unlisted quest must still exercise the ID fallback")
             assert(theme.ui.questProgressHeading(section, missing) == placeholder)
             has(atlas.sourceInlineLinks("{quest:" .. coldID .. "}"), "|Hquest:" .. coldID .. ":0|h[" .. placeholder .. "]|h")
+            has(atlas.sourceInlineLinks("{quest:" .. coldID .. ":Author title}"), "|Hquest:" .. coldID .. ":0|h[Author title]|h")
             assert(missing[coldID] and requests == 1)
             frames[1].callback(nil, "QUEST_DATA_LOAD_RESULT", coldID, true)
             assert(theme.ui.questProgressHeading(section, missing):find("#" .. coldID, 1, true))
@@ -2246,7 +2436,10 @@ do
                 activeQuests[questID], activeQuests[otherID] = false, true
                 assert(atlas.progressGuideSectionActive(section) == false, "only the visible faction's quest can be active")
                 assert(not section.progressQuest.name and not section.progressQuest.englishName)
-                assert(not atlas.sourceQuestReference(questID) and requested[questID], "the selected quest is requested when cold")
+                local names = assert(atlas.referenceNames.quest[questID])
+                local headingMissing = {}
+                assert(theme.ui.questProgressHeading(section, headingMissing) == names[atlas.getLocale() == "ruRU" and 1 or 2]
+                    and requested[questID] and headingMissing[questID], "the cold heading shows its exact title and awaits the native result")
                 loaded[questID] = true
                 frames[1].callback(nil, "QUEST_DATA_LOAD_RESULT", questID, true)
                 for locale, name in pairs(titles) do
@@ -2544,7 +2737,7 @@ do
     end
     has(oracleText(), "Текущая репутация: —")
     has(oracleText(), "|Hitem:39878")
-    has(oracleText(), "Цена: 3|T")
+    has(oracleText(), "Цена: |Hpawatlascoin:30000|h3 |T")
     has(oracleText(), "|Hpawatlasfaction:1105|h")
     standing = 6
     has(oracleText(), "Текущая репутация: Уважение")
@@ -2799,7 +2992,7 @@ do
     atlas.getLocale = function() return "ruRU" end
     local function render() return atlas.mountGuideSectionText(mount, { text = body }) end
     local cold = render()
-    has(cold, "|Hquest:47137:0|h[Квест из данных]|h")
+    has(cold, "|Hquest:47137:0|h[" .. assert(atlas.referenceNames.quest[47137])[1] .. "]|h")
     has(cold, "Заклинание из данных")
     has(cold, "|Hspell:366670|h[Ссылка из данных]|h")
     has(cold, "|Hachievement:40870|h[Достижение из данных]|h")

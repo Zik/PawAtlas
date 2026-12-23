@@ -1,6 +1,7 @@
 local _, atlas = ...
 local ui, L = atlas.ui, atlas.L
-local legacyFormat, optionsFormat, format = "PawAtlas1", "PawAtlas2", "PawAtlas3"
+local legacyFormat, optionsFormat, treeFormat, huntFormat = "PawAtlas1", "PawAtlas2", "PawAtlas3", "PawAtlas4"
+local format = "PawAtlas5"
 local profileLimit, nameLimit, codeLimit = 30, 96, 16384
 
 local function accountSettings(write)
@@ -159,6 +160,8 @@ end
 local function validValues(v)
     local minWidth, _, minHeight = atlas.expeditionSizeLimits()
     return validDisplay(v) and (v.tree == nil or (v.options ~= nil and validDisplay(v.tree)))
+        and (v.hunt == nil or (v.tree ~= nil and validDisplay(v.hunt)))
+        and (v.headerLayout == nil or (v.hunt ~= nil and integer(v.headerLayout, 0, 7)))
         and integer(v.guideFontScale, ui.guideFontMin, ui.guideFontMax)
         and type(v.windowMovementFade) == "boolean"
         and integer(v.windowMovementTransparency, 0, atlas.windowMovementTransparencyMax)
@@ -175,15 +178,22 @@ local function snapshot()
     local _, _, expeditionTransparency = atlas.expeditionSettings()
     local font = type(MountAtlasDB) == "table" and MountAtlasDB.font
     local treeFont = type(MountAtlasDB) == "table" and MountAtlasDB.treeFont
+    local huntFont = type(MountAtlasDB) == "table" and (MountAtlasDB.huntFont or font)
     return {
         font = validFont(font) and font or ui.selectedFont().id,
         fontScale = ui.selectedFontScale(),
         guideFontScale = ui.selectedGuideFontScale(),
         windowScale = atlas.windowScale(),
+        headerLayout = atlas.headerLayout(),
         tree = {
             font = validFont(treeFont) and treeFont or ui.selectedTreeFont().id,
             fontScale = ui.selectedTreeFontScale(),
             windowScale = atlas.treeWindowScale(),
+        },
+        hunt = {
+            font = validFont(huntFont) and huntFont or ui.selectedHuntFont().id,
+            fontScale = ui.selectedHuntFontScale(),
+            windowScale = atlas.huntWindowScale(),
         },
         windowMovementFade = fades,
         windowMovementTransparency = windowTransparency,
@@ -201,16 +211,26 @@ local function matchesAppearance(profile, values)
         return font and font.id or id
     end
     if fontID(profile.font) ~= fontID(values.font) then return false end
-    local tree = profile.tree or profile
-    if fontID(tree.font) ~= fontID(values.tree.font) or tree.fontScale ~= values.tree.fontScale
-        or tree.windowScale ~= values.tree.windowScale then return false end
+    -- Equal values can still be pinned. Default and older profiles restore inheritance.
+    if not profile.hunt then
+        local db = type(MountAtlasDB) == "table" and MountAtlasDB
+        local settings = accountSettings()
+        if db and (db.huntFont ~= nil or db.huntFontScale ~= nil)
+            or settings and settings.huntWindowScale ~= nil then return false end
+    end
     if profile.options then
         for key, value in pairs(values.options) do
             if profile.options[key] ~= value then return false end
         end
     end
     for key, current in pairs(values) do
-        if key ~= "font" and key ~= "options" and key ~= "tree" and current ~= profile[key] then return false end
+        if key == "tree" or key == "hunt" then
+            local display = profile[key] or profile
+            if fontID(display.font) ~= fontID(current.font) or display.fontScale ~= current.fontScale
+                or display.windowScale ~= current.windowScale then return false end
+        elseif key == "headerLayout" then
+            if current ~= (profile.headerLayout or 0) then return false end
+        elseif key ~= "font" and key ~= "options" and current ~= profile[key] then return false end
     end
     return true
 end
@@ -234,10 +254,14 @@ local function apply(v)
     settings.windowMovementFade = v.windowMovementFade
     atlas.setWindowMovementTransparency(v.windowMovementTransparency)
     atlas.setWindowScale(v.windowScale)
+    atlas.setHeaderLayout(v.headerLayout or 0)
     local tree = v.tree or v
     ui.applyTreeFont(tree.font, true)
     ui.applyTreeFontScale(tree.fontScale)
     atlas.setTreeWindowScale(tree.windowScale)
+    ui.applyHuntFont(v.hunt and v.hunt.font, true)
+    ui.applyHuntFontScale(v.hunt and v.hunt.fontScale)
+    atlas.setHuntWindowScale(v.hunt and v.hunt.windowScale)
     atlas.setExpeditionTransparency(v.expeditionTransparency)
     local width = v.expeditionWidth > 0 and v.expeditionWidth or nil
     local height = v.expeditionHeight > 0 and v.expeditionHeight or nil
@@ -264,7 +288,8 @@ end
 
 local function transferCode(profile)
     local v, options = profile.values, profile.values.options
-    local version = v.tree and format or options and optionsFormat or legacyFormat
+    local version = v.headerLayout ~= nil and format
+        or v.hunt and huntFormat or v.tree and treeFormat or options and optionsFormat or legacyFormat
     local fields = { version, encode(profile.name), encode(v.font), v.fontScale, v.guideFontScale, v.windowScale,
         v.windowMovementFade and 1 or 0, v.windowMovementTransparency, v.expeditionWidth, v.expeditionHeight,
         v.expeditionTransparency, v.rewardScale }
@@ -276,6 +301,8 @@ local function transferCode(profile)
         fields[18], fields[19], fields[20] = options.expeditionPosition, options.rewardPosition, options.eventReminderMuted
     end
     if v.tree then fields[21], fields[22], fields[23] = encode(v.tree.font), v.tree.fontScale, v.tree.windowScale end
+    if v.hunt then fields[24], fields[25], fields[26] = encode(v.hunt.font), v.hunt.fontScale, v.hunt.windowScale end
+    if v.headerLayout ~= nil then fields[27] = v.headerLayout end
     return table.concat(fields, "~")
 end
 
@@ -285,7 +312,8 @@ local function readCode(code)
     local fields = {}
     for value in (code .. "~"):gmatch("(.-)~") do fields[#fields + 1] = value end
     if not ((#fields == 12 and fields[1] == legacyFormat) or (#fields == 20 and fields[1] == optionsFormat)
-        or (#fields == 23 and fields[1] == format)) then return end
+        or (#fields == 23 and fields[1] == treeFormat) or (#fields == 26 and fields[1] == huntFormat)
+        or (#fields == 27 and fields[1] == format)) then return end
     local name = validName(decode(fields[2]))
     if not name then return end
     for i = 4, 12 do
@@ -311,9 +339,15 @@ local function readCode(code)
         for i, switch in ipairs(switches) do options[switch[1]] = bits:sub(i,i) == "1" end
         values.options = options
     end
+    for i = 21, math.min(#fields, 26), 3 do
+        if not fields[i+1]:match("^%d%d?%d?$") or not fields[i+2]:match("^%d%d?%d?$") then return end
+        values[i == 21 and "tree" or "hunt"] = {
+            font = decode(fields[i]), fontScale = tonumber(fields[i+1]), windowScale = tonumber(fields[i+2]),
+        }
+    end
     if fields[1] == format then
-        if not fields[22]:match("^%d%d?%d?$") or not fields[23]:match("^%d%d?%d?$") then return end
-        values.tree = { font = decode(fields[21]), fontScale = tonumber(fields[22]), windowScale = tonumber(fields[23]) }
+        if not fields[27]:match("^[0-7]$") then return end
+        values.headerLayout = tonumber(fields[27])
     end
     if not validValues(values) then return end
     if values.options then
@@ -366,10 +400,10 @@ local function makeDialog(panel)
         if type(MountAtlasDB) ~= "table" then MountAtlasDB = {} end
         MountAtlasDB.activeAppearanceProfile = profile and profile ~= defaultProfile and profile.name or nil
     end
-    ui.text(dialog, 26, 18, 535, 32, 22, L("Профиль"), ui.gold)
-    ui.crossButton(dialog, 598, 16, 32, 32, function() overlay:Hide() end, L("Закрыть"))
+    ui.text(dialog, 26, 18, 535, 32, 22, L("SETTINGS_PROFILE"), ui.gold)
+    ui.crossButton(dialog, 598, 16, 32, 32, function() overlay:Hide() end, L("UI_CLOSE"))
     ui.fill(dialog, 24, 54, 608, 1, ui.rule)
-    ui.text(dialog, 26, 65, 600, 22, 14, L("Сохранить текущие настройки"), ui.gold)
+    ui.text(dialog, 26, 65, 600, 22, 14, L("SETTINGS_SAVE_CURRENT_SETTINGS"), ui.gold)
     local name = editField(dialog, 26, 91, 410, nameLimit)
     local function feedback(message, failed)
         local status = dialog.status
@@ -377,15 +411,15 @@ local function makeDialog(panel)
         status:SetTextColor(unpack(failed and { 1, .52, .43 } or ui.mint))
     end
 
-    ui.text(dialog, 26, 139, 600, 22, 14, L("Сохранённые профили"), ui.gold)
-    local list = ui.scrollingList(dialog, 26, 167, 410, 31, 4)
+    ui.text(dialog, 26, 139, 600, 22, 14, L("SETTINGS_SAVED_PROFILES"), ui.gold)
+    local list = ui.scrollingList(dialog, 26, 167, 410, 31, 4, true)
     for _, row in ipairs(list.rows) do
         row:ClearHighlightTexture()
         row.surface = ui.surface(row, 0, 1, 396, 28, false, "SourceCard")
         row.caption = ui.text(row, 10, 0, 370, 30, 14, "", ui.paper)
         row.caption:SetMaxLines(1)
         row.caption.atlasGameText = true
-        row.badge = ui.text(row, 286, 0, 97, 30, 13, L("Активный"), ui.mint)
+        row.badge = ui.text(row, 286, 0, 97, 30, 13, L("SETTINGS_ACTIVE"), ui.mint)
         row.badge:SetJustifyH("RIGHT")
     end
     function list:render(row, profile)
@@ -445,12 +479,12 @@ local function makeDialog(panel)
     confirmPanel:SetFrameLevel(confirm:GetFrameLevel() + 1)
     local question = ui.text(confirmPanel, 24, 20, 412, 60, 16, "", ui.gold)
     question:SetJustifyH("CENTER")
-    ui.dialogAction(confirmPanel, "LEFT", 20, L("Подтвердить"), "Settings\\apply", function()
+    ui.dialogAction(confirmPanel, "LEFT", 20, L("SETTINGS_CONFIRM"), "Settings\\apply", function()
         local action = confirmation
         confirm:Hide()
         if action then action() end
     end)
-    ui.dialogAction(confirmPanel, "RIGHT", 20, L("Отмена"), "Close", function() confirm:Hide() end)
+    ui.dialogAction(confirmPanel, "RIGHT", 20, L("SETTINGS_CANCEL"), "Close", function() confirm:Hide() end)
     confirm:SetScript("OnHide", function() confirmation = nil end)
     local function ask(message, action)
         confirmation = action
@@ -462,7 +496,7 @@ local function makeDialog(panel)
         local profiles, index = storedProfiles()
         local fold = atlas.searchKey
         if fold(profile.name) == fold(defaultProfile.name) then
-            feedback(L("Default — встроенный профиль. Выбери другое имя."), true)
+            feedback(L("SETTINGS_DEFAULT_PROFILE_RESERVED"), true)
             return
         end
         for i, existing in ipairs(profiles) do
@@ -472,7 +506,7 @@ local function makeDialog(panel)
             end
         end
         if not index and #profiles >= profileLimit then
-            feedback(L("Достигнут предел сохранённых профилей"), true)
+            feedback(L("SETTINGS_SAVED_PROFILE_LIMIT_REACHED"), true)
             return
         end
         local function write()
@@ -484,11 +518,11 @@ local function makeDialog(panel)
             elseif replacesActive then selectActive(nil) end
             selected = profile
             name:SetText(profile.name)
-            feedback(imported and L("Профиль импортирован") or L("Профиль сохранён"))
+            feedback(imported and L("SETTINGS_PROFILE_IMPORTED") or L("SETTINGS_PROFILE_SAVED"))
             redraw()
         end
         if index then
-            ask(L("Заменить сохранённый профиль?"), write)
+            ask(L("SETTINGS_REPLACE_PROFILE_CONFIRM"), write)
         else
             write()
         end
@@ -498,42 +532,42 @@ local function makeDialog(panel)
         local title = validName(name:GetText())
         name:ClearFocus()
         if not title then
-            feedback(L("Введи название профиля без специальных кодов"), true)
+            feedback(L("SETTINGS_INVALID_PROFILE_NAME"), true)
             return
         end
         local values = snapshot()
         if not validValues(values) then
-            feedback(L("Не удалось сохранить настройки профиля"), true)
+            feedback(L("SETTINGS_PROFILE_SAVE_FAILED"), true)
             return
         end
         store({ name = title, values = values })
     end
-    profileAction(91, "Сохранить", "save", save)
+    profileAction(91, "SETTINGS_SAVE", "save", save)
     name:SetScript("OnEnterPressed", save)
 
-    applyButton = profileAction(167, "Применить", "apply", function()
+    applyButton = profileAction(167, "UI_APPLY", "apply", function()
         if not selected or not validValues(selected.values) then return end
         apply(selected.values)
         selectActive(selected)
         redraw()
         if callback then callback() end
-        feedback(L("Профиль применён"))
+        feedback(L("SETTINGS_PROFILE_APPLIED"))
     end)
 
     ui.fill(dialog, 24, 306, 608, 1, ui.rule)
-    ui.text(dialog, 26, 315, 600, 23, 14, L("Код переноса - Ctrl+C / Ctrl+V"), ui.gold)
+    ui.text(dialog, 26, 315, 600, 23, 14, L("SETTINGS_TRANSFER_CODE_CTRL_C_CTRL_V"), ui.gold)
     local transfer = editField(dialog, 26, 344, 410, codeLimit)
-    exportButton = profileAction(209, "Показать код", "code", function()
+    exportButton = profileAction(209, "SETTINGS_SHOW_CODE", "code", function()
         if not selected or selected == defaultProfile then return end
         transfer:SetText(transferCode(selected))
         transfer:SetFocus()
         transfer:HighlightText()
-        feedback(L("Код выделен. Нажми Ctrl+C."))
+        feedback(L("SETTINGS_CODE_SELECTED_PRESS_CTRL_C"))
     end)
-    deleteButton = profileAction(251, "Удалить профиль", "trash", function()
+    deleteButton = profileAction(251, "SETTINGS_DELETE_PROFILE", "trash", function()
         if not selected or selected == defaultProfile then return end
         local profile = selected
-        ask(L("Удалить сохранённый профиль?"), function()
+        ask(L("SETTINGS_DELETE_PROFILE_CONFIRM"), function()
             local profiles = storedProfiles()
             for i, value in ipairs(profiles) do
                 if value == profile then
@@ -547,7 +581,7 @@ local function makeDialog(panel)
             selected = nil
             name:SetText("")
             transfer:SetText("")
-            feedback(L("Профиль удалён"))
+            feedback(L("SETTINGS_PROFILE_DELETED"))
             redraw()
         end)
     end)
@@ -555,12 +589,12 @@ local function makeDialog(panel)
         local profile = readCode(transfer:GetText())
         transfer:ClearFocus()
         if not profile then
-            feedback(L("Код профиля неполный или не поддерживается"), true)
+            feedback(L("SETTINGS_INVALID_PROFILE_CODE"), true)
             return
         end
         store(profile, true)
     end
-    profileAction(344, "Импортировать", "import", import)
+    profileAction(344, "UI_IMPORT_ACTION", "import", import)
     transfer:SetScript("OnEnterPressed", import)
     dialog.status = ui.text(dialog, 28, 388, 590, 36, 14, "", ui.muted)
     for _, box in ipairs({ name, transfer }) do
@@ -576,7 +610,7 @@ local function makeDialog(panel)
     return function(refresh)
         callback = refresh
         selected = nil
-        list.offset = 0
+        list:resetScroll()
         name:SetText("")
         transfer:SetText("")
         feedback()

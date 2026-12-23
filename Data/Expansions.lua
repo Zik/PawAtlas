@@ -13,7 +13,8 @@ atlas.expansions = {
     { id = "WrathOfTheLichKing", name = "Wrath of the Lich King", aliases = { "wotlk", "гнев короля-лича" } },
     { id = "BurningCrusade", name = "The Burning Crusade", aliases = { "tbc", "burning crusade", "бк", "бернинг крусейд" } },
     { id = "Classic", name = "World of Warcraft", art = "Azeroth", aliases = { "классика" } },
-    { id = "Other", name = "Другие источники", art = "Azeroth" },
+    { id = "Other", name = atlas.L("UI_OTHER_SOURCES"), art = "Azeroth",
+        aliases = { atlas.localeText("ruRU", "UI_OTHER_SOURCES"), atlas.localeText("enUS", "UI_OTHER_SOURCES") } },
     -- Event logos from Blizzard Entertainment press kits, resized for the planner.
     -- https://blizzard.gamespress.com/legionremix (WoW_Legion_Remix-2.png)
     { id = "LegionRemix", name = "Legion Remix", art = "Legion", logo = "LegionRemix",

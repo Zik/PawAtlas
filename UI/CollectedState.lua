@@ -62,7 +62,7 @@ function ui.openMountMenu(row)
         return row:IsVisible() and row.item and row.item.id == id and ui.mountFavorite(id) ~= nil
     end
     MenuUtil.CreateContextMenu(row, function(_, menu)
-        local summon = menu:CreateButton(atlas.L("Призвать"), function()
+        local summon = menu:CreateButton(atlas.L("UI_SUMMON"), function()
             if stillOwned() and canSummonMount(id) then C_MountJournal.SummonByID(id) end
         end)
         local usable = canSummonMount(id)
@@ -133,7 +133,7 @@ function atlas.collectedState(card, footerTop)
 
     local labelX = 139
     local labelWidth = state:GetWidth() - labelX - summonRight - summonWidth - 16
-    local caption = ui.text(state, labelX, 0, labelWidth, 32, 23, "В коллекции", ui.gold)
+    local caption = ui.text(state, labelX, 0, labelWidth, 32, 23, "UI_COLLECTED", ui.gold)
     caption:SetMaxLines(1)
     local mountName = ui.text(state, labelX, 0, labelWidth, 42, 15, "", { .74, .75, .76 })
     mountName.atlasGameText = true
@@ -153,7 +153,7 @@ function atlas.collectedState(card, footerTop)
         ui.place(caption, state, labelX, top, labelWidth, captionHeight)
         ui.place(mountName, state, labelX, top + captionHeight + gap, labelWidth, nameHeight)
     end
-    local summonLabel = ui.text(summon, 0, iconSize + summonGap, summonWidth, 18, 12, "Призвать", ui.gold)
+    local summonLabel = ui.text(summon, 0, iconSize + summonGap, summonWidth, 18, 12, "UI_SUMMON", ui.gold)
     summonLabel:SetJustifyH("CENTER")
     summonLabel:SetMaxLines(1)
 
@@ -198,15 +198,16 @@ function atlas.collectedState(card, footerTop)
         if canSummon() then C_MountJournal.SummonByID(state.mount.id) end
         updateButton(false)
     end)
-    for _, event in ipairs({ "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "MOUNT_JOURNAL_USABILITY_CHANGED", "COMPANION_UPDATE" }) do
-        state:RegisterEvent(event)
-    end
+    local events = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "MOUNT_JOURNAL_USABILITY_CHANGED", "COMPANION_UPDATE" }
+    state:SetScript("OnShow", function(self)
+        for _, event in ipairs(events) do self:RegisterEvent(event) end
+        updateButton(false)
+    end)
+    state:SetScript("OnHide", function(self) self:UnregisterAllEvents() end)
     state:SetScript("OnEvent", function()
-        if not state:IsShown() then return end
         updateButton(summon:IsMouseOver())
         if GameTooltip:IsOwned(summon) then showTooltip() end
     end)
-    state:SetScript("OnShow", function() updateButton(false) end)
 
     function state:updateQuality()
         -- Allow long names to wrap between words within the two-line footer.

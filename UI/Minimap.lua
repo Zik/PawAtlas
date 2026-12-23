@@ -25,14 +25,43 @@ button:SetScript("OnMouseUp", function(self)
     pressed = false
     refreshIcon(self:IsMouseOver())
 end)
+-- GetMinimapShape convention used by LibDBIcon. Rounded corners in reading order:
+-- top left, top right, bottom left, bottom right.
+local roundedCorners = {
+    SQUARE = { false, false, false, false },
+    ["CORNER-TOPLEFT"] = { true, false, false, false },
+    ["CORNER-TOPRIGHT"] = { false, true, false, false },
+    ["CORNER-BOTTOMLEFT"] = { false, false, true, false },
+    ["CORNER-BOTTOMRIGHT"] = { false, false, false, true },
+    ["SIDE-LEFT"] = { true, false, true, false },
+    ["SIDE-RIGHT"] = { false, true, false, true },
+    ["SIDE-TOP"] = { true, true, false, false },
+    ["SIDE-BOTTOM"] = { false, false, true, true },
+    ["TRICORNER-TOPLEFT"] = { true, true, true, false },
+    ["TRICORNER-TOPRIGHT"] = { true, true, false, true },
+    ["TRICORNER-BOTTOMLEFT"] = { true, false, true, true },
+    ["TRICORNER-BOTTOMRIGHT"] = { false, true, true, true },
+}
 local settings
 local function updatePosition()
-    local radius = Minimap:GetWidth() / 2 + 8
     local angle = settings().angle
     if type(angle) ~= "number" or angle ~= angle or math.abs(angle) == math.huge then angle = 150 end
     angle = math.rad(angle)
+    local x, y = math.cos(angle), math.sin(angle)
+    local w, h = Minimap:GetWidth() / 2 + 8, Minimap:GetHeight() / 2 + 8
+    local shape = type(GetMinimapShape) == "function" and GetMinimapShape()
+    local corners = roundedCorners[shape]
+    local quadrant = (y >= 0 and 1 or 3) + (x < 0 and 0 or 1)
+    -- Intersect the cursor ray with the edge, preserving the saved angle.
+    local dx, dy = x / w, y / h
+    local distance
+    if corners and not corners[quadrant] then
+        distance = 1 / math.max(math.abs(dx), math.abs(dy))
+    else
+        distance = 1 / math.sqrt(dx * dx + dy * dy)
+    end
     button:ClearAllPoints()
-    button:SetPoint("CENTER", Minimap, "CENTER", radius * math.cos(angle), radius * math.sin(angle))
+    button:SetPoint("CENTER", Minimap, "CENTER", distance * x, distance * y)
 end
 settings = function()
     if type(MountAtlasDB) ~= "table" then MountAtlasDB = {} end
@@ -82,23 +111,23 @@ function atlas.setMinimapButtonShown(shown)
     if shown then atlas.showMinimapButton() else atlas.hideMinimapButton() end
 end
 local function visibilityHint()
-    if atlas.minimapButtonShown() then return L("Скрыть: /paw minimap hide") end
-    return L("Показать: /paw minimap show")
+    if atlas.minimapButtonShown() then return L("SETTINGS_HIDE_MINIMAP_COMMAND") end
+    return L("SETTINGS_SHOW_MINIMAP_COMMAND")
 end
 button:SetScript("OnClick", function(_, mouseButton)
     if dragged or mouseButton ~= "LeftButton" then return end
     if IsShiftKeyDown() then
         atlas.hideMinimapButton()
-        print(L("PawAtlas: значок скрыт. %s", visibilityHint()))
+        print(L("SETTINGS_MINIMAP_HIDDEN", visibilityHint()))
     else atlas.toggleWindow() end
 end)
 button:SetScript("OnEnter", function(self)
     if dragging then return end
     refreshIcon(true)
     GameTooltip:SetOwner(self, "ANCHOR_LEFT")
-    ui.tooltipTitle(L("PawAtlas"))
-    ui.tooltipLine(L("ЛКМ — открыть / закрыть"), 1, 1, 1)
-    ui.tooltipLine(L("Shift + ЛКМ — скрыть значок"), 1, 1, 1)
+    ui.tooltipTitle(L("UI_ADDON_NAME"))
+    ui.tooltipLine(L("SETTINGS_TOGGLE_ADDON_HINT"), 1, 1, 1)
+    ui.tooltipLine(L("SETTINGS_HIDE_ICON_HINT"), 1, 1, 1)
     ui.tooltipLine(visibilityHint(), unpack(ui.gold))
     GameTooltip:Show()
 end)
@@ -115,6 +144,11 @@ button:SetScript("OnEvent", function(self)
     updatePosition()
     self:SetShown(not settings().hide)
     self:UnregisterEvent("PLAYER_LOGIN")
+    -- Other addons may install GetMinimapShape later during PLAYER_LOGIN.
+    C_Timer.After(0, updatePosition)
+    if hooksecurefunc and Minimap.SetMaskTexture then
+        hooksecurefunc(Minimap, "SetMaskTexture", function() C_Timer.After(0, updatePosition) end)
+    end
 end)
 Minimap:HookScript("OnSizeChanged", updatePosition)
 leave()

@@ -53,6 +53,9 @@ end
 
 atlas.sortRaidLockouts = sortRaidLockouts
 
+local placeLabels = { ["Место"] = true, ["Зона"] = true, Zone = true, Location = true,
+    [atlas.L("UI_LOCATION")] = true, [atlas.L("SOURCE_ZONE")] = true }
+
 function atlas.sourceDifficulty(mount, includeSizes)
     local entries, seen = {}, {}
     local raid = mount.sourcePlaceKind == "Рейд" or mount.isRaid or mount.kind == "Рейд"
@@ -76,7 +79,7 @@ function atlas.sourceDifficulty(mount, includeSizes)
     for line in (atlas.normalizeSource(mount.journalSourceRaw or mount.journalSource or "") .. "\n"):gmatch("(.-)\n") do
         local label, value = line:match("^%s*([^:]+):%s*(.-)%s*$")
         if atlas.isDifficultySourceLabel(label) then addText(value)
-        elseif label == "Место" or label == "Зона" or label == "Zone" or label == "Location" or atlas.isDropSourceLabel(label) then
+        elseif placeLabels[label] or atlas.isDropSourceLabel(label) then
             local _, mode = suffix(plain(value))
             if mode then addText(mode) end
         end
@@ -131,7 +134,7 @@ function atlas.sourceWithoutDifficulty(mount, source)
     for line in (source .. "\n"):gmatch("(.-)\n") do
         local label, value = line:match("^%s*([^:]+):%s*(.-)%s*$")
         if not (atlas.isDifficultySourceLabel(label) and parse(value)) then
-            if label == "Место" or label == "Зона" or label == "Zone" or label == "Location" or atlas.isDropSourceLabel(label) then
+            if placeLabels[label] or atlas.isDropSourceLabel(label) then
                 local place = suffix(value)
                 if place then line = label .. ": " .. place end
             end
@@ -139,11 +142,6 @@ function atlas.sourceWithoutDifficulty(mount, source)
         end
     end
     return table.concat(lines, "\n")
-end
-
-function atlas.placeWithoutDifficulty(mount, value)
-    if not mount.difficultyBadgeVisible then return value end
-    return suffix(value) or value
 end
 
 function atlas.summaryLocationName(mount, value, formatted)
@@ -194,7 +192,7 @@ function atlas.difficultyBadge(parent)
         if #rows == 0 and #lines == 0 then return end
         GameTooltip:SetOwner(frame, "ANCHOR_LEFT")
         if #rows > 0 then
-            ui.tooltipTitle(L("Режим"))
+            ui.tooltipTitle(L("SOURCE_DIFFICULTY"))
             for _, row in ipairs(rows) do
                 local names = {}
                 for _, id in ipairs(row.difficultyIDs or { row.difficultyID }) do
@@ -204,10 +202,10 @@ function atlas.difficultyBadge(parent)
                 local used = row.state == "boss" and not row.stale
                 local color = used and ui.muted or row.state == "available" and ui.paper or ui.muted
                 local mark = used and "|A:ui-questtracker-tracker-check:12:12:0:0|a " or ""
-                local state = L(used and "Босс убит" or row.state == "available" and not row.stale and "Можно идти" or "Нет данных")
+                local state = L(used and "UI_BOSS_DEFEATED" or row.state == "available" and not row.stale and "UI_AVAILABLE" or "UI_NO_DATA")
                 GameTooltip:AddDoubleLine(mark .. ui.safeText(table.concat(names, "/")), ui.safeText(state),
                     color[1], color[2], color[3], color[1], color[2], color[3])
-                if row.shared then ui.tooltipLine(L("Общее сохранение для этих сложностей"), ui.muted[1], ui.muted[2], ui.muted[3], true) end
+                if row.shared then ui.tooltipLine(L("UI_SHARED_LOCKOUT"), ui.muted[1], ui.muted[2], ui.muted[3], true) end
             end
         else
             ui.tooltipTitle(lines[1])
@@ -259,7 +257,7 @@ function atlas.difficultyBadge(parent)
         else
             local entries = atlas.sourceDifficulty(mount, true)
             kind = entries[1] and entries[1].kind
-            if source == "raid" then lines[1] = L("Режим") end
+            if source == "raid" then lines[1] = L("SOURCE_DIFFICULTY") end
             for _, entry in ipairs(entries) do
                 if entry.kind ~= kind then kind = "normal" end
                 local sizeText = entry.sizes and table.concat(entry.sizes, "/")

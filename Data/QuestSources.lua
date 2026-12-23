@@ -1,5 +1,8 @@
 local _, atlas = ...
 
+-- Reference names are bilingual. A partial third translation uses English game fallbacks.
+local useEnglishNames = atlas.getLocale() ~= "ruRU" and atlas.getLocale() ~= "enUS"
+
 -- Blizzard UiMap child/parent pairs, and the journal's named Ardenweald subzone.
 atlas.sourceAddressParts = {
     { parent = "Остров Дорн", englishParent = "Isle of Dorn", child = "Дорногал", englishChild = "Dornogal",
@@ -20,8 +23,7 @@ atlas.questMountRewards[1482] = { spell = 353264,
     } },
     journalDetail = { spell = 353264, kind = "Квест", replacesKind = "Добыча",
         replacesSource = { "Источник: [ДАННЫЕ ИЗЪЯТЫ]", "Source: [REDACTED]" },
-        source = "Задание: {quest:92082}",
-        englishSource = "Quest: {quest:92082}",
+        source = atlas.localizedField("CATALOG_SOURCE_QUEST_QUEST_92082"), englishSource = atlas.localeText("enUS", "CATALOG_SOURCE_QUEST_QUEST_92082"),
     },
 }
 -- Both rewards are turned in to the same Zo'turu outside the raid.
@@ -58,10 +60,8 @@ atlas.questMountRewards[1503] = { spell = 354354,
     progressQuests = {}, -- Rings are tracked separately in the walkthrough.
     journalDetail = { spell = 354354, kind = "Квест", replacesKind = "Добыча", alternateKind = "Журнал",
         replacesSource = { "Зона: Утроба", "Zone: The Maw" },
-        source = "Зона: Утроба\nСобери пять колец. В Разломе {zone:1543:Утробы} тебя ждёт {npcID:179572}. Надень на неё кольца, затем выполни её задание."
-            .. "\nЗадание: {quest:64202}",
-        englishSource = "Zone: The Maw\nCollect five rings and place them on the {npcID:179572} in the Rift of {zone:1543:the Maw}, then complete its quest."
-            .. "\nQuest: {quest:64202}",
+        source = atlas.localizedField("CATALOG_HAND_OF_NILGANIHMAHT"),
+        englishSource = atlas.localeText("enUS", "CATALOG_HAND_OF_NILGANIHMAHT"),
     },
 }
 atlas.questGiverNames[179572] = { name = "Рука Нилганихмата", englishName = "Hand of Nilganihmaht" }
@@ -71,8 +71,7 @@ atlas.questGiverWaypoints[64202] = { { map = 1543, x = .2550, y = .3680, npc = 1
 atlas.questMountRewards[1511].journalDetail = {
     spell = 354362, replacesKind = "Добыча", alternateKind = "Квест", kind = "Квест",
     replacesSource = { "Зона: Кортия", "Zone: Korthia" },
-    source = "Задание: {quest:64292}\nЗона: Кортия",
-    englishSource = "Quest: {quest:64292}\nZone: Korthia",
+    source = atlas.localizedField("CATALOG_SOURCE_QUEST_QUEST_64292_NZONE_KORTHIA"), englishSource = atlas.localeText("enUS", "CATALOG_SOURCE_QUEST_QUEST_64292_NZONE_KORTHIA"),
 }
 
 -- One-time prerequisites of the exact reward quests, keyed by the final quest ID.
@@ -303,16 +302,13 @@ atlas.singleCovenantMountSources = {
     [1387] = { spell = 332949, item = 182209, covenant = 2, tier = 4, replacesSource = venthyrRevendrethSource,
         portraitNpc = 165269,
         map = 1644, place = "Пепельный двор", englishPlace = "Ember Court", boss = "Графиня", englishBoss = "The Countess",
-        rewardLine = "Награда — |cffffd200Щедрые дары Графини|r или |cffffd200Экстравагантные дары Графини|r",
-        englishRewardLine = "Reward — |cffffd200The Countess' Substantial Tribute|r or |cffffd200The Countess' Extravagant Tribute|r",
-        condition = "До приёма — стань лучшим другом Графини.\nНа приёме — пригласи её снова. Настроение к концу: „Очень счастлива“ или „Восторг“.",
-        englishCondition = "Before the Court — become Best Friends with the Countess.\nAt the Court — invite her again. Finish with her mood at Very Happy or Elated.",
+        rewardLine = atlas.localizedField("CATALOG_REWARDLINE_REWARD_CFFFFD200THE_COUNTESS_SUBSTANTIAL_TRIBUTE_R_OR"), englishRewardLine = atlas.localeText("enUS", "CATALOG_REWARDLINE_REWARD_CFFFFD200THE_COUNTESS_SUBSTANTIAL_TRIBUTE_R_OR"),
+        condition = atlas.localizedField("CATALOG_CONDITION_BEFORE_THE_COURT_BECOME_BEST_FRIENDS_WITH"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_BEFORE_THE_COURT_BECOME_BEST_FRIENDS_WITH"),
         guaranteed = true },
     -- https://www.warcraftmounts.com/mounts/battlegargonsilessa.php
     [1389] = { spell = 333023, item = 183798, covenant = 2, tier = 3, feature = "TravelPortals", replacesSource = venthyrRevendrethSource,
         map = 1525, place = "Ревендрет", englishPlace = "Revendreth", boss = "Позабытый сундук", englishBoss = "Forgotten Chest",
-        condition = "Почини зеркало и открой позабытый сундук за ним.",
-        englishCondition = "Repair a broken mirror and open the Forgotten Chest behind it.",
+        condition = atlas.localizedField("CATALOG_CONDITION_REPAIR_A_BROKEN_MIRROR_AND_OPEN_THE"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_REPAIR_A_BROKEN_MIRROR_AND_OPEN_THE"),
         trackingCompatible = true },
     -- https://www.wowhead.com/guide/kyrian-path-of-ascension-mad-mortimer-strategies-in-ascension-coliseum-12151
     [1394] = { spell = 334382, item = 180761, covenant = 1, tier = 2, kind = "Добыча",
@@ -322,8 +318,7 @@ atlas.singleCovenantMountSources = {
         replacesSource = { "Ковенант: кирии\nЗона: Бастион", "Covenant: Kyrian\nZone: Bastion" },
         map = 1707, place = "Элизийская цитадель", englishPlace = "Elysian Hold",
         boss = "Безумный Мортимер", englishBoss = "Mad Mortimer",
-        condition = "Победи Безумного Мортимера на сложности „Верность“.",
-        englishCondition = "Defeat Mad Mortimer on Loyalty difficulty.", guaranteed = true },
+        condition = atlas.localizedField("CATALOG_CONDITION_DEFEAT_MAD_MORTIMER_ON_LOYALTY_DIFFICULTY"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_DEFEAT_MAD_MORTIMER_ON_LOYALTY_DIFFICULTY"), guaranteed = true },
 }
 
 atlas.covenantVariantVendors = {
@@ -362,18 +357,17 @@ atlas.sanctumRequirements = {
 atlas.questRewardVendors = {
     { npc = 23489, name = "Продавец драконов Харлунк", englishName = "Drake Dealer Hurlunk",
         map = 104, x = .656, y = .859, place = "Долина Призрачной Луны", englishPlace = "Shadowmoon Valley",
-        gold = 200, reputation = "Крылья Пустоты", englishReputation = "Netherwing",
-        condition = "Получи одного дракона Пустоты в Шаттрате.",
-        englishCondition = "Claim one Netherwing drake in Shattrath.",
+        gold = 200, reputation = atlas.localizedField("CATALOG_REPUTATION_NETHERWING"), englishReputation = atlas.localeText("enUS", "CATALOG_REPUTATION_NETHERWING"),
+        condition = atlas.localizedField("CATALOG_CONDITION_CLAIM_ONE_NETHERWING_DRAKE_IN_SHATTRATH"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_CLAIM_ONE_NETHERWING_DRAKE_IN_SHATTRATH"),
         items = { [186] = 32857, [187] = 32858, [188] = 32859, [189] = 32860, [190] = 32861, [191] = 32862 },
         exclusiveColours = true },
     { npc = 58414, name = "Сань Рыжая Чешуя", englishName = "San Redscale",
         map = 371, x = .567, y = .443, place = "Нефритовый лес", englishPlace = "The Jade Forest",
-        gold = 3000, reputation = "Орден Облачного Змея", englishReputation = "Order of the Cloud Serpent",
+        gold = 3000, reputation = atlas.localizedField("CATALOG_REPUTATION_ORDER_OF_THE_CLOUD_SERPENT"), englishReputation = atlas.localeText("enUS", "CATALOG_REPUTATION_ORDER_OF_THE_CLOUD_SERPENT"),
         items = { [448] = 79802, [464] = 85430, [465] = 85429 }, exclusiveColours = true },
     { npc = 10618, name = "Риверн Холодный Ветер", englishName = "Rivern Frostwind",
         map = 83, x = .466, y = .176, place = "Зимние Ключи", englishPlace = "Winterspring",
-        gold = 100, reputation = "Укротители ледопардов", englishReputation = "Wintersaber Trainers",
+        gold = 100, reputation = atlas.localizedField("CATALOG_REPUTATION_WINTERSABER_TRAINERS"), englishReputation = atlas.localeText("enUS", "CATALOG_REPUTATION_WINTERSABER_TRAINERS"),
         faction = "Alliance", items = { [55] = 13086 } },
 }
 
@@ -399,23 +393,22 @@ do
     local records = {
         { npc = 187408, name = "Дедушка Баки", englishName = "Granpap Whiskers",
             map = 2022, x = .476, y = .832, place = "Лагерь Драконьей экспедиции", englishPlace = "Dragonscale Basecamp",
-            items = skitterflies, renown = 25, reputation = "Драконья экспедиция", englishReputation = "Dragonscale Expedition",
+            items = skitterflies, renown = 25, reputation = atlas.localizedField("CATALOG_REPUTATION_DRAGONSCALE_EXPEDITION"), englishReputation = atlas.localeText("enUS", "CATALOG_REPUTATION_DRAGONSCALE_EXPEDITION"),
             price = skitterflyPrice, englishPrice = englishSkitterflyPrice },
         { npc = 189226, name = "Каталогизатор Джейкс", englishName = "Cataloger Jakes",
             map = 2022, x = .471, y = .826, place = "Лагерь Драконьей экспедиции", englishPlace = "Dragonscale Basecamp",
-            items = skitterflies, renown = 25, reputation = "Драконья экспедиция", englishReputation = "Dragonscale Expedition",
+            items = skitterflies, renown = 25, reputation = atlas.localizedField("CATALOG_REPUTATION_DRAGONSCALE_EXPEDITION"), englishReputation = atlas.localeText("enUS", "CATALOG_REPUTATION_DRAGONSCALE_EXPEDITION"),
             price = skitterflyPrice, englishPrice = englishSkitterflyPrice },
         { npc = 186462, name = "Татто", englishName = "Tatto",
             map = 2024, x = .132, y = .488, place = "Искара", englishPlace = "Iskaara",
-            items = ottuks, offers = ottukOffers, reputation = "Искарские клыкарры", englishReputation = "Iskaara Tuskarr" },
+            items = ottuks, offers = ottukOffers, reputation = atlas.localizedField("CATALOG_REPUTATION_ISKAARA_TUSKARR"), englishReputation = atlas.localeText("enUS", "CATALOG_REPUTATION_ISKAARA_TUSKARR") },
         { npc = 193006, name = "Мурик", englishName = "Murik",
             map = 2024, x = .1316, y = .492, place = "Искара", englishPlace = "Iskaara",
-            items = ottuks, offers = ottukOffers, reputation = "Искарские клыкарры", englishReputation = "Iskaara Tuskarr" },
+            items = ottuks, offers = ottukOffers, reputation = atlas.localizedField("CATALOG_REPUTATION_ISKAARA_TUSKARR"), englishReputation = atlas.localeText("enUS", "CATALOG_REPUTATION_ISKAARA_TUSKARR") },
         { npc = 200559, name = "Трейш", englishName = "Treysh",
             map = 2151, x = .356, y = .595, place = "Запретный край", englishPlace = "The Forbidden Reach",
             items = vorquins, gold = 40,
-            alternate = { npc = 198429, map = 2118, x = .453, y = .613, condition = "Стартовая зона драктиров после задания «Без кавалерии никуда».",
-                englishCondition = "Dracthyr starting zone after Cavalry Has Its Place." } },
+            alternate = { npc = 198429, map = 2118, x = .453, y = .613, condition = atlas.localizedField("CATALOG_CONDITION_DRACTHYR_STARTING_ZONE_AFTER_CAVALRY_HAS_ITS"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_DRACTHYR_STARTING_ZONE_AFTER_CAVALRY_HAS_ITS") } },
         { npc = 196637, name = "Теталаш", englishName = "Tethalash",
             map = 2112, x = .256, y = .338, place = "Вальдраккен", englishPlace = "Valdrakken",
             items = vorquins, gold = 40 },
@@ -433,8 +426,7 @@ atlas.reviewedVendorOffers = {
             { npc = 85984, name = "Нат Пэгл", englishName = "Nat Pagle", faction = "Horde",
                 map = 590, x = .388, y = .730, place = "Ледяные скалы", englishPlace = "Frostwall" },
         },
-        condition = "Репутация: Нат Пэгл — лучший друг. Повысь рыбацкую хижину до 3-го уровня и пригласи Ната в гарнизон.",
-        englishCondition = "Reputation: Nat Pagle — Best Friend. Upgrade the Fishing Shack to level 3 and recruit Nat to your garrison.",
+        condition = atlas.localizedField("CATALOG_CONDITION_REPUTATION_NAT_PAGLE_BEST_FRIEND_UPGRADE_THE"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_REPUTATION_NAT_PAGLE_BEST_FRIEND_UPGRADE_THE"),
         native = {
             "Торговец: Нат Пэгл\nЗона: гарнизон: рыбацкая хижина\nФракция: Нат Пэгл – уважение\nЦена: 100|Hitem:117397|h|TINTERFACE\\ICONS\\INV_Misc_Coin_19.blp:0|t|h",
             "Vendor: Nat Pagle\nZone: Garrison: Fishing Shack\nFaction: Nat Pagle - Honored\nCost: 100|Hitem:117397|h|TINTERFACE\\ICONS\\INV_Misc_Coin_19.blp:0|t|h",
@@ -449,13 +441,12 @@ atlas.reviewedVendorOffers = {
             { item = 201420, amount = 20 },
             { item = 201421, amount = 20 },
         },
-        condition = "Угощения можно купить на аукционе.",
-        englishCondition = "You can buy the treats at the Auction House.",
+        condition = atlas.localizedField("CATALOG_CONDITION_YOU_CAN_BUY_THE_TREATS_AT_THE"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_YOU_CAN_BUY_THE_TREATS_AT_THE"),
         native = { "Торговец: Зон'воги\nЗона: Лазурный Простор", "Vendor: Zon'Wogi\nZone: The Azure Span" } },
     -- Blizzard 24257260 and ATT Holidays: the event journal gives the token price without naming the vendors.
     [1941] = { spell = 427777, item = 210973, priceItem = 49927, amount = 270,
         merchants = atlas.journalVendorCorrections[431].variants,
-        condition = "Событие: Любовная лихорадка", englishCondition = "World Event: Love is in the Air",
+        condition = atlas.localizedField("CATALOG_CONDITION_WORLD_EVENT_LOVE_IS_IN_THE_AIR"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_WORLD_EVENT_LOVE_IS_IN_THE_AIR"),
         native = {
             "Событие: Любовная лихорадка\nЦена: 270 |Hitem:49927|h|TInterface\\ICONS\\INV_ValentinesCard01.BLP:0|t|h",
             "World Event: Love is in the Air\nCost: 270 |Hitem:49927|h|TInterface\\ICONS\\INV_ValentinesCard01.BLP:0|t|h",
@@ -465,8 +456,7 @@ atlas.reviewedVendorOffers = {
             { npc = 155496, name = "Гневион", englishName = "Wrathion", map = 1473, x = .462, y = .64,
                 place = "Зал Сердца", englishPlace = "Chamber of Heart",
                 currency = 1719, amount = 100000, currencyName = "Зараженные реликвии", englishCurrencyName = "Corrupted Mementos",
-                condition = "Достижение: |Hachievement:14061|hМы знаем технологию|h",
-                englishCondition = "Achievement: |Hachievement:14061|hWe Have the Technology|h" },
+                condition = atlas.localizedField("CATALOG_CONDITION_ACHIEVEMENT_HACHIEVEMENT_14061_HWE_HAVE_THE_TECHNOLOGY"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_ACHIEVEMENT_HACHIEVEMENT_14061_HWE_HAVE_THE_TECHNOLOGY") },
             { npc = 238138, name = "Тори", englishName = "Torie", map = 2339, x = .344, y = .684,
                 place = "Дорногал", englishPlace = "Dornogal", currency = 3149, amount = 20000,
                 currencyName = "Потерянные зараженные реликвии", englishCurrencyName = "Displaced Corrupted Mementos" },
@@ -478,7 +468,7 @@ atlas.reviewedVendorOffers = {
     [847] = { spell = 227956, item = 141713, npc = 107109, map = 627, x = .488, y = .135,
         name = "Ксур'иос", englishName = "Xur'ios", place = "Расколотые острова · Даларан", englishPlace = "Broken Isles · Dalaran",
         currency = 1275, amount = 150, currencyName = "Занятная монетка", englishCurrencyName = "Curious Coin",
-        condition = "Ассортимент меняется ежедневно.", englishCondition = "Stock rotates daily.",
+        condition = atlas.localizedField("CATALOG_CONDITION_STOCK_ROTATES_DAILY"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_STOCK_ROTATES_DAILY"),
         native = { "Торговец: Ксур'иос", "Vendor: Xur'ios" } },
     -- https://www.wowhead.com/item=219391/delvers-dirigible
     -- https://warcraft.wiki.gg/wiki/Ship_It%21
@@ -530,7 +520,7 @@ atlas.reviewedVendorOffers = {
     [3032] = { spell = 1297408, item = 275660, npc = 252956, map = 2393, x = .557, y = .659,
         name = "Голем В'аноре", englishName = "Construct V'anore", place = "Луносвет", englishPlace = "Silvermoon City",
         currency = 3392, amount = 2250, currencyName = "Отголосок страдания", englishCurrencyName = "Remnant of Anguish",
-        condition = "Требуется 10-й уровень пути загонщика.", englishCondition = "Requires Preyhunter's Journey rank 10.",
+        condition = atlas.localizedField("CATALOG_CONDITION_REQUIRES_PREYHUNTER_S_JOURNEY_RANK_10"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_REQUIRES_PREYHUNTER_S_JOURNEY_RANK_10"),
         native = {
             "Торговец: голем В'аноре\nЗона: Луносвет\nЦена: 2250|Hcurrency:3392|h|TInterface\\ICONS\\INV_10_ElementalCombinedFoozles_Blood.BLP:0|t|h",
             "Vendor: Construct V'anore\nZone: Silvermoon City\nCost: 2250|Hcurrency:3392|h|TInterface\\ICONS\\INV_10_ElementalCombinedFoozles_Blood.BLP:0|t|h",
@@ -542,7 +532,7 @@ atlas.reviewedVendorOffers = {
         sinceInterface = 120105, untilInterface = 120107,
         name = "Эстелия Небесная Хранительница", englishName = "Estelia Archtender", place = "Луносвет", englishPlace = "Silvermoon City",
         currency = 3316, amount = 2500, currencyName = "Мракозарный мергель", englishCurrencyName = "Voidlight Marl",
-        condition = "Репутация: Анклав акироведов (Превознесение)", englishCondition = "Reputation: Aqir Research Enclave (Exalted)",
+        condition = atlas.localizedField("CATALOG_CONDITION_REPUTATION_AQIR_RESEARCH_ENCLAVE_EXALTED"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_REPUTATION_AQIR_RESEARCH_ENCLAVE_EXALTED"),
         native = {
             "Торговец: Эстелия Небесная Хранительница\nЗона: Луносвет\nЦена: 2500|Hcurrency:3316|h|TInterface\\ICONS\\INV_112_RaidTrinkets_VoidPrism.BLP:0|t|h",
             "Vendor: Estelia Archtender\nZone: Silvermoon City\nCost: 2500|Hcurrency:3316|h|TInterface\\ICONS\\INV_112_RaidTrinkets_VoidPrism.BLP:0|t|h",
@@ -552,7 +542,8 @@ atlas.reviewedVendorOffers = {
     [3137] = { spell = 1313788, item = 282414, npc = 274363, map = 2576, x = .618, y = .6773,
         name = "Шоуэна", englishName = "Showena", place = "Харандар · Логово", englishPlace = "Harandar · The Den", gold = 5000000,
         saleNote = { sinceInterface = 120105, untilInterface = 130000,
-            name = "Продаётся до окончания дополнения Midnight.", englishName = "Available to purchase until the end of Midnight." },
+            name = atlas.localizedField("CATALOG_SALE_NOTE_UNTIL_END_OF_MIDNIGHT"),
+            englishName = atlas.localeText("enUS", "CATALOG_SALE_NOTE_UNTIL_END_OF_MIDNIGHT") },
         native = {
             "Торговец: Шоуэна\nЗона: Харандар\nЦена: 5 000 000|TINTERFACE\\MONEYFRAME\\UI-GOLDICON.BLP:0|t",
             "Vendor: Showena\nZone: Harandar\nCost: 5,000,000|TINTERFACE\\MONEYFRAME\\UI-GOLDICON.BLP:0|t",
@@ -656,7 +647,7 @@ do
     local function guildOffer(id, spell, item, gold, merchants, native, achievement)
         atlas.reviewedVendorOffers[id] = { spell = spell, item = item, gold = gold, merchants = merchants,
             native = native, achievement = achievement,
-            condition = "Репутация: Гильдия (Превознесение)", englishCondition = "Reputation: Guild (Exalted)" }
+            condition = atlas.localizedField("CATALOG_CONDITION_REPUTATION_GUILD_EXALTED"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_REPUTATION_GUILD_EXALTED") }
     end
     guildOffer(401, 88990, 63125, 3000, guildVendors, {
         "Торговец: гильдейский торговец\nЦена: 3000" .. coin,
@@ -737,7 +728,7 @@ atlas.reviewedVendorOffers[1356] = { spell = 332245, item = 180415, covenant = 3
     npc = 162447, map = 1565, x = .596, y = .529, name = "Веретенос", englishName = "Spindlenose",
     zone = "Арденвельд", englishZone = "Ardenweald", place = "Арденвельд", englishPlace = "Ardenweald",
     currency = 1813, amount = 5000, offerings = 5, currencyName = "Запасенная анима", englishCurrencyName = "Reservoir Anima",
-    condition = "Репутация: Двор Ночи (Почтение)", englishCondition = "Reputation: Court of Night (Revered)" }
+    condition = atlas.localizedField("CATALOG_CONDITION_REPUTATION_COURT_OF_NIGHT_REVERED"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_REPUTATION_COURT_OF_NIGHT_REVERED") }
 
 -- https://www.wowhead.com/item=180724/enchanted-winterborn-runestag
 -- https://www.warcraftmounts.com/mount.php?mountid=1314
@@ -746,8 +737,7 @@ atlas.reviewedVendorOffers[1359] = { spell = 332248, item = 180724, covenant = 3
     npc = 174766, map = 1819, x = .561, y = .513, name = "Паутинник", englishName = "Cortinarius",
     zone = "Арденвельд", englishZone = "Ardenweald", place = "Арденвельд · Кольцо", englishPlace = "Ardenweald · The Ring",
     currency = 1813, amount = 5000, currencyName = "Запасенная анима", englishCurrencyName = "Reservoir Anima",
-    condition = "Репутация: Чесночник (Почтение)\nУсловие: выполнить {quest:57583}.",
-    englishCondition = "Reputation: Marasmius (Revered)\nRequirement: Complete {quest:57583}." }
+    condition = atlas.localizedField("CATALOG_CONDITION_REPUTATION_MARASMIUS_REVERED_NREQUIREMENT_COMPLETE_QUEST_57583"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_REPUTATION_MARASMIUS_REVERED_NREQUIREMENT_COMPLETE_QUEST_57583") }
 local flutterwing = {}
 for key, value in pairs(atlas.reviewedVendorOffers[1359]) do flutterwing[key] = value end
 flutterwing.spell, flutterwing.item = 342667, 183801
@@ -758,7 +748,7 @@ atlas.reviewedVendorOffers[1429] = flutterwing
 atlas.reviewedVendorOffers[1382] = { spell = 332923, item = 182954, covenant = 2,
     zone = "Ревендрет", englishZone = "Revendreth", currency = 1816, amount = 2000,
     currencyName = "Фрагменты камня грехов", englishCurrencyName = "Sinstone Fragments",
-    condition = "Репутация: Нераскаявшиеся (Превознесение)", englishCondition = "Reputation: The Avowed (Exalted)",
+    condition = atlas.localizedField("CATALOG_CONDITION_REPUTATION_THE_AVOWED_EXALTED"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_REPUTATION_THE_AVOWED_EXALTED"),
     merchants = {
         { npc = 173705, map = 1525, x = .730, y = .520, name = "Архивариус Джанира", englishName = "Archivist Janeera",
             place = "Ревендрет", englishPlace = "Revendreth" },
@@ -780,8 +770,9 @@ do
             name = merchant.name, englishName = merchant.englishName, place = merchant.place, englishPlace = merchant.englishPlace,
             zone = "Бастион", englishZone = "Bastion",
             currency = 1813, amount = merchant.anima, currencyName = "Запасенная анима", englishCurrencyName = "Reservoir Anima",
-            condition = "Достижение: " .. link:format(achievement, name),
-            englishCondition = "Achievement: " .. link:format(achievement, englishName) }
+            searchNames = { name, englishName },
+            condition = atlas.localizedField("UI_ACHIEVEMENT") .. ": " .. link:format(achievement, useEnglishNames and englishName or name),
+            englishCondition = atlas.localeText("enUS", "UI_ACHIEVEMENT") .. ": " .. link:format(achievement, englishName) }
     end
 end
 
@@ -808,6 +799,12 @@ vendorRenown(dreams, { "Талиса Шелестоцвет", "Talisa Whisperblo
 -- https://www.wowhead.com/guide/zaralek-cavern
 vendorRenown(niffen, { "Гарлоу Марл", "Harlowe Marl" }, { [1738] = { 408655, 18 } })
 vendorRenown(niffen, { "Понзо", "Ponzo" }, { [1736] = { 408653, 3 } })
+-- Renown 12 unlocks the quest. Turning it in changes this character's prices.
+-- https://www.wowhead.com/item=205209/boulder-hauler-reins#comments
+-- https://www.wowhead.com/quest=75728/bartering-boulders#comments
+atlas.vendorRenownRequirements[1736].alternative = {
+    npc = 204693, quest = 75728, price = "170 {item:204985}", journalPrice = "85 {item:205188}",
+}
 
 -- https://www.wowhead.com/guide/collections/the-war-within/mounts
 vendorRenown({ id = 2590, name = "Совет Дорногала", englishName = "Council of Dornogal" },
@@ -866,8 +863,7 @@ for id, reward in pairs({ [892] = { 231587, 143503 }, [893] = { 231588, 143504 }
         name = "Командир рыцарей Далфорс", englishName = "Crusader Lord Dalfors",
         place = "Обитель Света", englishPlace = "Sanctum of Light",
         currency = 1220, amount = 1000, currencyName = "Ресурсы оплота класса", englishCurrencyName = "Order Resources",
-        condition = "Условие: выполнить {quest:45770}.",
-        englishCondition = "Requirement: Complete {quest:45770}.",
+        condition = atlas.localizedField("CATALOG_CONDITION_REQUIREMENT_COMPLETE_QUEST_45770"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_REQUIREMENT_COMPLETE_QUEST_45770"),
         native = { "Торговец: командир рыцарей Далфорс\nЗона: Обитель Света",
             "Vendor: Crusader Lord Dalfors\nZone: Sanctum of Light" },
     }
@@ -885,8 +881,8 @@ local brawlerQuartermasters = {
 local function brawlerOffer(spell, item, rank, gold, nativeRussianPrice)
     local coin = "|TInterface/MONEYFRAME/UI-GoldIcon.blp:0|t"
     return { spell = spell, item = item, gold = gold, merchants = brawlerQuartermasters,
-        condition = ("Фракция: Бойцовская гильдия (%d-й ранг)"):format(rank),
-        englishCondition = ("Faction: Brawler's Guild (Rank %d)"):format(rank),
+        condition = (atlas.localizedField("CATALOG_BRAWLERS_GUILD_RANK")):format(rank),
+        englishCondition = (atlas.localeText("enUS", "CATALOG_BRAWLERS_GUILD_RANK")):format(rank),
         native = {
             'Торговец: Улаани\nЗона: потасовочная "У Бизмо"\n\nТорговец: Тиана Безрассветная\nЗона: арена "Морд\'Бой"\n\n'
                 .. ("Фракция: бойцовская гильдия (%d-й ранг)\nЦена: %s%s"):format(rank, nativeRussianPrice, coin),
@@ -906,8 +902,7 @@ atlas.questAcquisitionChains = {
     [803] = { spell = 215545, npc = 179985, starter = 187283, firstQuest = 64530,
         finalQuest = 64530, reward = 186479, guaranteedReward = true, name = "Кристалл танатокрыла", englishName = "Gravewing Crystal",
         rewardName = "Танатокрыл искусной работы", englishRewardName = "Mastercraft Gravewing",
-        condition = "{covenant:2:Вентирам} нужно добыть кристалл у Стигийского крушителя камня и выполнить задание.",
-        englishCondition = "As {covenant:2}, obtain the crystal from Stygian Stonecrusher and complete the quest." },
+        condition = atlas.localizedField("CATALOG_CONDITION_AS_COVENANT_2_OBTAIN_THE_CRYSTAL_FROM"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_AS_COVENANT_2_OBTAIN_THE_CRYSTAL_FROM") },
     [1391] = { spell = 333027, npc = 160821, starter = 180583, unlock = 61188, firstQuest = 61839,
         finalQuest = 62046, reward = 182589, guaranteedReward = true, name = "Новая стая", englishName = "A New Pack",
         quests = { 61839, 61840, 61842, 61844, 62044, 62045, 62046 },
@@ -916,8 +911,7 @@ atlas.questAcquisitionChains = {
     [1487] = { spell = 353859, npc = 180014, toastItem = 187278, starter = 187281, firstQuest = 64528,
         finalQuest = 64528, reward = 186492, guaranteedReward = true, name = "Седло чащобника", englishName = "Wilderling Saddle",
         rewardName = "Упряжь летнего чащобника", englishRewardName = "Summer Wilderling Harness",
-        condition = "{covenant:3:Ночному народцу} нужно получить седло после укрощения беглого чащобника и выполнить задание.",
-        englishCondition = "As {covenant:3}, obtain the saddle after taming the Escaped Wilderling and complete the quest." },
+        condition = atlas.localizedField("CATALOG_CONDITION_AS_COVENANT_3_OBTAIN_THE_SADDLE_AFTER"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_AS_COVENANT_3_OBTAIN_THE_SADDLE_AFTER") },
     -- https://www.wowhead.com/quest=64529/intact-aquilon-core
     [1493] = { spell = 353877, npc = 180032, starter = 187282, firstQuest = 64529,
         finalQuest = 64529, reward = 186483, guaranteedReward = true, name = "Невредимый сердечник аквилона", englishName = "Intact Aquilon Core",
@@ -930,7 +924,7 @@ atlas.questAcquisitionChains = {
         quests = { 71196, 71197, 71198, 71199, 71195, 71209 },
         stageTitle = { name = "Приручение громоспина", englishName = "To Tame a Thunderspine" },
         prerequisite = { id = 66676, name = "Скрытное проникновение", englishName = "Sneaking In",
-            group = "Выходной посвященной", englishGroup = "Initiate's Day Out" },
+            group = atlas.localizedField("CATALOG_GROUP_INITIATE_S_DAY_OUT"), englishGroup = atlas.localeText("enUS", "CATALOG_GROUP_INITIATE_S_DAY_OUT") },
         rewardName = "Поводья Яши", englishRewardName = "Lizi's Reins" },
 }
 -- The journal captions and creature names differ for these exact NPCs.
@@ -1012,137 +1006,108 @@ local goldCoin = "|TInterface\\MoneyFrame\\UI-GoldIcon:14:14|t"
 atlas.acquisitionNotes = {
     -- https://warcraft.wiki.gg/wiki/Reins_of_the_Bronze_Drake
     [248] = { spell = 59569, route = "loot", finalRewardItem = 43951,
-        text = "В героическом режиме победи осквернителя за 25 минут от первой волны Плети. Выпадает один маунт на группу.",
-        englishText = "On Heroic, defeat the Infinite Corruptor within 25 minutes of the first Scourge wave. One mount drops for the party." },
+        text = atlas.localizedField("CATALOG_TEXT_ON_HEROIC_DEFEAT_THE_INFINITE_CORRUPTOR_WITHIN"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_ON_HEROIC_DEFEAT_THE_INFINITE_CORRUPTOR_WITHIN") },
     -- https://www.wowhead.com/guide/aeonaxx-mount
     [393] = { spell = 88718, route = "loot", finalRewardItem = 63042,
-        text = "{npcID:50062} появляется редко. Поводья выпадают с самого дракона.",
-        englishText = "{npcID:50062} is a rare spawn. The reins are a guaranteed drop from the dragon." },
+        text = atlas.localizedField("CATALOG_TEXT_NPCID_50062_IS_A_RARE_SPAWN_THE"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_NPCID_50062_IS_A_RARE_SPAWN_THE") },
     -- https://warcraft.wiki.gg/wiki/Amani_Battle_Bear
     [419] = { spell = 98204, route = "loot", finalRewardItem = 69747,
         sourceNames = { "Сумка Кайши", "Kasha's Bag" },
-        text = "В героическом Зул’Амане освободи четырёх пленников до истечения таймера. В сумке Кайши лежит один маунт на группу.",
-        englishText = "In Heroic Zul’Aman, rescue all four prisoners before time runs out. Kasha’s Bag contains one mount for the party." },
+        text = atlas.localizedField("CATALOG_TEXT_IN_HEROIC_ZUL_AMAN_RESCUE_ALL_FOUR"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_IN_HEROIC_ZUL_AMAN_RESCUE_ALL_FOUR") },
     -- https://warcraftmounts.com/mounts/subduedseahorse.php
     [420] = { spell = 98718, route = "loot", finalRewardItem = 67151,
-        text = "Цель — {npcID:50005}. Ищи его в Бездонных глубинах и Мерцающем просторе.",
-        englishText = "The reins drop from {npcID:50005}. Look for him in the Abyssal Depths and the Shimmering Expanse." },
+        text = atlas.localizedField("CATALOG_TEXT_THE_REINS_DROP_FROM_NPCID_50005_LOOK"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_THE_REINS_DROP_FROM_NPCID_50005_LOOK") },
     -- https://warcraft-secrets.com/guides/voidtalon-of-the-dark-star
     [682] = { spell = 179478, route = "loot", finalRewardItem = 121815,
         sourceNames = { "Яйцо Когтя Бездны", "Voidtalon Egg" },
-        text = "Портал появляется редко. Первый вошедший может забрать маунта из яйца.",
-        englishText = "The portal is a rare spawn. The first player to enter can claim the mount from the egg." },
+        text = atlas.localizedField("CATALOG_TEXT_THE_PORTAL_IS_A_RARE_SPAWN_THE"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_THE_PORTAL_IS_A_RARE_SPAWN_THE") },
     -- https://warcraft-secrets.com/guides/kosumoth-the-hungering
     [838] = { spell = 223018, route = "loot", worldQuest = 43798, worldQuestItem = 138201,
-        text = "Проверь награду {quest:43798} на карте. Маунт достанется за выполнение, только если он указан наградой в этом цикле.",
-        englishText = "Check the map reward for {quest:43798}. Completing it awards the mount only when it is this rotation’s reward." },
+        text = atlas.localizedField("CATALOG_TEXT_CHECK_THE_MAP_REWARD_FOR_QUEST_43798"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_CHECK_THE_MAP_REWARD_FOR_QUEST_43798") },
     -- https://warcraft.wiki.gg/wiki/Shadowy_Reins_of_the_Accursed_Wrathsteed
     [931] = { spell = 238454, route = "loot", finalRewardItem = 142233,
-        text = "Победи редкого противника чернокнижником, который уже получил основного классового маунта оплота.",
-        englishText = "Defeat the rare on a warlock who has already earned the class hall’s Netherlord’s Chaotic Wrathsteed." },
+        text = atlas.localizedField("CATALOG_TEXT_DEFEAT_THE_RARE_ON_A_WARLOCK_WHO"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_DEFEAT_THE_RARE_ON_A_WARLOCK_WHO") },
     -- https://www.wowhead.com/guide/mount-collecting-battle-for-azeroth
     [1057] = { spell = 275623, route = "loot", finalRewardItem = 161479,
-        text = "Маунта получает игрок, который сам призвал служителя глубин.",
-        englishText = "The player who summons the Adherent of the Abyss receives the mount." },
+        text = atlas.localizedField("CATALOG_TEXT_THE_PLAYER_WHO_SUMMONS_THE_ADHERENT_OF"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_THE_PLAYER_WHO_SUMMONS_THE_ADHERENT_OF") },
     -- https://www.wowhead.com/guide/rewards-from-the-darkshore-warfront
     [1201] = { spell = 288499, route = "loot", finalRewardItem = 166433,
         sourceNames = { "Испуганный кодо", "Frightened Kodo" },
-        text = "В версии Тёмных берегов времён Четвёртой войны первым подойди к кодо и успокой его.",
-        englishText = "In the Battle for Azeroth phase of Darkshore, be the first player to interact with the frightened kodo." },
+        text = atlas.localizedField("CATALOG_TEXT_IN_THE_BATTLE_FOR_AZEROTH_PHASE_OF"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_IN_THE_BATTLE_FOR_AZEROTH_PHASE_OF") },
     -- https://www.wowhead.com/news/fabious-mount-solved-selfie-picture-required-292687
     [1258] = { spell = 300150, route = "loot", finalRewardItem = 169201,
-        text = "Когда в кадре появится {npcID:65090}, сделай снимок. Подойдёт {item:122637} или её улучшенная версия. Каждый игрок может сделать свой снимок.",
-        englishText = "Take a picture of {npcID:65090} using your {item:122637} or its upgraded version. Each player can take their own photo." },
+        text = atlas.localizedField("CATALOG_TEXT_TAKE_A_PICTURE_OF_NPCID_65090_USING"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_TAKE_A_PICTURE_OF_NPCID_65090_USING") },
     -- https://www.wowhead.com/guide/lord-of-the-reins-shadowlands-zone-mount-guide-10975
     [1306] = { spell = 312767, route = "loot", finalRewardItem = 180728,
-        text = "{item:178675} позволяет войти в фазу ночной кобылы и сразиться с ней. Маунт выпадает после победы.",
-        englishText = "The {item:178675} lets you enter Night Mare’s phase and fight her. Defeating her awards the mount." },
+        text = atlas.localizedField("CATALOG_TEXT_THE_ITEM_178675_LETS_YOU_ENTER_NIGHT"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_THE_ITEM_178675_LETS_YOU_ENTER_NIGHT") },
     [1362] = { spell = 334364, route = "loot", finalRewardItem = 180725,
-        text = "Найди редкого наездника среди патрулей. Маунт выпадает после победы над самим укротителем гормов.",
-        englishText = "Look for the rare rider among the patrols. The mount drops from Gormtamer Tizo himself." },
+        text = atlas.localizedField("CATALOG_TEXT_LOOK_FOR_THE_RARE_RIDER_AMONG_THE"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_LOOK_FOR_THE_RARE_RIDER_AMONG_THE") },
     -- https://warcraft.wiki.gg/wiki/Wildseed_Cradle
     [1397] = { spell = 334352, route = "loot", finalRewardItem = 180731,
         sourceNames = { "Тайник луны", "Cache of the Moon" },
-        text = "Верни садовнице инструменты и получи лунное зрение. Оно откроет тайник с маунтом.",
-        englishText = "Return the gardener’s tools to gain Moonsight, then open the Cache of the Moon for the mount." },
+        text = atlas.localizedField("CATALOG_TEXT_RETURN_THE_GARDENER_S_TOOLS_TO_GAIN"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_RETURN_THE_GARDENER_S_TOOLS_TO_GAIN") },
     -- https://www.wowhead.com/item=180772/silverwind-larion
     [1404] = { spell = 334433, route = "loot", finalRewardItem = 180772,
         sourceNames = { "Дар Серебряного Ветра", "Gift of the Silver Wind" },
-        text = "Собери 50 осколков анимы, получи молот и ударь в колокол Серебряного Ветра.",
-        englishText = "Collect 50 anima shards, obtain the mallet, and ring the Vesper of the Silver Wind." },
+        text = atlas.localizedField("CATALOG_TEXT_COLLECT_50_ANIMA_SHARDS_OBTAIN_THE_MALLET"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_COLLECT_50_ANIMA_SHARDS_OBTAIN_THE_MALLET") },
     -- https://www.warcraftmounts.com/mounts/arborealgulper.php
     [1415] = { spell = 339632, route = "loot", finalRewardItem = 182650,
-        text = "Посади {item:175247} в сырую почву. Маунт выпадает с появившегося противника.",
-        englishText = "Plant an {item:175247} in the Damp Loam. The summoned enemy drops the mount." },
+        text = atlas.localizedField("CATALOG_TEXT_PLANT_AN_ITEM_175247_IN_THE_DAMP"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_PLANT_AN_ITEM_175247_IN_THE_DAMP") },
     -- https://warcraft.wiki.gg/wiki/Slime_Serpent
     [1445] = { spell = 346141, route = "loot", directUnlock = true,
         sourceNames = { "Слизистая змея", "Slime Serpent" },
-        text = "Пройди Чумные каскады в одиночку в героическом или эпохальном режиме. Вернись к площадке предпоследнего босса. Рядом в слизи ждёт {npcID:158626}. Погладь её.",
-        englishText = "Solo Plaguefall on Heroic or Mythic, then return to Domina’s platform and pet the {npcID:158626}." },
+        text = atlas.localizedField("CATALOG_TEXT_SOLO_PLAGUEFALL_ON_HEROIC_OR_MYTHIC_THEN"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_SOLO_PLAGUEFALL_ON_HEROIC_OR_MYTHIC_THEN") },
     -- https://warcraft.wiki.gg/wiki/Seething_Slug
     [1623] = { spell = 374138, route = "loot", finalRewardItem = 192779,
         sourceNames = { "Бурлящий тайник", "Seething Cache" },
-        text = "Собери три бурлящие сферы. С тремя зарядами эффекта открой бурлящий тайник.",
-        englishText = "Collect three Seething Orbs, then open the Seething Cache while you have all three stacks." },
+        text = atlas.localizedField("CATALOG_TEXT_COLLECT_THREE_SEETHING_ORBS_THEN_OPEN_THE"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_COLLECT_THREE_SEETHING_ORBS_THEN_OPEN_THE") },
     -- https://www.warcraftmounts.com/mounts/untaintedgrovecrawler.php
     [2747] = { spell = 1260354, route = "loot", finalRewardItem = 256423,
         sourceNames = { "Спороцветный сундук", "Sporespawned Cache" },
-        text = "Подбери грибную колотушку в деревне Фунгара. Пока действует её эффект, ударь в гонг и открой появившийся сундук.",
-        englishText = "Pick up the Fungal Mallet in Fungara Village. Ring the Mycelium Gong while its buff is active and open the cache that appears." },
+        text = atlas.localizedField("CATALOG_TEXT_PICK_UP_THE_FUNGAL_MALLET_IN_FUNGARA"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_PICK_UP_THE_FUNGAL_MALLET_IN_FUNGARA") },
     -- https://www.wowhead.com/guide/collections/midnight-mounts-locations-appearances
     [2778] = { spell = 1261360, route = "loot", finalRewardItem = 257223,
         sourceNames = { "Сундук почетного воина", "Honored Warrior's Cache" },
-        text = "Осмотри сундук и собери четыре трофея со стражей у погребальных урн Зул’Амана. Вернись к сундуку за маунтом.",
-        englishText = "Inspect the cache, then collect four trophies from the guardians at Zul’Aman’s burial urns. Return to the cache for the mount." },
+        text = atlas.localizedField("CATALOG_TEXT_INSPECT_THE_CACHE_THEN_COLLECT_FOUR_TROPHIES"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_INSPECT_THE_CACHE_THEN_COLLECT_FOUR_TROPHIES") },
     -- https://www.method.gg/guides/mounts/insatiable-shredclaw-mount-guide
     [2790] = { spell = 1261583, route = "loot", finalRewardItem = 257446,
         sourceNames = { "Последняя кладка Предаксаса", "Final Clutch of Predaxas" },
-        text = "В логове Предаксаса пройди между яйцами, уклоняясь от разрядов на полу. Маунт лежит в последней кладке в конце комнаты.",
-        englishText = "In the Den of Predaxas, move between the eggs while avoiding the floor shocks. The final clutch at the far end of the room contains the mount." },
+        text = atlas.localizedField("CATALOG_TEXT_IN_THE_DEN_OF_PREDAXAS_MOVE_BETWEEN"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_IN_THE_DEN_OF_PREDAXAS_MOVE_BETWEEN") },
     -- https://www.wowhead.com/news/get-the-delvers-arcane-golem-quickly-in-patch-12-1-382433
     -- https://warcraft.wiki.gg/wiki/Gnarldor_Isle_(delve)
     [2839] = { spell = 1268919, route = "loot", finalRewardItem = 262496,
         sourceNames = { "Прочный сундук", "Sturdy Chest" },
         sourcePlaces = { "Остров Дряздор", "Gnarldor Isle" },
-        text = "В вылазке «Остров Дряздор» открой сундук на уступе разрушенной башни у лестницы (60, 68). Подходит любой уровень вылазки.",
-        englishText = "In the Gnarldor Isle delve, open the chest on the ruined tower ledge beside the stairs (60, 68). Any delve tier works." },
+        text = atlas.localizedField("CATALOG_TEXT_IN_THE_GNARLDOR_ISLE_DELVE_OPEN_THE"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_IN_THE_GNARLDOR_ISLE_DELVE_OPEN_THE") },
     [16] = { spell = 3363, route = "fishing",
-        text = "Яйцо также можно найти в сундуке, который появляется при рыбалке в Midnight.",
-        englishText = "You can also find the egg in a Patient Treasure chest that appears while fishing in Midnight." },
+        text = atlas.localizedField("CATALOG_TEXT_YOU_CAN_ALSO_FIND_THE_EGG_IN"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_YOU_CAN_ALSO_FIND_THE_EGG_IN") },
     -- https://warcraft.wiki.gg/wiki/Mysterious_Egg
     [278] = { spell = 61294, route = "loot", price = "3" .. goldCoin,
         reputation = { id = 1105, name = "Оракулы", englishName = "The Oracles", standing = 7 },
-        text = "Предмет: {item:39878}",
-        englishText = "Item: {item:39878}" },
+        text = atlas.localizedField("CATALOG_TEXT_ITEM_ITEM_39878"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_ITEM_ITEM_39878") },
     [1407] = { spell = 336038, route = "loot",
-        text = "Среди источников яйца — {npcID:170456} и {npcID:170893}.",
-        englishText = "The egg drops from creatures such as {npcID:170456} and {npcID:170893}." },
+        text = atlas.localizedField("CATALOG_TEXT_THE_EGG_DROPS_FROM_CREATURES_SUCH_AS"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_THE_EGG_DROPS_FROM_CREATURES_SUCH_AS") },
     [1043] = { spell = 267270, route = "quest",
-        text = "{side:Horde} Среди источников яйца — {npcID:122113} и {npcID:128658}.",
-        englishText = "{side:Horde} The egg drops from creatures such as {npcID:122113} and {npcID:128658}." },
+        text = atlas.localizedField("CATALOG_TEXT_SIDE_HORDE_THE_EGG_DROPS_FROM_CREATURES"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_SIDE_HORDE_THE_EGG_DROPS_FROM_CREATURES") },
     -- https://warcraft.wiki.gg/wiki/Lost_Razorwing_Egg
     [1510] = { spell = 354361, route = "progress",
-        text = "Яйца роняют пожиратели Кортии, например {npcID:177582}.",
-        englishText = "The eggs drop from devourers in Korthia, such as the {npcID:177582}." },
+        text = atlas.localizedField("CATALOG_TEXT_THE_EGGS_DROP_FROM_DEVOURERS_IN_KORTHIA"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_THE_EGGS_DROP_FROM_DEVOURERS_IN_KORTHIA") },
     -- https://github.com/kemayo/wow-handynotes-shadowlandstreasures/blob/main/zones/Korthia.lua
     [1511] = { spell = 354362, route = "quest", points = atlas.questGiverWaypoints[64292],
-        text = "Когда из Приюта Хранителя пропадает {npcID:179912}, найди и успокой её в {zone:1961:Кортии}. Повтори одним персонажем 6 раз в разные дни. В Приюте Хранителя задание принимает {npc:1}.",
-        englishText = "When {npcID:179912} goes missing from Keeper's Respite, find and reassure her in {zone:1961}. Do this six times on different days with the same character, then turn in the quest to {npc:1} at Keeper's Respite." },
+        text = atlas.localizedField("CATALOG_TEXT_WHEN_NPCID_179912_GOES_MISSING_FROM_KEEPER"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_WHEN_NPCID_179912_GOES_MISSING_FROM_KEEPER") },
     -- https://warcraft-secrets.com/guides/riddlers-mind-worm
     [947] = { spell = 243025, route = "loot", finalRewardItem = 147835,
         points = {
             { map = 627, x = .487, y = .418, boss = "Первая страница", englishBoss = "First page", place = "Даларан", englishPlace = "Dalaran" },
             { map = 52, x = .305, y = .280, boss = "Дар искателей разума", englishBoss = "Gift of the Mind-Seekers", place = "Западный Край", englishPlace = "Westfall" },
         },
-        text = "Прочитай 8 страниц по порядку. Первая — на книжной полке в таверне {zone:627:Даларана} на {zone:619:Расколотых островах} {point:1}. После восьмой открой сундук в {zone:52:Западном Крае} {point:2}.",
-        englishText = "Read 8 pages in order. Start at the bookshelf in the Legerdemain Lounge in {zone:627} over the {zone:619} {point:1}. After the eighth, open the chest in {zone:52} {point:2}." },
+        text = atlas.localizedField("CATALOG_TEXT_READ_8_PAGES_IN_ORDER_START_AT"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_READ_8_PAGES_IN_ORDER_START_AT") },
     -- https://warcraft-secrets.com/guides/lucid-nightmare
     [961] = { spell = 247402, route = "loot", finalRewardItem = 151623,
         points = { { map = 627, x = .508, y = .540, boss = "Неприметная записка", englishBoss = "Inconspicuous Note",
             place = "Даларан", englishPlace = "Dalaran" } },
         gettingStarted = true,
-        text = "Прочитай записку наверху в лавке «Диковины и редкости» в {zone:627:Даларане} на {zone:619:Расколотых островах} {point:1}.",
-        englishText = "Read the note upstairs in Curiosities & Moore in {zone:627} over the {zone:619} {point:1}." },
+        text = atlas.localizedField("CATALOG_TEXT_READ_THE_NOTE_UPSTAIRS_IN_CURIOSITIES_MOORE"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_READ_THE_NOTE_UPSTAIRS_IN_CURIOSITIES_MOORE") },
     -- https://warcraft-secrets.com/guides/the-hivemind
     -- https://www.wowhead.com/guide/the-hivemind (Lady Chaton at 50, 69 on Court of Stars UiMap 761)
     -- https://www.wowhead.com/guide/dungeon-entrances-wow-kalimdor
@@ -1182,33 +1147,29 @@ atlas.acquisitionNotes = {
                 npcName = "Леди Чатон", englishNpcName = "Lady Chaton", boss = "Леди Чатон", englishBoss = "Lady Chaton", place = "Квартал Звезд", englishPlace = "Court of Stars" },
         },
         gettingStarted = true,
-        text = "В {zone:111:Шаттрате} {npc:1} продаёт {item:27944}. Купи талисман и надень его.",
-        englishText = "Buy the {item:27944} from {npc:1} in {zone:111:Shattrath} and equip it." },
+        text = atlas.localizedField("CATALOG_TEXT_BUY_THE_ITEM_27944_FROM_NPC_1"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_BUY_THE_ITEM_27944_FROM_NPC_1") },
     -- https://www.warcrafttavern.com/wow/guides/x-995-mechanocat-guide/
     [1239] = { spell = 294143, route = "purchase", finalRewardItem = 167751, vendorNPC = 150359,
         points = { { map = 1462, x = .6334, y = .4292, npc = 152321, displayID = 92052, npcName = "Корк Разохран", englishNpcName = "Cork Stuttguard",
             boss = "Корк Разохран", englishBoss = "Cork Stuttguard", place = "Мехагон · двор Бондо", englishPlace = "Mechagon · Bondo's Yard" } },
-        text = "На дворе Бондо в {zone:1462:Мехагоне} {npc:1} продаёт {item:167787} за 500 " .. goldCoin .. ". Чертёж и материалы принимает {npcID:150359} в Ржавоболте.\nРесурсы: 8 × {item:169610} · 5 × {item:166970} · 4 × {item:168327}",
-        englishText = "Buy {item:167787} for 500 " .. goldCoin .. " from {npc:1} in Bondo’s Yard on {zone:1462:Mechagon}. Take the blueprint and materials to {npcID:150359} in Rustbolt.\nMaterials: 8 × {item:169610} · 5 × {item:166970} · 4 × {item:168327}" },
+        text = atlas.localizedField("CATALOG_MECHANOCAT"):format(goldCoin),
+        englishText = atlas.localeText("enUS", "CATALOG_MECHANOCAT"):format(goldCoin) },
     -- https://warcraft.wiki.gg/wiki/Magmammoth_Harness
     [1612] = { spell = 373859, route = "purchase", finalRewardItem = 192601, vendorNPC = 191135,
-        text = "{npc:3} принимает {item:201840} + {item:201839} (по 800 " .. goldCoin .. ").\nНайди цель: {npc:4}. Оседлай его и примени {item:201837}.",
-        englishText = "Trade to {npc:3}: {item:201840} + {item:201839} (800 " .. goldCoin .. " each).\nUse the {item:201837} while riding the {npc:4}." },
+        text = atlas.localizedField("CATALOG_MAGMAMMOTH"):format(goldCoin),
+        englishText = atlas.localeText("enUS", "CATALOG_MAGMAMMOTH"):format(goldCoin) },
     -- https://www.warcraftmounts.com/mount.php?mountid=1503
     [1634] = { spell = 374194, route = "loot", finalRewardItem = 192790,
-        text = "Соедини: {item:204360} + {item:204369}.\nДобавь по порядку: {item:204371}, {item:204375}, {item:204372}, {item:204374}.",
-        englishText = "Combine: {item:204360} + {item:204369}.\nAdd in order: {item:204371}, {item:204375}, {item:204372}, {item:204374}." },
+        text = atlas.localizedField("CATALOG_TEXT_COMBINE_ITEM_204360_ITEM_204369_NADD_IN"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_COMBINE_ITEM_204360_ITEM_204369_NADD_IN") },
     -- https://www.wowhead.com/quest=74787/come-snail-away
     [1729] = { spell = 408313, route = "quest", friendship = 2568, rank = 5,
-        text = "Гонщик Мерцающего Огга", englishText = "Glimmerogg Racer" },
+        text = atlas.localizedField("CATALOG_TEXT_GLIMMEROGG_RACER"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_GLIMMEROGG_RACER") },
     -- https://warcraft-secrets.com/guides/secrets-of-azeroth-world-event
     -- https://www.wowhead.com/quest=77282/artifact-secured
     [1813] = { spell = 424082, route = "event", finalRewardItem = 210022,
         quest = { id = 77282, account = true, name = "Артефакт сохранен", englishName = "Artifact Secured",
-            tooltip = "Задание на факел Пиррета для призыва стража первого усилителя.",
-            englishTooltip = "Rewards the Torch of Pyrreth used to summon the guardian of the first booster." },
-        text = "Собери три усилителя и соедини их у чародейской кузни в {zone:2112:Вальдраккене}.",
-        englishText = "Combine three boosters at the Arcane Forge in {zone:2112}." },
+            tooltip = atlas.localizedField("CATALOG_TOOLTIP_REWARDS_THE_TORCH_OF_PYRRETH_USED_TO"), englishTooltip = atlas.localeText("enUS", "CATALOG_TOOLTIP_REWARDS_THE_TORCH_OF_PYRRETH_USED_TO") },
+        text = atlas.localizedField("CATALOG_TEXT_COMBINE_THREE_BOOSTERS_AT_THE_ARCANE_FORGE"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_COMBINE_THREE_BOOSTERS_AT_THE_ARCANE_FORGE") },
 }
 
 -- https://www.wowhead.com/guide/vanity-collections/warlords-of-draenor-mount-collectors-guide
@@ -1218,8 +1179,7 @@ for id, reward in pairs({
 }) do
     atlas.acquisitionNotes[id] = {
         spell = reward[1], route = "loot", finalRewardItem = reward[2],
-        text = "Маунта получает каждый игрок, которому засчитано участие в победе над редким противником.",
-        englishText = "Each player who gets credit for defeating the rare receives the mount.",
+        text = atlas.localizedField("CATALOG_TEXT_EACH_PLAYER_WHO_GETS_CREDIT_FOR_DEFEATING"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_EACH_PLAYER_WHO_GETS_CREDIT_FOR_DEFEATING"),
     }
 end
 
@@ -1237,9 +1197,9 @@ local platformMoves = "A95 B94 A85 B84 C95 C94 B83 A86 A87 D95 D85 D75 B82 B72 E
     .. "C100 C97 C87 C77 C67 C57 A59 A58 E41 A48 E42 E43 E44 D36 A38 E34 B23 B22 E24 D26 C56 A39 A29 B21 E14 D27 A28 D17\n"
     .. "C100 C91 C81 C71 C61 C51 E15 C41 C31 B11 A18 C21 C22 C12"
 
-local function hivemindTradeSection(title, englishTitle, shells, trades, closing)
-    local text = { ("{npc:8} продаёт ракушки. Купи %d × {item:156791}, затем меняй товары по порядку:"):format(shells) }
-    local englishText = { ("Buy %d × {item:156791} from {npc:8}. Then trade in order:"):format(shells) }
+local function hivemindTradeSection(key, title, englishTitle, shells, trades, closing)
+    local text = { (atlas.localizedField("CATALOG_HIVEMIND_TRADE")):format(shells) }
+    local englishText = { (atlas.localeText("enUS", "CATALOG_HIVEMIND_TRADE")):format(shells) }
     for _, trade in ipairs(trades) do
         local index, quantity, item, englishItem = unpack(trade)
         text[#text + 1] = ("{npc:%d} — %d × %s"):format(index, quantity, item)
@@ -1249,7 +1209,7 @@ local function hivemindTradeSection(title, englishTitle, shells, trades, closing
         text[#text + 1] = "\n" .. closing[1]
         englishText[#englishText + 1] = "\n" .. closing[2]
     end
-    return { title = title, englishTitle = englishTitle,
+    return { key = key, title = title, englishTitle = englishTitle,
         text = table.concat(text, "\n"), englishText = table.concat(englishText, "\n") }
 end
 
@@ -1275,81 +1235,70 @@ for index, point in ipairs(atlas.acquisitionNotes[1025].points) do
     end
 end
 
+-- Step keys are persisted independently of translated headings.
 atlas.mountGuides = {
     -- https://www.wowhead.com/mission=679/breaker-two
     [762] = { spell = 189364, sections = {
-        { title = "С чего начать", englishTitle = "Getting started", completionMount = 762,
-            text = "Для задания в гарнизоне 3-го уровня игроки рекомендуют 15 активных соратников максимального уровня. Ориентир по снаряжению — семеро от 645 и трое от 675. На задание нужны три соратника.",
-            englishText = "For the rare mission in a level 3 garrison, players recommend 15 active max-level followers, including seven at item level 645 or higher and three at 675 or higher. Send three followers on the mission." },
+        { key = "Getting started", title = atlas.localizedField("CATALOG_TITLE_GETTING_STARTED"), englishTitle = atlas.localeText("enUS", "CATALOG_TITLE_GETTING_STARTED"), completionMount = 762,
+            text = atlas.localizedField("CATALOG_TEXT_FOR_THE_RARE_MISSION_IN_A_LEVEL"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_FOR_THE_RARE_MISSION_IN_A_LEVEL") },
     } },
     [1025] = { spell = 261395, points = hivemindGuidePoints, sections = {
-        { title = "С чего начать", englishTitle = "Getting started",
-            text = "В {zone:111:Шаттрате} {npc:1} продаёт {item:27944}. Купи талисман и надень его. Осмотри предметы за его спиной. Каждый цвет ведёт к своему моноклю.\n\nДля финала нужны пять игроков. Заранее распределите четыре цвета между четырьмя участниками. Пятый пройдёт через барьер. Наденьте талисманы и оставайтесь в одном составе до получения маунта.",
-            englishText = "Buy and equip {item:27944} from {npc:1} in {zone:111:Shattrath}. Inspect the objects behind him. Each colour leads to a different monocle.\n\nBring five players for the finale. Assign one colour to each of four players. The fifth will enter the barrier. Keep your talismans equipped and stay together until everyone receives the mount." },
-        { title = "Зелёный монокль · Небесный Путь", englishTitle = "Green monocle · Skyreach",
-            text = "Войди в Небесный Путь в {zone:542:Пиках Арака} на {zone:572:Дреноре} {point:21}. Последний босс — {npcID:76266}. После победы над ним прочитай свиток у пульта и коснись сферы. Нажми кнопки в таком порядке:\nВправо, вверх, вниз, вверх\nВправо, вправо, вверх, влево\nВниз, вверх, влево, вниз\n\nЗабери {item:156727} из появившегося сундука.",
-            englishText = "Enter Skyreach in the {zone:542} on {zone:572} {point:21}. Defeat the final boss, {npcID:76266}. Beyond him, read the scroll at the console and touch the orb. Press the buttons in order:\nRight, up, down, up\nRight, right, up, left\nDown, up, left, down\n\nLoot {item:156727} from the chest." },
-        { title = "Жёлтый монокль · Чертоги Созидания", englishTitle = "Yellow monocle · Halls of Origination",
-            text = "Войди в Чертоги Созидания с восточной стороны пирамиды в {zone:249:Ульдуме} {point:22}. После первого босса дойди до зала с лифтом. Иди на север и сверни на правую лестницу к устройству. Сделай все созвездия одного цвета. Угловой кристалл меняет символы по горизонтали и вертикали, зазубренный — по диагонали, круглый — соседние. Подбери цвет символа, который не меняет ни один кристалл.\n\nКогда появится сундук, забери {item:156726}. Повторное нажатие на устройство сбрасывает загадку.",
-            englishText = "Enter the Halls of Origination on the east side of the pyramid in {zone:249} {point:22}. Past the first boss, reach the elevator room. Head north and take the right staircase to the device. Match every constellation to one colour. Angular crystals affect their row and column, jagged ones affect diagonals, round ones affect adjacent symbols. Match the colour of a symbol that no crystal can change.\n\nLoot {item:156726} when the chest appears. Using the device again resets the puzzle." },
-        { title = "Синий монокль · Письма", englishTitle = "Blue monocle · Letters",
-            text = "Читай письма строго по порядку:\n1. В {zone:111:Шаттрате} {npc:1} стоит перед столом с письмом.\n2. В палатке на {zone:650} {point:9}.\n3. На кресле в покоях Медива после шахмат. Вход в рейд Каражан у подножия башни на {zone:42:Перевале Мертвого Ветра} {point:23}.\n4. {npcID:74875} стоит перед ящиком с сеном, на котором лежит письмо. Вход в {zone:300} в {zone:64:Тысяче Игл} {point:24}.\n5. На столе в верхней комнате дерева в святилище Авианы на {zone:198:Хиджале} {point:10}.\n6. На Железной плотине в {zone:118:Ледяной Короне} {point:11}.\n7. На земле у колокола в {zone:389:храме Нюцзао} {point:12}.\n\nВ {zone:114:Борейской тундре} поднимись на вершину Нексуса снаружи {point:7} и забери из сундука {item:156724}.",
-            englishText = "Read the letters in order:\n1. On the table behind {npc:1} in {zone:111:Shattrath}.\n2. In a tent in {zone:650} {point:9}.\n3. On a chair in Medivh’s Chambers after the chess encounter. Enter the Karazhan raid at the base of the tower in {zone:42} {point:23}.\n4. On a hay crate behind {npcID:74875}. Enter {zone:300} in {zone:64} {point:24}.\n5. On a table in the highest room of the tree at the Shrine of Aviana in {zone:198} {point:10}.\n6. At Ironwall Dam in {zone:118} {point:11}.\n7. On the ground by the bell at {zone:389} {point:12}.\n\nClimb to the top of the Nexus from outside in {zone:114} {point:7} and loot {item:156724} from the box." },
-        { title = "Красный монокль · Вайш’ир", englishTitle = "Red monocle · Vashj’ir",
-            text = "В {zone:205:Мерцающем просторе} {npc:8} ждёт в затопленной башне. За 2 380 " .. goldCoin .. " купи четыре партии {item:156791}. Бери каждую прямо перед её маршрутом: товары исчезают через 5, 30 или 60 минут. В списках ниже указано, что забрать у каждого торговца за товары с предыдущей строки.",
-            englishText = "Find {npc:8} in the submerged tower in {zone:205}. Buy four batches of {item:156791} for 2,380 " .. goldCoin .. " total. Buy each batch just before its route: goods expire after 5, 30 or 60 minutes. Each row below shows what to receive in exchange for the goods on the previous row." },
-        hivemindTradeSection("Вайш’ир · Сверкающие чешуйки", "Vashj’ir · Glittergill Glitter", 500, {
+        { key = "Getting started", title = atlas.localizedField("CATALOG_TITLE_GETTING_STARTED"), englishTitle = atlas.localeText("enUS", "CATALOG_TITLE_GETTING_STARTED"),
+            text = atlas.localizedField("CATALOG_TEXT_BUY_AND_EQUIP_ITEM_27944_FROM_NPC"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_BUY_AND_EQUIP_ITEM_27944_FROM_NPC") },
+        { key = "Green monocle · Skyreach", title = atlas.localizedField("CATALOG_TITLE_GREEN_MONOCLE_SKYREACH"), englishTitle = atlas.localeText("enUS", "CATALOG_TITLE_GREEN_MONOCLE_SKYREACH"),
+            text = atlas.localizedField("CATALOG_TEXT_ENTER_SKYREACH_IN_THE_ZONE_542_ON"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_ENTER_SKYREACH_IN_THE_ZONE_542_ON") },
+        { key = "Yellow monocle · Halls of Origination", title = atlas.localizedField("CATALOG_TITLE_YELLOW_MONOCLE_HALLS_OF_ORIGINATION"), englishTitle = atlas.localeText("enUS", "CATALOG_TITLE_YELLOW_MONOCLE_HALLS_OF_ORIGINATION"),
+            text = atlas.localizedField("CATALOG_TEXT_ENTER_THE_HALLS_OF_ORIGINATION_ON_THE"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_ENTER_THE_HALLS_OF_ORIGINATION_ON_THE") },
+        { key = "Blue monocle · Letters", title = atlas.localizedField("CATALOG_TITLE_BLUE_MONOCLE_LETTERS"), englishTitle = atlas.localeText("enUS", "CATALOG_TITLE_BLUE_MONOCLE_LETTERS"),
+            text = atlas.localizedField("CATALOG_TEXT_READ_THE_LETTERS_IN_ORDER_N1_ON"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_READ_THE_LETTERS_IN_ORDER_N1_ON") },
+        { key = "Red monocle · Vashj’ir", title = atlas.localizedField("CATALOG_TITLE_RED_MONOCLE_VASHJ_IR"), englishTitle = atlas.localeText("enUS", "CATALOG_TITLE_RED_MONOCLE_VASHJ_IR"),
+            text = atlas.localizedField("CATALOG_HIVEMIND_SHELLS", goldCoin),
+            englishText = atlas.localeText("enUS", "CATALOG_HIVEMIND_SHELLS"):format(goldCoin) },
+        hivemindTradeSection("Vashj’ir · Glittergill Glitter", atlas.localizedField("CATALOG_HIVEMIND_TRADE_500"), atlas.localeText("enUS", "CATALOG_HIVEMIND_TRADE_500"), 500, {
             { 13, 100, "{item:156780}", "{item:156780}" },
             { 14, 50, "{item:156786}", "{item:156786}" },
             { 15, 250, "{item:156783}", "{item:156783}" },
             { 16, 10, "{item:156782}", "{item:156782}" },
             { 17, 50, "{item:156790}", "{item:156790}" },
         }),
-        hivemindTradeSection("Вайш’ир · Планктон и лосьон", "Vashj’ir · Plankton and lotion", 80, {
+        hivemindTradeSection("Vashj’ir · Plankton and lotion", atlas.localizedField("CATALOG_HIVEMIND_TRADE_80"), atlas.localeText("enUS", "CATALOG_HIVEMIND_TRADE_80"), 80, {
             { 16, 2, "{item:156775}", "{item:156775}" },
             { 18, 4, "{item:156776}", "{item:156776}" },
             { 13, 1, "{item:156773}", "{item:156773}" },
             { 19, 3, "{item:156774}", "{item:156774}" },
             { 14, 40, "{item:156789}", "{item:156789}" },
         }, {
-            "За планктон отдай 2 × {item:156774}. {npc:8} примет 50 × {item:156790} и 40 × {item:156789} в обмен на 5 × {item:156793}.",
-            "The plankton costs 2 × {item:156774}. At {npc:8}, trade 50 × {item:156790} and 40 × {item:156789} for 5 × {item:156793}.",
+            atlas.localizedField("CATALOG_HIVEMIND_PLANKTON"),
+            atlas.localeText("enUS", "CATALOG_HIVEMIND_PLANKTON"),
         }),
-        hivemindTradeSection("Вайш’ир · Выделения брюхонога", "Vashj’ir · Gastropod gloop", 300, {
+        hivemindTradeSection("Vashj’ir · Gastropod gloop", atlas.localizedField("CATALOG_HIVEMIND_TRADE_300"), atlas.localeText("enUS", "CATALOG_HIVEMIND_TRADE_300"), 300, {
             { 17, 30, "{item:156771}", "{item:156771}" },
             { 20, 30, "{item:156770}", "{item:156770}" },
             { 13, 3, "{item:156767}", "{item:156767}" },
             { 18, 6, "{item:156788}", "{item:156788}" },
         }, {
-            "Для монокля хватит пяти из шести.",
-            "Only five of the six are needed for the monocle.",
+            atlas.localizedField("CATALOG_MONOCLE_GLOOP"),
+            atlas.localeText("enUS", "CATALOG_MONOCLE_GLOOP"),
         }),
-        hivemindTradeSection("Вайш’ир · Кавитационные пузырьки", "Vashj’ir · Cavitation bubbles", 1500, {
+        hivemindTradeSection("Vashj’ir · Cavitation bubbles", atlas.localizedField("CATALOG_HIVEMIND_TRADE_1500"), atlas.localeText("enUS", "CATALOG_HIVEMIND_TRADE_1500"), 1500, {
             { 15, 300, "{item:156761}", "{item:156761}" },
             { 17, 100, "{item:156758}", "{item:156758}" },
             { 19, 20, "{item:156764}", "{item:156764}" },
             { 20, 5, "{item:156787}", "{item:156787}" },
         }),
-        { title = "Вайш’ир · Получение монокля", englishTitle = "Vashj’ir · Claim the monocle",
-            text = "{npc:8} обменяет три товара на {item:156725}:\n5 × {item:156793}\n5 × {item:156788}\n5 × {item:156787}.",
-            englishText = "At {npc:8}, trade three goods for {item:156725}:\n5 × {item:156793}\n5 × {item:156788}\n5 × {item:156787}." },
-        { title = "Барьер в Сурамаре", englishTitle = "The Suramar barrier",
-            text = "Четверо надевают свои монокли и находят иссохших в {zone:680:Сурамаре}:\n{item:156725} — {npc:2}\n{item:156724} — {npc:3}\n{item:156727} — {npc:4}\n{item:156726} — {npc:5}\n\nУ всех должен быть одинаковый режим войны. Пятый ждёт на втором этаже дома у барьера {point:6}. По команде оставьте каждому иссохшему 1 ед. здоровья. Каждый луч погаснет на шесть секунд. Как только погаснут все четыре, пятый заходит за барьер и трогает игрушку за подушками. Запиши урон от игрушки в журнале боя. Прибавь поглощённый и избыточный урон, если они указаны. Сумма — код группы. Если в нём меньше пяти цифр, допишите нули слева.",
-            englishText = "Four players equip their monocles and find the matching withered in {zone:680}:\n{item:156725} — {npc:2}\n{item:156724} — {npc:3}\n{item:156727} — {npc:4}\n{item:156726} — {npc:5}\n\nUse the same War Mode setting across the party. The fifth player waits by the barrier on the upper floor of the house {point:6}. Bring all four withered to 1 health together. Each beam goes out for six seconds. When all four are out, the fifth player goes inside and touches the toy behind the cushions. Check the toy’s damage in the combat log. Include any absorbed or overkill damage in your group’s code. Pad it to five digits with leading zeroes." },
-        { title = "Котята · Квартал Звезд", englishTitle = "Kittens · Court of Stars",
-            text = "Соберитесь впятером у входа в {zone:761} в {zone:680:Сурамаре} {point:25}. Спуститесь к порталу на лифте. В подземелье каждый использует сигнальный фонарь в конце причала и садится в гондолу. Первый босс — {npcID:104215}. После победы пройдите во двор, где ждёт {npcID:104217}. {npc:26} и котята находятся в доме к юго-западу от двора.\n\nЦифры кода слева направо задают число эффектов мурлыканья у этих котят:\n1. {npcID:132603}\n2. {npcID:132604}\n3. {npcID:132600}\n4. {npcID:132602}\n5. {npcID:132601}\n\nРаспределите котят между игроками и гладьте их по общей команде. Мурлыканье держится 15 секунд. Если цифра котёнка — ноль, пропустите его. Когда все пять значений совпадут одновременно, за спиной хозяйки котят появится сфера. Воспользуйтесь ею всей группой, чтобы попасть к платформам над пропастью.",
-            englishText = "Meet as a group of five at the {zone:761} entrance in {zone:680} {point:25}. Take the elevator down to the portal. Inside, each player uses the Signal Lantern at the end of the pier and takes a gondola. Defeat {npcID:104215}, then continue to the courtyard with the second boss, {npcID:104217}. {npc:26} and her kittens are in the house southwest of {npcID:104217}.\n\nThe digits from left to right give the required Purring stacks for these kittens:\n1. {npcID:132603}\n2. {npcID:132604}\n3. {npcID:132600}\n4. {npcID:132602}\n5. {npcID:132601}\n\nAssign one kitten per player and pet them together. Purring lasts 15 seconds. Skip any kitten whose digit is zero. When all five counts match at the same time, an orb appears behind {npc:26}. Have all five players use it to reach the platforms over the chasm." },
-        { title = "Платформы над пропастью", englishTitle = "Phaseshifting platforms",
-            text = "После сферы встаньте на краю пропасти лицом к дальней двери. Первая видимая платформа прямо перед вами — 95. Ряды идут от 9 у старта до 1 у двери, колонки — от 1 слева до 9 справа. Сохраняйте эту ориентацию на всех ходах.\n\nНазначьте игроков A–E. A95 означает, что игрок A садится на центральную платформу ближнего ряда. B94 — игрок B садится на платформу слева от неё, когда она появится. 100 означает, что указанный игрок покидает платформу и возвращается на старт. Выполняйте ходы по одному, слева направо, строка за строкой:\n\n" .. platformMoves
-                .. "\n\nКогда все окажутся в последнем ряду, покиньте платформы и подойдите впятером к двери. За ней начнётся переправа.",
-            englishText = "After using the orb, stand at the edge of the chasm facing the far door. The first visible platform straight ahead is 95. Rows run from 9 at the start to 1 at the door. Columns run from 1 on the left to 9 on the right. Use that orientation for every move.\n\nAssign players A–E. A95 means player A boards the centre platform of the nearest row. B94 means player B boards the platform just to its left when it appears. 100 means the named player leaves their platform and returns to the start. Follow the moves one at a time, left to right, line by line:\n\n" .. platformMoves
-                .. "\n\nWhen everyone reaches the final row, leave the platforms and gather all five players at the door. The crossing is just beyond it." },
-        { title = "Переправа", englishTitle = "The crossing",
-            text = "За дверью подойдите к лестнице перед мостом с магическим полем. Встаньте чуть ниже её вершины и нажмите на движущуюся платформу, когда она приблизится. Пробуйте пересечь поле парами. Найдите участника, с которым проходят разные пары: это водитель. Пробуйте тройки с водителем. Двое, с кем он проедет одновременно, — дети. Оставшиеся двое — взрослые.\n\nВодитель в каждой поездке. Порядок:\n1. Туда: оба ребёнка.\n2. Назад: один ребёнок.\n3. Туда: первый взрослый.\n4. Назад: ребёнок с дальнего берега.\n5. Туда: оба ребёнка.\n6. Назад: один ребёнок.\n7. Туда: второй взрослый.\n8. Назад: ребёнок с дальнего берега.\n9. Туда: оба ребёнка.\n\nСоберитесь впятером у двери на дальнем берегу, чтобы открыть её.",
-            englishText = "Beyond the door, walk to the stairs before the bridge covered by a magical field. Stand just below the top and click the moving platform when it comes near. Test pairs until you identify the player who can cross with different partners: the driver. Try groups of three with the driver. The two who can ride together are the children. The remaining two are adults.\n\nThe driver rides every trip. Follow this order:\n1. Across: both children.\n2. Back: one child.\n3. Across: the first adult.\n4. Back: the child on the far bank.\n5. Across: both children.\n6. Back: one child.\n7. Across: the second adult.\n8. Back: the child on the far bank.\n9. Across: both children.\n\nGather all five players at the far door to open it." },
-        { title = "Коллективный разум", englishTitle = "The Hivemind", completionMount = 1025,
-            text = "В последней комнате каждый занимает своё фиолетовое пятно. {npcID:132609} находится в центре. Взаимодействуйте с ним одновременно. {item:156798} появится в сумках у всех пятерых.",
-            englishText = "In the last room, each player stands on a different purple spot. Click {npcID:132609} in the center and channel together. All five players receive {item:156798} in their bags." },
+        { key = "Vashj’ir · Claim the monocle", title = atlas.localizedField("CATALOG_TITLE_VASHJ_IR_CLAIM_THE_MONOCLE"), englishTitle = atlas.localeText("enUS", "CATALOG_TITLE_VASHJ_IR_CLAIM_THE_MONOCLE"),
+            text = atlas.localizedField("CATALOG_TEXT_AT_NPC_8_TRADE_THREE_GOODS_FOR"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_AT_NPC_8_TRADE_THREE_GOODS_FOR") },
+        { key = "The Suramar barrier", title = atlas.localizedField("CATALOG_TITLE_THE_SURAMAR_BARRIER"), englishTitle = atlas.localeText("enUS", "CATALOG_TITLE_THE_SURAMAR_BARRIER"),
+            text = atlas.localizedField("CATALOG_TEXT_FOUR_PLAYERS_EQUIP_THEIR_MONOCLES_AND_FIND"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_FOUR_PLAYERS_EQUIP_THEIR_MONOCLES_AND_FIND") },
+        { key = "Kittens · Court of Stars", title = atlas.localizedField("CATALOG_TITLE_KITTENS_COURT_OF_STARS"), englishTitle = atlas.localeText("enUS", "CATALOG_TITLE_KITTENS_COURT_OF_STARS"),
+            text = atlas.localizedField("CATALOG_TEXT_MEET_AS_A_GROUP_OF_FIVE_AT"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_MEET_AS_A_GROUP_OF_FIVE_AT") },
+        { key = "Phaseshifting platforms", title = atlas.localizedField("CATALOG_TITLE_PHASESHIFTING_PLATFORMS"), englishTitle = atlas.localeText("enUS", "CATALOG_TITLE_PHASESHIFTING_PLATFORMS"),
+            text = atlas.localizedField("CATALOG_HIVEMIND_PLATFORM_MOVES"):format(platformMoves),
+            englishText = atlas.localeText("enUS", "CATALOG_HIVEMIND_PLATFORM_MOVES"):format(platformMoves) },
+        { key = "The crossing", title = atlas.localizedField("CATALOG_TITLE_THE_CROSSING"), englishTitle = atlas.localeText("enUS", "CATALOG_TITLE_THE_CROSSING"),
+            text = atlas.localizedField("CATALOG_TEXT_BEYOND_THE_DOOR_WALK_TO_THE_STAIRS"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_BEYOND_THE_DOOR_WALK_TO_THE_STAIRS") },
+        { key = "The Hivemind", title = atlas.localizedField("CATALOG_TITLE_THE_HIVEMIND"), englishTitle = atlas.localeText("enUS", "CATALOG_TITLE_THE_HIVEMIND"), completionMount = 1025,
+            text = atlas.localizedField("CATALOG_TEXT_IN_THE_LAST_ROOM_EACH_PLAYER_STANDS"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_IN_THE_LAST_ROOM_EACH_PLAYER_STANDS") },
     } },
 }
 
@@ -1363,21 +1312,16 @@ atlas.mountGuides[1482] = { spell = 353264, points = {
     { map = 2465, x = .59, y = .11, approximate = true, boss = "Тайник Ом", englishBoss = "Cartel Om dead drop", place = "Пустоши К'ареша", englishPlace = "Wastes of K’aresh" },
     { map = 2371, x = .420, y = .221, npc = 245344, boss = "Зо'туру", englishBoss = "Zo'turu", place = "К'ареш", englishPlace = "K’aresh" },
 }, sections = {
-    { title = "С чего начать", englishTitle = "Getting started",
-        text = "Для тайников нужен 8-й уровень известности с Крушителями манагорнов. Купи договор на аукционе или закажи у начертателя. Выбери один картель на эту неделю: договор действует на весь отряд.\n\nИз {zone:2472:Тазавеша} лети на север {zone:2371:К'ареша} к рейду {point:1}. Внутри ищи тайник своего картеля. После недельного сброса заключи следующий договор. Полный маршрут занимает три недели.",
-        englishText = "Reach Renown 8 with the Manaforge Vandals. Buy a deal at the Auction House or get one from a scribe. Choose one cartel for the week. Its deal applies to your Warband.\n\nFly from {zone:2472} to the raid in northern {zone:2371:K’aresh} {point:1}. Inside, find your cartel’s dead drop. Pick the next deal after the weekly reset. Collecting all three takes three weeks." },
-    { title = "Тайник картеля Ба", englishTitle = "Cartel Ba dead drop", completionFlag = { id = 92080, account = true },
-        text = "Используй {item:249702} и войди в рейд на севере {zone:2371:К'ареша} {point:1}. После первого босса иди к телепорту на центральное кольцо. Перед телепортом осмотри правый край платформы {point:2}.",
-        englishText = "Use {item:249702} and enter the raid in northern {zone:2371:K’aresh} {point:1}. After the first boss, head towards the gate to the central ring. Search the right edge of the platform before the gate {point:2}." },
-    { title = "Тайник картеля Зо", englishTitle = "Cartel Zo dead drop", completionFlag = { id = 92079, account = true },
-        text = "С активным {item:249700} войди в Манагорн Омега {point:1}. Победи первых трёх боссов и пройди на {zone:2463:террасу техномантов}, пока жив {npcID:233817}. Ищи северный манаканал: пройди по трубе до тайника {point:3}.",
-        englishText = "Enter Manaforge Omega {point:1} with {item:249700} active. Defeat the first three bosses and enter the {zone:2463:Technomancers’ Terrace} while {npcID:233817} is alive. Follow the pipe at the northern mana vent to its far end {point:3}." },
-    { title = "Тайник картеля Ом", englishTitle = "Cartel Om dead drop", completionFlag = { id = 92081, account = true },
-        text = "С активным {item:249704} войди в рейд {point:1} и дойди до шестого босса. {npcID:237861} откроет проход после победы над ним. Затем иди к зданию со спуском на арену, где ждёт {npcID:237763}. Обойди его снаружи и осмотри камень за зданием {point:4}.",
-        englishText = "Enter the raid {point:1} with {item:249704} active and defeat {npcID:237861}. Head to the building with the descent towards {npcID:237763}. Walk around the outside and look for the drop on a rock behind the building {point:4}." },
-    { title = "Родственные души", englishTitle = "Someone Like Me", completionFlag = { id = 92082, account = true, point = 5 },
-        text = "Когда собраны все три тайника, выйди из рейда. Задание у входа со стороны {zone:2371:К'ареша} выдаёт {npc:5}. Выполни {quest:92082} и забери {item:186639} и {item:249713}.",
-        englishText = "After collecting all three dead drops, leave the raid. Speak to {npc:5} just outside the entrance on {zone:2371:K’aresh}. Complete {quest:92082} to receive the {item:186639} and {item:249713}." },
+    { key = "Getting started", title = atlas.localizedField("CATALOG_TITLE_GETTING_STARTED"), englishTitle = atlas.localeText("enUS", "CATALOG_TITLE_GETTING_STARTED"),
+        text = atlas.localizedField("CATALOG_TEXT_REACH_RENOWN_8_WITH_THE_MANAFORGE_VANDALS"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_REACH_RENOWN_8_WITH_THE_MANAFORGE_VANDALS") },
+    { key = "Cartel Ba dead drop", title = atlas.localizedField("CATALOG_TITLE_CARTEL_BA_DEAD_DROP"), englishTitle = atlas.localeText("enUS", "CATALOG_TITLE_CARTEL_BA_DEAD_DROP"), completionFlag = { id = 92080, account = true },
+        text = atlas.localizedField("CATALOG_TEXT_USE_ITEM_249702_AND_ENTER_THE_RAID"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_USE_ITEM_249702_AND_ENTER_THE_RAID") },
+    { key = "Cartel Zo dead drop", title = atlas.localizedField("CATALOG_TITLE_CARTEL_ZO_DEAD_DROP"), englishTitle = atlas.localeText("enUS", "CATALOG_TITLE_CARTEL_ZO_DEAD_DROP"), completionFlag = { id = 92079, account = true },
+        text = atlas.localizedField("CATALOG_TEXT_ENTER_MANAFORGE_OMEGA_POINT_1_WITH_ITEM"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_ENTER_MANAFORGE_OMEGA_POINT_1_WITH_ITEM") },
+    { key = "Cartel Om dead drop", title = atlas.localizedField("CATALOG_TITLE_CARTEL_OM_DEAD_DROP"), englishTitle = atlas.localeText("enUS", "CATALOG_TITLE_CARTEL_OM_DEAD_DROP"), completionFlag = { id = 92081, account = true },
+        text = atlas.localizedField("CATALOG_TEXT_ENTER_THE_RAID_POINT_1_WITH_ITEM"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_ENTER_THE_RAID_POINT_1_WITH_ITEM") },
+    { key = "Someone Like Me", title = atlas.localizedField("CATALOG_TITLE_SOMEONE_LIKE_ME"), englishTitle = atlas.localeText("enUS", "CATALOG_TITLE_SOMEONE_LIKE_ME"), completionFlag = { id = 92082, account = true, point = 5 },
+        text = atlas.localizedField("CATALOG_TEXT_AFTER_COLLECTING_ALL_THREE_DEAD_DROPS_LEAVE"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_AFTER_COLLECTING_ALL_THREE_DEAD_DROPS_LEAVE") },
 } }
 
 atlas.questRouteGuides = {
@@ -1385,24 +1329,20 @@ atlas.questRouteGuides = {
     -- https://www.wowhead.com/quest=44057/a-noble-event
     [656] = { spell = 171850,
         starter = {
-            text = "Может выпасть из финального сундука „Строевой подготовки иссохших“, награды посланника Помраченных или тайника за репутацию сверх превознесения",
-            englishText = "Can drop from the final Withered Army Training chest, the Nightfallen emissary reward, or their Paragon reputation cache",
+            text = atlas.localizedField("CATALOG_TEXT_CAN_DROP_FROM_THE_FINAL_WITHERED_ARMY"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_CAN_DROP_FROM_THE_FINAL_WITHERED_ARMY"),
         },
         quest = {
-            text = "Выполни четыре задания соратников в оплоте класса, затем отправляйся в {zone:680}. Тебе нужен {npcID:112443}. Спаси его",
-            englishText = "Complete four follower missions in your class hall, then rescue {npcID:112443} in {zone:680}",
+            text = atlas.localizedField("CATALOG_TEXT_COMPLETE_FOUR_FOLLOWER_MISSIONS_IN_YOUR_CLASS"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_COMPLETE_FOUR_FOLLOWER_MISSIONS_IN_YOUR_CLASS"),
         },
     },
     -- https://warcraft-secrets.com/guides/bound-shadehound
     [1441] = { spell = 344577,
-        text = "Достигни уровня репутации «Благодарность» с {npcID:162804}. Разгадай руны у {zone:1823:Алтаря Господства} и собери страницы кодекса. Скуй оболочку для гончей, соедини её с душой волка у алтаря и укроти гончую рунами",
-        englishText = "Reach Appreciative with {npcID:162804}, solve the runes at the {zone:1823}, and collect the codex pages. Forge the shadehound’s husk, bind it to a wolf soul at the altar, and tame the shadehound with runes",
+        text = atlas.localizedField("CATALOG_TEXT_REACH_APPRECIATIVE_WITH_NPCID_162804_SOLVE_THE"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_REACH_APPRECIATIVE_WITH_NPCID_162804_SOLVE_THE"),
     },
     -- https://warcraft-secrets.com/guides/voidfire-deathcycle
     -- https://worldofwarcraft.blizzard.com/en-us/news/24244442
     [1948] = { spell = 428068,
-        text = "В {zone:2404:обновлённом видении Штормграда} с активной маской победи охранника каркаса. Его имя — {npcID:242570}. Затем отправь каркас в {zone:2339}. Собери детали в видениях обоих городов и установи их на каркас вместе с покупными или изготовленными материалами",
-        englishText = "Enter the {zone:2404:Revisited Vision of Stormwind} with a mask active, defeat {npcID:242570}, and send the frame to {zone:2339}. Collect parts in both cities’ Visions and fit them onto the frame using purchased or crafted materials",
+        text = atlas.localizedField("CATALOG_TEXT_ENTER_THE_ZONE_2404_REVISITED_VISION_OF"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_ENTER_THE_ZONE_2404_REVISITED_VISION_OF"),
     },
 }
 
@@ -1412,30 +1352,25 @@ atlas.directMountGrants = {
     -- https://www.wowhead.com/quest=12687/into-the-realm-of-shadows
     [221] = { spell = 48778, kind = "Класс", key = "quest",
         source = { "Trainer: Death Knight", "Класс: рыцарь смерти" },
-        text = "В начальной цепочке рыцаря смерти выполни задание {quest:12687}.",
-        englishText = "Complete {quest:12687} in the death knight starting experience.",
+        text = atlas.localizedField("CATALOG_TEXT_COMPLETE_QUEST_12687_IN_THE_DEATH_KNIGHT"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_COMPLETE_QUEST_12687_IN_THE_DEATH_KNIGHT"),
         alternative = { key = "progress",
-            text = "Рыцари смерти из союзных рас и пандарены автоматически получают скакуна при первом входе.",
-            englishText = "Allied race and pandaren death knights receive the mount on their first login." } },
+            text = atlas.localizedField("CATALOG_TEXT_ALLIED_RACE_AND_PANDAREN_DEATH_KNIGHTS_RECEIVE"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_ALLIED_RACE_AND_PANDAREN_DEATH_KNIGHTS_RECEIVE") } },
     -- Mission 615 awards item 116769 upon success.
     -- https://www.wowhead.com/mission=615/its-a-boat-its-a-plane-its-just-a-riverbeast
     [631] = { spell = 171826, kind = "Квест", key = "quest", source = {
         "Задание гарнизона: Это корабль... нет, самолет... Нет, это просто речное чудище.",
         "Garrison Mission: It's a Boat, It's a Plane, It's... Just a Riverbeast.",
     },
-        text = "Задание гарнизона: {mission:615:Это корабль… нет, самолет… нет... Это просто речное чудище.}\nУспешно заверши задание на верфи",
-        englishText = "Garrison Mission: {mission:615:It's a Boat, It's a Plane, It's... Just a Riverbeast.}\nSuccessfully complete the mission at the Shipyard" },
+        text = atlas.localizedField("CATALOG_TEXT_GARRISON_MISSION_MISSION_615_IT_S_A"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_GARRISON_MISSION_MISSION_615_IT_S_A") },
     -- https://www.wowhead.com/mission=679/breaker-two
     [762] = { spell = 189364, kind = "Квест", key = "quest", source = {
         "Задание гарнизона: Разрушительная пара", "Garrison Mission: Breaker Two",
     },
-        text = "Задание гарнизона: {mission:679:Разрушительная пара}",
-        englishText = "Garrison Mission: {mission:679:Breaker Two}" },
+        text = atlas.localizedField("CATALOG_TEXT_GARRISON_MISSION_MISSION_679_BREAKER_TWO"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_GARRISON_MISSION_MISSION_679_BREAKER_TWO") },
     -- https://www.wowhead.com/quest=40378/enter-the-illidari-ashtongue
     [780] = { spell = 200175, kind = "Класс", key = "quest",
         source = { "Класс: охотник на демонов", "Class: Demon Hunter" },
-        text = "Во время задания {quest:40378} в начальной цепочке охотника на демонов прими дар Иллидана и взаимодействуй с саблезубом Скверны.",
-        englishText = "Accept Illidan's gift and interact with the Felsaber during {quest:40378} in the demon hunter starting experience." },
+        text = atlas.localizedField("CATALOG_TEXT_ACCEPT_ILLIDAN_S_GIFT_AND_INTERACT_WITH"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_ACCEPT_ILLIDAN_S_GIFT_AND_INTERACT_WITH") },
     -- https://warcraft.wiki.gg/wiki/Renown_(Shadowlands)#Necrolord
     -- https://worldofwarcraft.blizzard.com/en-gb/news/23691032/new-covenant-mounts-coming-in-chains-of-domination
     [1484] = { spell = 353856, kind = "Добыча", key = "progress", subtype = "Известность", covenant = 3, renown = 45 },
@@ -1451,8 +1386,7 @@ atlas.directMountGrants = {
     -- https://news.blizzard.com/en-us/article/24316983/last-call-to-pre-purchase-craft-new-adventures-with-d-d-world-of-warcraft
     [3133] = { spell = 1311627, kind = "Акция", key = "promotion", state = "unknown",
         source = { "Промоакция", "Promotion" },
-        text = "Код входит в печатные специздания D&D: World of Warcraft. Тираж ограничен.\nДля активации нужны учётная запись Blizzard, лицензия WoW и активная подписка.\nПредзаказ на D&D Beyond завершился 17 ноября 2026 года.",
-        englishText = "The code comes with limited-run D&D: World of Warcraft print special editions.\nTo redeem it, you need a Blizzard account, a WoW license and an active subscription.\nThe D&D Beyond preorder ended on November 17, 2026." },
+        text = atlas.localizedField("CATALOG_TEXT_THE_CODE_COMES_WITH_LIMITED_RUN_D"), englishText = atlas.localeText("enUS", "CATALOG_TEXT_THE_CODE_COMES_WITH_LIMITED_RUN_D") },
 }
 
 for _, id in ipairs({ 1357, 1369, 1388, 1399 }) do
@@ -1473,10 +1407,10 @@ classLevelGrant({
     [367] = 73629, [368] = 73630, [1046] = 270562, [1047] = 270564, [1225] = 290608,
     [1568] = 363613, [2233] = 453785,
 }, { "Паладин", "Paladin", "Старинное", "Legacy", "Задание.", "Quest" },
-    "Открывается при повышении уровня паладина подходящей расы.",
-    "Unlocked by leveling a paladin of the appropriate race.")
+    atlas.localizedField("CATALOG_CLASS_PALADIN"),
+    atlas.localeText("enUS", "CATALOG_CLASS_PALADIN"))
 classLevelGrant({ [17] = 5784, [83] = 23161 }, { "Класс: чернокнижник", "Class: Warlock" },
-    "Открывается при повышении уровня чернокнижника.", "Unlocked by leveling a warlock.")
+    atlas.localizedField("CATALOG_CLASS_WARLOCK"), atlas.localeText("enUS", "CATALOG_CLASS_WARLOCK"))
 
 -- The exact journal amount and seller delimit each missing price link.
 do
@@ -1778,7 +1712,7 @@ for mountID in pairs(atlas.periodicQuestChains) do atlas.questFrequencies[mountI
 
 -- Reviewed acquisition types and details for incomplete journal entries.
 local shopSource = { "Внутриигровой магазин", "In-Game Shop" }
-local standaloneShop = { "Продаётся отдельно в магазине Battle.net.", "Sold separately in the Battle.net Shop." }
+local standaloneShop = { atlas.localizedField("CATALOG_SHOP_STANDALONE"), atlas.localeText("enUS", "CATALOG_SHOP_STANDALONE") }
 atlas.standaloneShopSource = standaloneShop
 
 -- Edition rewards also sold separately. This does not track current stock or prices.
@@ -1795,14 +1729,12 @@ atlas.editionShopOffers = {
 -- https://worldofwarcraft.blizzard.com/en-us/news/24242435
 local outlandPacks = {
     native = { "Событие: Burning Crusade Classic", "Промоакция: Burning Crusade Classic", "Promotion: Burning Crusade Classic" },
-    source = "Входит в героический и эпический комплекты Запределья.",
-    englishSource = "Included in the Outland Heroic Pack and the Outland Epic Pack.",
+    source = atlas.localizedField("CATALOG_SOURCE_INCLUDED_IN_THE_OUTLAND_HEROIC_PACK_AND"), englishSource = atlas.localeText("enUS", "CATALOG_SOURCE_INCLUDED_IN_THE_OUTLAND_HEROIC_PACK_AND"),
 }
 -- https://worldofwarcraft.blizzard.com/en-us/news/24177508
 local pandariaPacks = {
     native = { "Промоакция: Mists of Pandaria Classic", "Promotion: Mists of Pandaria Classic" },
-    source = "Входит в «Зараженный ша героический комплект» и «Зараженный ша эпический комплект».",
-    englishSource = "Included in the Sha-Infused Heroic Pack and the Sha-Infused Epic Pack.",
+    source = atlas.localizedField("CATALOG_SOURCE_INCLUDED_IN_THE_SHA_INFUSED_HEROIC_PACK"), englishSource = atlas.localeText("enUS", "CATALOG_SOURCE_INCLUDED_IN_THE_SHA_INFUSED_HEROIC_PACK"),
 }
 local function classicPackReward(spell, packs)
     return { spell = spell, replacesKind = "Акция", alternateKind = "Событие", kind = "Магазин",
@@ -1813,7 +1745,7 @@ local alteracAchievement = {
     'Достижение: "А вот раньше на Альтераке..."\nКатегория: Альтеракская долина',
     "Achievement: Alterac Valley of Olde\nCategory: Alterac Valley",
 }
-local korrakSource = "Задание: Месть Коррака\nЗона: Альтеракская долина\nТребуется: заработать 200 искаженных временем знаков на поле боя."
+local korrakSource = atlas.L("SOURCE_KORRAKS_REVENGE")
 
 -- The anniversary world bosses have separate daily loot flags. Quest 60215
 -- is the weekly turn-in for defeating all three, not their loot lockout.
@@ -1862,9 +1794,9 @@ local function sourceRequirement(spell, detail, replacesSource)
     local rewardToken = ("{item:%d}"):format(detail.reward.item)
     return { spell = spell, replacesKind = detail.replacesKind or "Исследование", kind = detail.kind or "Исследование",
         requirements = detail, replacesSource = replacesSource or { "Зона: " .. detail.place, "Zone: " .. detail.englishPlace },
-        source = "Зона: " .. detail.place .. "\nТребуется: " .. detail.condition .. "\nНаграда: " .. rewardToken,
-        englishSource = "Zone: " .. detail.englishPlace .. "\nRequires: " .. detail.englishCondition
-            .. "\nReward: " .. rewardToken,
+        source = atlas.localizedField("CATALOG_SOURCE_REQUIREMENTS"):format(
+            useEnglishNames and detail.englishPlace or detail.place, detail.condition, rewardToken),
+        englishSource = atlas.localeText("enUS", "CATALOG_SOURCE_REQUIREMENTS", detail.englishPlace, detail.englishCondition, rewardToken),
     }
 end
 local covenantQuestRegions = {
@@ -1878,19 +1810,20 @@ local function covenantQuestReward(spell, item, quest, covenant, renown, origina
     local name, englishName, place, englishPlace = unpack(covenantQuestRegions[covenant])
     local russian = "Ковенант: " .. name .. "\nЗона: " .. place
     local english = "Covenant: " .. englishName .. "\nZone: " .. englishPlace
-    local russianRequirement = renown and ("\nИзвестность: " .. renown) or ""
-    local englishRequirement = renown and ("\nRenown: " .. renown) or ""
+    local requirement = renown and atlas.localizedField("CATALOG_RENOWN_SUFFIX"):format(renown) or ""
+    local englishRequirement = renown and atlas.localeText("enUS", "CATALOG_RENOWN_SUFFIX", renown) or ""
     return { spell = spell, item = item, quests = { quest }, kind = "Квест",
         replacesKind = originalKind or "Добыча", replacesSource = { russian, english },
-        source = "Задание: " .. link .. "\n" .. russian .. russianRequirement,
-        englishSource = "Quest: " .. link .. "\n" .. english .. englishRequirement }
+        source = atlas.localizedField("CATALOG_COVENANT_QUEST"):format(link,
+            useEnglishNames and englishName or name, useEnglishNames and englishPlace or place) .. requirement,
+        englishSource = atlas.localeText("enUS", "CATALOG_COVENANT_QUEST", link, englishName, englishPlace) .. englishRequirement }
 end
 
 -- https://www.wowhead.com/item=180727/shimmermist-runner
 -- https://www.wowhead.com/npc=171767/shizgher
 local function shimmermistRunnerSource()
-    local condition = "Следуй по синим фонарям лабиринта. В конце ждёт {npcID:171767}. Победи его и взаимодействуй с бегуном."
-    local englishCondition = "Follow the blue lanterns through the maze, defeat {npcID:171767}, and interact with the runner."
+    local condition = atlas.localizedField("CATALOG_SHIMMERMIST_RUNNER")
+    local englishCondition = atlas.localeText("enUS", "CATALOG_SHIMMERMIST_RUNNER")
     local detail = sourceRequirement(332252, {
         npc = 171767, name = "Шизгер", englishName = "Shizgher",
         place = "Арденвельд", englishPlace = "Ardenweald", replacesKind = "Добыча",
@@ -1899,8 +1832,8 @@ local function shimmermistRunnerSource()
         reward = { item = 180727, name = "Мерцающий туманный бегун", englishName = "Shimmermist Runner" },
     }, { "Область: чащоба Туманной Завесы\nЗона: Арденвельд", "Area: Mistveil Tangle\nZone: Ardenweald" })
     detail.alternateKind = "Журнал"
-    detail.source = "Область: Чащоба Туманной Завесы\n" .. detail.source
-    detail.englishSource = "Area: Mistveil Tangle\n" .. detail.englishSource
+    detail.source = atlas.localizedField("CATALOG_SHIMMERMIST_AREA") .. detail.source
+    detail.englishSource = atlas.localeText("enUS", "CATALOG_SHIMMERMIST_AREA") .. detail.englishSource
     return detail
 end
 
@@ -1909,8 +1842,8 @@ local function primalEggSource(spell)
     local russian = "Источник: треснутое древнее яйцо"
     local english = "Drop: Cracked Primal Egg"
     return { spell = spell, kind = "Добыча", replacesKind = "Добыча", replacesSource = { russian, english },
-        source = russian .. "\nЗона: Остров Великанов",
-        englishSource = english .. "\nZone: Isle of Giants" }
+        source = atlas.localizedField("CATALOG_PRIMAL_EGG"),
+        englishSource = atlas.localeText("enUS", "CATALOG_PRIMAL_EGG") }
 end
 
 -- https://www.wowhead.com/guide/garrisons/garrison-invasions
@@ -1923,10 +1856,8 @@ local function invasionSpoils(spell)
     return { spell = spell, kind = "Добыча", replacesKind = "Добыча",
         replacesSource = { "Источник: забытые припасы налетчика", "Drop: Invader's Forgotten Treasure" },
         weeklyRewardQuests = invasionGoldQuests,
-        source = "Золото — {item:116980}"
-            .. "\nПлатина — {item:122163}",
-        englishSource = "Gold — {item:116980}"
-            .. "\nPlatinum — {item:122163}",
+        source = atlas.localizedField("CATALOG_INVASION_SPOILS"),
+        englishSource = atlas.localeText("enUS", "CATALOG_INVASION_SPOILS"),
     }
 end
 
@@ -1944,8 +1875,7 @@ local function chinaPurchase(spell, kind, source, englishSource)
     return detail
 end
 local function chinaTrade(spell)
-    return chinaPurchase(spell, "Покупка", "Проверь аукцион китайского сервера. Предмет маунта можно купить за золото, если другой игрок выставил его на продажу.",
-        "Check the Auction House on a mainland Chinese realm. You can buy the mount item for gold if another player has listed one.")
+    return chinaPurchase(spell, "Покупка", atlas.localizedField("CATALOG_CHINA_AUCTION"), atlas.localeText("enUS", "CATALOG_CHINA_AUCTION"))
 end
 local retiredRecruit = { "Пригласи друга", "Recruit-a-Friend" }
 local retiredScroll = { "Промоакция: Свиток воскрешения", "Promotion: Scroll of Resurrection" }
@@ -1956,12 +1886,8 @@ local retiredScroll = { "Промоакция: Свиток воскрешени
 local function necrorayEggSource(spell)
     return { spell = spell, kind = "Добыча", replacesKind = "Добыча",
         replacesSource = { "Источник: сочащееся яйцо некроската", "Drop: Oozing Necroray Egg" },
-        source = "Зона: Малдраксус\nБери задания-призывы в обители своего ковенанта.\n"
-            .. "{item:181732} — за призывы в Малдраксусе.\n"
-            .. "{item:181733} — за «Испытания Малдраксуса» или «Буря в Утробе».",
-        englishSource = "Zone: Maldraxxus\nPick up Callings in your Covenant Sanctum.\n"
-            .. "{item:181732} — from Maldraxxus Callings.\n"
-            .. "{item:181733} — from Challenges in Maldraxxus or Storm the Maw." }
+        source = atlas.localizedField("CATALOG_NECRORAY_EGG"),
+        englishSource = atlas.localeText("enUS", "CATALOG_NECRORAY_EGG") }
 end
 
 -- These journal labels name the mount. Its source is the creature that grants it.
@@ -1972,8 +1898,9 @@ local function namedDropSource(id, spell, journalName)
             "Источник: " .. journalName .. "\nЗона: " .. npc.place,
             "Drop: " .. atlas.englishNames[id] .. "\nZone: " .. npc.englishPlace,
         },
-        source = "Источник: " .. npc.boss .. "\nЗона: " .. npc.place,
-        englishSource = "Drop: " .. npc.englishBoss .. "\nZone: " .. npc.englishPlace }
+        source = atlas.localizedField("CATALOG_NAMED_DROP"):format(
+            useEnglishNames and npc.englishBoss or npc.boss, useEnglishNames and npc.englishPlace or npc.place),
+        englishSource = atlas.localeText("enUS", "CATALOG_NAMED_DROP", npc.englishBoss, npc.englishPlace) }
 end
 
 -- https://news.blizzard.com/ru-ru/article/24315206/vstrette-30-letie-battle-net-s-vernuvshimisya-hitami
@@ -1981,8 +1908,7 @@ end
 local function explorerBundle(spell)
     return { spell = spell, replacesKind = "Акция", kind = "Акция",
         replacesSource = { "Пригласи друга", "Recruit-a-Friend", "Recruit A Friend" },
-        source = "Праздничный набор World of Warcraft в магазине Battle.net до 5 января 2027 г.",
-        englishSource = "World of Warcraft Celebration Bundle in the Battle.net Shop through January 5, 2027." }
+        source = atlas.localizedField("CATALOG_SOURCE_WORLD_OF_WARCRAFT_CELEBRATION_BUNDLE_IN_THE"), englishSource = atlas.localeText("enUS", "CATALOG_SOURCE_WORLD_OF_WARCRAFT_CELEBRATION_BUNDLE_IN_THE") }
 end
 
 atlas.journalSourceDetails = {
@@ -2000,35 +1926,30 @@ atlas.journalSourceDetails = {
     -- The journal lists the egg rather than the rare that drops it.
     -- https://warcraft.wiki.gg/wiki/Zenet_Avis
     [1672] = { spell = 385266, kind = "Рарка", replacesKind = "Добыча",
-        source = "Источник: Зенет Авис\nЗона: Равнины Он'ары",
-        englishSource = "Drop: Zenet Avis\nZone: Ohn'ahran Plains" },
+        source = atlas.localizedField("CATALOG_SOURCE_DROP_ZENET_AVIS_NZONE_OHN_AHRAN_PLAINS"), englishSource = atlas.localeText("enUS", "CATALOG_SOURCE_DROP_ZENET_AVIS_NZONE_OHN_AHRAN_PLAINS") },
     -- Previous Trading Post rotations; only C_PerksProgram confirms a current offer.
     -- https://worldofwarcraft.blizzard.com/en-us/news/24022618
     -- https://worldofwarcraft.blizzard.com/en-us/news/24295383
     -- https://worldofwarcraft.blizzard.com/en-gb/news/24294061
-    [224] = promotionReward(49322, "Торговая лавка", "Торговая лавка", "Trading Post", retiredRecruit),
-    [440] = promotionReward(107516, "Торговая лавка", "Торговая лавка", "Trading Post", retiredScroll),
-    [441] = promotionReward(107517, "Торговая лавка", "Торговая лавка", "Trading Post", retiredScroll),
-    [454] = promotionReward(171847, "Торговая лавка", "Торговая лавка", "Trading Post", retiredRecruit),
-    [1947] = promotionReward(428067, "Торговая лавка", "Торговая лавка", "Trading Post"),
+    [224] = promotionReward(49322, "Торговая лавка", atlas.localizedField("SOURCE_TRADING_POST"), atlas.localeText("enUS", "SOURCE_TRADING_POST"), retiredRecruit),
+    [440] = promotionReward(107516, "Торговая лавка", atlas.localizedField("SOURCE_TRADING_POST"), atlas.localeText("enUS", "SOURCE_TRADING_POST"), retiredScroll),
+    [441] = promotionReward(107517, "Торговая лавка", atlas.localizedField("SOURCE_TRADING_POST"), atlas.localeText("enUS", "SOURCE_TRADING_POST"), retiredScroll),
+    [454] = promotionReward(171847, "Торговая лавка", atlas.localizedField("SOURCE_TRADING_POST"), atlas.localeText("enUS", "SOURCE_TRADING_POST"), retiredRecruit),
+    [1947] = promotionReward(428067, "Торговая лавка", atlas.localizedField("SOURCE_TRADING_POST"), atlas.localeText("enUS", "SOURCE_TRADING_POST")),
     -- https://eu.shop.battle.net/en-us/product/warcraft-remastered-battle-chest
-    [1193] = promotionReward(281554, "Магазин", "Входит в Warcraft Remastered Battle Chest.",
-        "Included in the Warcraft Remastered Battle Chest."),
+    [1193] = promotionReward(281554, "Магазин", atlas.localizedField("CATALOG_OFFER_281554"), atlas.localeText("enUS", "CATALOG_OFFER_281554")),
     -- https://eu.shop.battle.net/en-us/product/wow-classic-dark-portal-pack
     -- https://eu.shop.battle.net/en-gb/product/world-of-warcraft-mount-viridian-phase-hunter
-    [1444] = promotionReward(346136, "Магазин", "Входит в Anniversary Dark Portal Pack для Burning Crusade Classic. " .. standaloneShop[1],
-        "Included in the Burning Crusade Classic Anniversary Dark Portal Pack. " .. standaloneShop[2]),
+    [1444] = promotionReward(346136, "Магазин", atlas.localizedField("CATALOG_OFFER_346136") .. standaloneShop[1], atlas.localeText("enUS", "CATALOG_OFFER_346136") .. standaloneShop[2]),
     -- https://eu.shop.battle.net/en-us/product/world-of-warcraft-mount-sapphire-skyblazer
     [1456] = promotionReward(347812, "Магазин", unpack(standaloneShop)),
     -- https://news.blizzard.com/en-gb/article/23732452
-    [1513] = promotionReward(356488, "Акция", "В Hearthstone пройди пролог режима «Наемники» и начни выполнять поручение.",
-        "Complete the Mercenaries prologue in Hearthstone and start a Bounty."),
+    [1513] = promotionReward(356488, "Акция", atlas.localizedField("CATALOG_OFFER_356488"), atlas.localeText("enUS", "CATALOG_OFFER_356488")),
     -- Unbound Retail item 227362 remained tradable after the 2025 box.
     -- https://www.wowhead.com/item=227362  https://news.17173.com/content/02042026/172858171.shtml
     [2255] = chinaTrade(459784),
     -- https://www.warcraftmounts.com/mounts/voidforgedoverseer.php
-    [2612] = chinaPurchase(1243589, "Магазин", "Маунт продаётся в китайском магазине Battle.net.",
-        "Sold in the mainland Chinese Battle.net Shop."),
+    [2612] = chinaPurchase(1243589, "Магазин", atlas.localizedField("CATALOG_OFFER_1243589"), atlas.localeText("enUS", "CATALOG_OFFER_1243589")),
     -- https://www.wowhead.com/item=269012  https://www.wowhead.com/item=269640
     -- https://news.17173.com/content/04252026/095736375.shtml
     [2949] = chinaTrade(1284679),
@@ -2036,20 +1957,16 @@ atlas.journalSourceDetails = {
     -- https://gl.ali213.net/html/2026-3/1751697.html  https://www.wowhead.com/item=276245
     [3044] = chinaTrade(1299156),
     -- https://worldofwarcraft.blizzard.com/en-us/news/24245217
-    [2567] = promotionReward(1234303, "Магазин", "Входит в Midnight Epic Edition.", "Included in the Midnight Epic Edition."),
-    [2568] = promotionReward(1234305, "Магазин", "Входит в Midnight Heroic Edition и Epic Edition.",
-        "Included in the Midnight Heroic and Epic Editions."),
-    [2598] = promotionReward(1239138, "Магазин", "Входит в Midnight Epic Edition.", "Included in the Midnight Epic Edition."),
+    [2567] = promotionReward(1234303, "Магазин", atlas.localizedField("CATALOG_OFFER_1234303"), atlas.localeText("enUS", "CATALOG_OFFER_1234303")),
+    [2568] = promotionReward(1234305, "Магазин", atlas.localizedField("CATALOG_OFFER_1234305"), atlas.localeText("enUS", "CATALOG_OFFER_1234305")),
+    [2598] = promotionReward(1239138, "Магазин", atlas.localizedField("CATALOG_OFFER_1234303"), atlas.localeText("enUS", "CATALOG_OFFER_1234303")),
     -- https://worldofwarcraft.blizzard.com/en-us/forever
     -- https://worldofwarcraft.blizzard.com/en-us/news/24301508
-    [3107] = promotionReward(1309109, "Магазин", "Входит в Skyborne Heroic Pack и Epic Pack для WoW: Forever.",
-        "Included in the Skyborne Heroic and Epic Packs for WoW: Forever."),
-    [3125] = promotionReward(1309376, "Магазин", "Входит в Skyborne Epic Pack для WoW: Forever.",
-        "Included in the Skyborne Epic Pack for WoW: Forever."),
+    [3107] = promotionReward(1309109, "Магазин", atlas.localizedField("CATALOG_OFFER_1309109"), atlas.localeText("enUS", "CATALOG_OFFER_1309109")),
+    [3125] = promotionReward(1309376, "Магазин", atlas.localizedField("CATALOG_OFFER_1309376"), atlas.localeText("enUS", "CATALOG_OFFER_1309376")),
     -- The mount journal names the anniversary; the reward is achievement 40976.
     [2261] = { spell = 463133, replacesKind = "Событие", kind = "Достижение",
-        source = "Достижение: Славные двадцать лет\nСобытие: Годовщина WoW",
-        englishSource = "Achievement: A Cool Twenty Years\nWorld Event: WoW Anniversary" },
+        source = atlas.localizedField("CATALOG_SOURCE_ACHIEVEMENT_A_COOL_TWENTY_YEARS_NWORLD_EVENT"), englishSource = atlas.localeText("enUS", "CATALOG_SOURCE_ACHIEVEMENT_A_COOL_TWENTY_YEARS_NWORLD_EVENT") },
     [616] = invasionSpoils(171624),
     [626] = invasionSpoils(171635),
     [642] = invasionSpoils(171836),
@@ -2058,18 +1975,16 @@ atlas.journalSourceDetails = {
         replacesSource = { "Trainer: Death Knight" } },
     -- https://www.wowhead.com/spell=73630/summon-great-exarchs-elekk
     [368] = { spell = 73630, replacesKind = "Квест", kind = "Класс",
-        source = "Классовый транспорт паладина-дренея." },
+        source = atlas.localizedField("SOURCE_DRAENEI_PALADIN"), englishSource = atlas.localeText("enUS", "SOURCE_DRAENEI_PALADIN") },
     [538] = primalEggSource(138641),
     [539] = primalEggSource(138642),
     [540] = primalEggSource(138643),
     -- https://www.wowhead.com/guide/reins-of-the-long-forgotten-hippogryph-mount
     [802] = sourceRequirement(215159, {
         name = "Эфемерный кристалл", englishName = "Ephemeral Crystal", place = "Азсуна", englishPlace = "Azsuna",
-        respawn = { min = 120, max = 480, condition = "Время до появления следующего набора из пяти кристаллов." },
-        condition = "Первым активируй пять разных эфемерных кристаллов за восемь часов с момента первого и не погибни.",
-        englishCondition = "Be the first to activate five different Ephemeral Crystals within eight hours of the first without dying.",
-        guarantee = { condition = "Поводья получает тот, кто первым активирует пять кристаллов в срок и не погибнет.",
-            englishCondition = "The reins go to the first player who activates five crystals in time without dying." },
+        respawn = { min = 120, max = 480, condition = atlas.L("SOURCE_RESPAWN_CRYSTALS") },
+        condition = atlas.localizedField("CATALOG_CONDITION_BE_THE_FIRST_TO_ACTIVATE_FIVE_DIFFERENT"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_BE_THE_FIRST_TO_ACTIVATE_FIVE_DIFFERENT"),
+        guarantee = { condition = atlas.localizedField("CATALOG_CONDITION_THE_REINS_GO_TO_THE_FIRST_PLAYER"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_THE_REINS_GO_TO_THE_FIRST_PLAYER") },
         reward = { item = 138258, name = "Поводья давно брошенного гиппогрифа", englishName = "Reins of the Long-Forgotten Hippogryph" },
     }),
     -- Nazjatar's two faction paragon caches, linked to item 169198 by Rarity CE.
@@ -2077,8 +1992,7 @@ atlas.journalSourceDetails = {
     [1237] = { spell = 294038, kind = "Добыча", replacesKind = "Добыча",
         replacesSource = { "Источник: припасы анкоа\nИсточник: припасы Освобожденных",
             "Drop: Ankoan Supplies\nDrop: Unshackled Supplies" },
-        source = "Альянс\nИсточник: припасы анкоа\nЗона: Назжатар\n\nОрда\nИсточник: припасы Освобожденных\nЗона: Назжатар",
-        englishSource = "Alliance\nDrop: Ankoan Supplies\nZone: Nazjatar\n\nHorde\nDrop: Unshackled Supplies\nZone: Nazjatar" },
+        source = atlas.localizedField("CATALOG_SOURCE_ALLIANCE_NDROP_ANKOAN_SUPPLIES_NZONE_NAZJATAR_N"), englishSource = atlas.localeText("enUS", "CATALOG_SOURCE_ALLIANCE_NDROP_ANKOAN_SUPPLIES_NZONE_NAZJATAR_N") },
     -- Blizzard 23873404 corrected the mount reward to the battleground bonus objective.
     -- https://www.wowhead.com/quest=63953/korraks-revenge
     [1285] = { spell = 306421, quests = { 63953 }, replacesKind = "Достижение", kind = "Квест",
@@ -2095,10 +2009,8 @@ atlas.journalSourceDetails = {
     -- https://www.wowhead.com/news/visions-of-nzoth-mount-preview-elusive-quickhoof-302589
     [1324] = sourceRequirement(316493, {
         npc = 162681, name = "Неуловимый быстроног", englishName = "Elusive Quickhoof", place = "Вол'дун", englishPlace = "Vol'dun",
-        condition = "Купи {item:161128} у торговца едой. Твоя цель — {npcID:162681}. Покорми его.",
-        englishCondition = "Buy {item:161128} from a food vendor and feed it to the {npcID:162681}.",
-        guarantee = { condition = "Поводья отдаст {npcID:162681}, если покормить его: {item:161128}.",
-            englishCondition = "You receive the reins when you find the {npcID:162681} and feed it {item:161128}." },
+        condition = atlas.localizedField("CATALOG_CONDITION_BUY_ITEM_161128_FROM_A_FOOD_VENDOR"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_BUY_ITEM_161128_FROM_A_FOOD_VENDOR"),
+        guarantee = { condition = atlas.localizedField("CATALOG_CONDITION_YOU_RECEIVE_THE_REINS_WHEN_YOU_FIND"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_YOU_RECEIVE_THE_REINS_WHEN_YOU_FIND") },
         reward = { item = 174860, name = "Поводья неуловимого быстронога", englishName = "Reins of the Elusive Quickhoof" },
     }),
     [1360] = shimmermistRunnerSource(),
@@ -2111,8 +2023,7 @@ atlas.journalSourceDetails = {
     -- https://www.wowhead.com/object=356818/penitence-of-purity
     [1395] = { spell = 334386, kind = "Добыча", replacesKind = "Добыча", alternateKind = "Журнал",
         replacesSource = { "Ковенант: кирии\nЗона: Бастион", "Covenant: Kyrian\nZone: Bastion" },
-        source = "Сокровище: Покаяние Чистоты\nЗона: Бастион\nКовенант: кирии",
-        englishSource = "Treasure: Penitence of Purity\nZone: Bastion\nCovenant: Kyrian" },
+        source = atlas.localizedField("CATALOG_SOURCE_TREASURE_PENITENCE_OF_PURITY_NZONE_BASTION_NCOVENANT"), englishSource = atlas.localeText("enUS", "CATALOG_SOURCE_TREASURE_PENITENCE_OF_PURITY_NZONE_BASTION_NCOVENANT") },
     -- Kyrian chapters 4 and 7: https://www.wowhead.com/guide/kyrian-covenant-campaign-story-rewards
     [1396] = covenantQuestReward(334391, 180763, 58181, "kyrian", 8),
     -- https://www.wowhead.com/quest=61697/a-new-age
@@ -2122,20 +2033,16 @@ atlas.journalSourceDetails = {
     [1414] = sourceRequirement(339588, {
         kind = "Взаимодействие", replacesKind = "Добыча", npc = 173468,
         name = "Мертвая Савраска", englishName = "Dead Blanchy", place = "Ревендрет", englishPlace = "Revendreth",
-        condition = "Тебя ждёт {npcID:173468}. Сделай шесть подношений, по одному в день. Для последнего принеси {item:179271} ×3. Дни могут идти с перерывами.",
-        englishCondition = "Make six offerings to {npcID:173468}, one per day. Bring {item:179271} ×3 for the final offering. The days do not have to be consecutive.",
-        guarantee = { condition = "{npcID:173468} отдаст поводья за {item:179271} ×3 после пяти предыдущих ежедневных подношений.",
-            englishCondition = "{npcID:173468} gives you the reins for {item:179271} ×3 after the first five daily offerings." },
+        condition = atlas.localizedField("CATALOG_CONDITION_MAKE_SIX_OFFERINGS_TO_NPCID_173468_ONE"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_MAKE_SIX_OFFERINGS_TO_NPCID_173468_ONE"),
+        guarantee = { condition = atlas.localizedField("CATALOG_CONDITION_NPCID_173468_GIVES_YOU_THE_REINS_FOR"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_NPCID_173468_GIVES_YOU_THE_REINS_FOR") },
         reward = { item = 182614, name = "Поводья Савраски", englishName = "Blanchy's Reins" },
     }, { "NPC: мертвая Савраска\nЗона: Ревендрет", "NPC: Dead Blanchy\nZone: Revendreth" }),
     -- https://news.blizzard.com/en-us/article/23891317/dragonflight-mounts-pets-and-more-await-in-the-dragon-isles
     [1469] = sourceRequirement(350219, {
         kind = "Взаимодействие", replacesKind = "Добыча", npc = 199010,
         name = "Усиленная улитка", englishName = "Empowered Snail", place = "Берега Пробуждения", englishPlace = "The Waking Shores",
-        condition = "Добудь {item:201883}. Твоя цель в лаве — {npcID:199010}. Принеси ей панцирь.",
-        englishCondition = "Obtain an {item:201883} and bring it to the {npcID:199010} in the lava.",
-        guarantee = { condition = "Панцирь может уронить {npcID:193138}. Маунта выдаст {npcID:199010}, когда завершишь взаимодействие с ней.",
-            englishCondition = "A {npcID:193138} can drop the shell. Complete the interaction with the {npcID:199010} to receive the mount." },
+        condition = atlas.localizedField("CATALOG_CONDITION_OBTAIN_AN_ITEM_201883_AND_BRING_IT"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_OBTAIN_AN_ITEM_201883_AND_BRING_IT"),
+        guarantee = { condition = atlas.localizedField("CATALOG_CONDITION_A_NPCID_193138_CAN_DROP_THE_SHELL"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_A_NPCID_193138_CAN_DROP_THE_SHELL") },
         reward = { item = 192777, name = "Магмапанцирь", englishName = "Magmashell" },
     }, { "Предмет: пустой магмовый панцирь\nЗона: Берега Пробуждения", "Item: Empty Magma Shell\nZone: The Waking Shores" }),
     -- Alternate final rewards: quest63490 for paladins, quest65653 for other classes.
@@ -2144,7 +2051,7 @@ atlas.journalSourceDetails = {
         'Задание: "Рыцарь крови"\nЗона: Призрачные земли\n\nЗадание: "Слава син\'дорай"\nЗона: Призрачные земли',
         "Quest: Blood Knight\nZone: Ghostlands\n\nQuest: Victory for the Sin'dorei\nZone: Ghostlands",
         'Quest: "Blood Knight"\nZone: Ghostlands\n\nQuest: "Victory for the Sin\'dorei"\nZone: Ghostlands',
-    }, source = "Задание: {quest:63490} — для паладинов\nЗона: Призрачные земли\n\nЗадание: {quest:65653} — для остальных классов\nЗона: Призрачные земли" },
+    }, source = atlas.localizedField("SOURCE_GHOSTLANDS_QUEST"), englishSource = atlas.localeText("enUS", "SOURCE_GHOSTLANDS_QUEST") },
     -- The journal names the start of Lizi's chain; quest 71209 gives the mount.
     -- https://www.wowhead.com/quest=71196/to-tame-a-thunderspine
     [1639] = { spell = 374247, quests = { 71196 }, replacesSource = {
@@ -2154,18 +2061,12 @@ atlas.journalSourceDetails = {
     -- https://worldofwarcraft.blizzard.com/en-gb/recruit-a-friend
     [1698] = { spell = 400733, replacesKind = "Магазин", kind = "Акция",
         replacesSource = { "Пригласи друга", "Recruit-a-Friend", "Внутриигровой магазин", "In-Game Shop" },
-        source = "Пригласи друга" },
+        source = atlas.localizedField("SOURCE_RECRUIT_A_FRIEND"), englishSource = atlas.localeText("enUS", "SOURCE_RECRUIT_A_FRIEND") },
     -- https://warcraft-secrets.com/guides/naxxramas-ancient-secrets
     [1774] = { spell = 413922, kind = "Добыча", replacesKind = "Добыча", finalRewardItem = 206585,
         replacesSource = { "Открытие: Отвага\nЗона: Наксрамас", "Discovery: Valiance\nLocation: Naxxramas" },
-        source = "Зона: Наксрамас\nОткрой тайны Наксрамаса и войди в рейд на 10 игроков."
-            .. "\n{npcID:206572} продаёт {item:208068} за 30 × {item:206576}. Скорми яблоко коню: {npcID:206712}."
-            .. "\nКристаллом повиновения возьми под контроль ученика и подведи его к коню."
-            .. "\nВ зале босса ждёт {npcID:16061}. Приведи туда ученика верхом на коне, отпусти его и победи обоих. Забери поводья у босса.",
-        englishSource = "Zone: Naxxramas\nUnlock the secrets of Naxxramas and enter the 10-player raid."
-            .. "\nBuy a {item:208068} from {npcID:206572} for 30 × {item:206576} and offer it to {npcID:206712}."
-            .. "\nUse an Obedience Crystal to control a Death Knight Understudy and lead it to the horse."
-            .. "\nBring the rider back to {npcID:16061}, release the understudy and defeat them both. Loot the reins from the boss." },
+        source = atlas.localizedField("CATALOG_NAXXRAMAS_HORSE"),
+        englishSource = atlas.localeText("enUS", "CATALOG_NAXXRAMAS_HORSE") },
     -- https://shop.battle.net/product/world-of-warcraft-mount-runebound-firelord
     [1812] = { spell = 424009, replacesKind = "Акция", kind = "Магазин",
         replacesSource = { "Промоакция: Cataclysm Classic", "Promotion: Cataclysm Classic" },
@@ -2176,47 +2077,45 @@ atlas.journalSourceDetails = {
     -- https://www.wowhead.com/guide/secrets/ratts-revenge-incognitro-felcycle-guide
     [1943] = { spell = 428013, replacesKind = "Событие", kind = "Исследование", finalRewardItem = 229348,
         replacesSource = { "Событие: 20-я годовщина World of Warcraft?", "World Event: WoW's 20th Anniversary?" },
-        source = "Головоломки «Месть Раттс»\nВыбери звание «Детектив». В {zone:2339:Дорногале} тебя ждёт {npcID:230042}. Поговори с ней, чтобы начать «Поиски Раттс». После девятой головоломки забери {item:229348} из сундука.",
-        englishSource = "Ratts' Revenge puzzles\nUse the Detective title and speak to the {npcID:230042} in {zone:2339} to start Ratts' Race. After the ninth puzzle, collect {item:229348} from the chest." },
+        source = atlas.localizedField("CATALOG_SOURCE_RATTS_REVENGE_PUZZLES_NUSE_THE_DETECTIVE_TITLE"), englishSource = atlas.localeText("enUS", "CATALOG_SOURCE_RATTS_REVENGE_PUZZLES_NUSE_THE_DETECTIVE_TITLE") },
     [1948] = { spell = 428068, replacesKind = "Торговец", kind = "Квест", finalRewardItem = 211089, replacesSource = {
         "Зона: видение Штормграда (возвращение)\nЗона: видение Оргриммара (возвращение)",
         "Zone: Vision of Stormwind (Revisited)\nZone: Vision of Orgrimmar (Revisited)",
     } },
     -- Blizzard 24295383 confirms the Trading Post route, without a current offer.
     [1958] = { spell = 431360, replacesKind = "Журнал", kind = "Торговая лавка", replacesSource = { "" },
-        source = "Предмет: |cffffd200|Hitem:212229|h[Поводья сумеречного небесного хищника]|h|r" },
+        source = atlas.localizedField("SOURCE_TWILIGHT_SKY_PROWLER"), englishSource = atlas.localeText("enUS", "SOURCE_TWILIGHT_SKY_PROWLER") },
     -- ATT: five runekeys lead to quest85811 and item232639.
     -- https://github.com/ATTWoWAddon/AllTheThings/blob/b2d15612a1319d450ffe844ee6b9ef708aa9d2c9/.contrib/.db/standard/02%20-%20Outdoor%20Zones/15%20Khaz%20Algar/Siren%20Isle/Seafury%20Tempest%20(Storm).lua
     [2322] = { spell = 471562, replacesKind = "Журнал", kind = "Квест",
         replacesSource = { "Зона: остров Сирен", "Zone: Siren Isle" },
-        source = "Во время шторма используй пять разных рунных ключей в {zone:2375:Забытом хранилище} на {zone:2369:острове Сирен}. Когда оживёт {npcID:233582}, выполни его задание.\nПредмет: |cffffd200|Hitem:232639|h[Трайир Очи Сирены]|h|r",
-        englishSource = "During the storm, use five different runekeys in the {zone:2375:Forgotten Vault} on {zone:2369}. When {npcID:233582} awakens, complete his quest.\nItem: |cffffd200|Hitem:232639|h[Thrayir, Eyes of the Siren]|h|r" },
+        source = atlas.localizedField("CATALOG_SOURCE_DURING_THE_STORM_USE_FIVE_DIFFERENT_RUNEKEYS"), englishSource = atlas.localeText("enUS", "CATALOG_SOURCE_DURING_THE_STORM_USE_FIVE_DIFFERENT_RUNEKEYS") },
     [2476] = classicPackReward(1216422, pandariaPacks),
     [2477] = classicPackReward(1216430, pandariaPacks),
     [2719] = classicPackReward(1255246, outlandPacks),
     [2732] = classicPackReward(1256677, outlandPacks),
     -- https://www.wowhead.com/news/how-to-obtain-the-echo-of-alnsharan-mount-in-midnight-380704
     [2749] = { spell = 1260356, quests = { 90467 }, replacesKind = "Добыча", kind = "Квест",
-        source = "Квест: «Легенды о небе»\nМесто: Харандар" },
+        source = atlas.localizedField("SOURCE_TALES_OF_THE_SKY"), englishSource = atlas.localeText("enUS", "SOURCE_TALES_OF_THE_SKY") },
     -- ATT: ritual triggers and exact reward/material IDs.
     -- https://github.com/ATTWoWAddon/AllTheThings/blob/b2d15612a1319d450ffe844ee6b9ef708aa9d2c9/.contrib/.db/standard/06%20-%20Expansion%20Features/12%20-%20Midnight/Lingering%20Shadows/Ritual%20Sites.lua
     [2779] = { spell = 1261362, replacesKind = "Добыча", kind = "Добыча",
         replacesSource = { "Место проведения ритуалов: Разрушенный трон", "Ritual Site: Broken Throne" },
-        source = "В Разрушенном троне призови питомца {item:269836} у обглоданного мяса. Победи разозлённого медведя и накорми его, используя {item:242639} ×5." },
+        source = atlas.localizedField("SOURCE_BROKEN_THRONE_MEAT"), englishSource = atlas.localeText("enUS", "SOURCE_BROKEN_THRONE_MEAT") },
     -- https://github.com/ATTWoWAddon/AllTheThings/blob/0dd6b075fab29aacadc1fd80550577b3e30d1286/.contrib/.db/standard/17%20-%20NYI/Unsorted.lua#L620
     [2781] = { spell = 1261369, replacesKind = "Журнал", kind = "Журнал", replacesSource = { "" },
-        unknownSourceNote = "В справочниках отмечен как ещё не выпущенный." },
+        unknownSourceNote = atlas.L("SOURCE_UNRELEASED_HINT") },
     [2961] = { spell = 1286606, replacesKind = "Добыча", kind = "Добыча",
         replacesSource = { "Место проведения ритуалов: Разрушенный трон", "Ritual Site: Broken Throne" },
-        source = "В Разрушенном троне помести {item:271999} на пустой череп и нажми на свечи в центре круга. Победи появившегося орла." },
+        source = atlas.localizedField("SOURCE_BROKEN_THRONE_SKULL"), englishSource = atlas.localeText("enUS", "SOURCE_BROKEN_THRONE_SKULL") },
     -- https://www.wowhead.com/npc=263617/void-touched-snapdragon
     -- The kelp roll is random. The mount is guaranteed only after the rare appears and is defeated.
     [2964] = { spell = 1287357, replacesKind = "Журнал", kind = "Добыча", finalRewardItem = 270041,
         replacesSource = { "Место проведения ритуалов: Высота Пронзающего Гребня", "Ritual Site: Daggerspine Point" },
-        source = "На Высоте Пронзающего Гребня обыщи {object:649380}. Варан появляется не всегда. Если он появится, победи его, чтобы получить маунта." },
+        source = atlas.localizedField("SOURCE_DAGGERSPINE_SEARCH"), englishSource = atlas.localeText("enUS", "SOURCE_DAGGERSPINE_SEARCH") },
     [2965] = { spell = 1287359, replacesKind = "Журнал", kind = "Профессия",
         replacesSource = { "Места проведения ритуалов: сокровища и редкие трофеи", "Ritual Sites: Treasure and Rare Spoils" },
-        source = "Сшей упряжь кожевничеством или закажи её. {item:272391} и {item:272392} добываются в финальных тайниках мест проведения ритуалов. Для поводка нужна известность 8." },
+        source = atlas.localizedField("SOURCE_CRAFT_HARNESS"), englishSource = atlas.localeText("enUS", "SOURCE_CRAFT_HARNESS") },
     -- These achievements unlock a purchase. Retain the journal's own vendor,
     -- price links and requirements, and let a changed live source take priority.
     -- https://github.com/ThingEngineering/wowthing-data/tree/27dcab420fb2f17880635fceb9974805544adbb5/db/11-midnight
@@ -2241,15 +2140,14 @@ atlas.journalSourceDetails = {
     } },
     -- https://worldofwarcraft.blizzard.com/en-gb/news/24310658
     [3106] = { spell = 1305612, replacesKind = "Магазин", replacesSource = shopSource, kind = "Акция",
-        source = "Подписка на 12 месяцев" },
+        source = atlas.localizedField("SOURCE_SUBSCRIPTION_12_MONTHS"), englishSource = atlas.localeText("enUS", "SOURCE_SUBSCRIPTION_12_MONTHS") },
     [3143] = { spell = 1314189, replacesKind = "Магазин", replacesSource = shopSource, kind = "Акция",
-        source = "Подписка на 12 месяцев" },
+        source = atlas.localizedField("SOURCE_SUBSCRIPTION_12_MONTHS"), englishSource = atlas.localeText("enUS", "SOURCE_SUBSCRIPTION_12_MONTHS") },
     -- https://news.blizzard.com/en-gb/article/24315750/the-festive-feast-of-winter-veil-fun-has-begun
     -- https://www.wowhead.com/quest=7043/youre-a-mean-one (Alliance), quest 6983 (Horde).
     [3172] = { spell = 1321944, replacesKind = "Событие", kind = "Событие",
         replacesSource = { "Событие: Зимний Покров\nИсточник: Гринч", "World Event: Feast of Winter Veil\nDrop: Greench" },
-        source = "Событие: Зимний Покров\nПредмет: Украденный подарок",
-        englishSource = "World Event: Feast of Winter Veil\nItem: Stolen Present",
+        source = atlas.localizedField("CATALOG_SOURCE_WORLD_EVENT_FEAST_OF_WINTER_VEIL_NITEM"), englishSource = atlas.localeText("enUS", "CATALOG_SOURCE_WORLD_EVENT_FEAST_OF_WINTER_VEIL_NITEM"),
         dailyRewardQuests = {
             Alliance = { id = 7043, daily = true, name = "Прохладное чувство юмора", englishName = "You're a Mean One...",
                 map = 87, place = "Стальгорн", englishPlace = "Ironforge" },
@@ -2266,6 +2164,6 @@ for id, reward in pairs({ [1305] = {312763, 183052}, [1309] = {312776, 183617},
     [1422] = {341766, 183615}, [1423] = {341776, 183618} }) do
     atlas.journalSourceDetails[id] = { spell = reward[1], finalRewardItem = reward[2], kind = "Добыча", replacesKind = "Добыча",
         replacesSource = adventureSources, adventureCampaign = adventureCampaign,
-        source = adventureSources[1] .. "\nЗаверши 16 приключений кампании за столом своего ковенанта. Затем успешно выполни приключение, в наградах которого указан этот маунт.",
-        englishSource = adventureSources[2] .. "\nComplete 16 campaign adventures at your covenant's command table. Then complete the adventure that lists this mount as a reward." }
+        source = atlas.localizedField("CATALOG_ADVENTURES_CAMPAIGN"),
+        englishSource = atlas.localeText("enUS", "CATALOG_ADVENTURES_CAMPAIGN") }
 end

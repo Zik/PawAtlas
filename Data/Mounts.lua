@@ -6,18 +6,16 @@ atlas.uniqueMounts = {
     [32] = {
         spell = 10790, name = "Тигр", englishName = "Bengal Tiger",
         expansion = "Classic", icon = "Interface\\Icons\\Ability_Mount_JungleTiger",
-        state = "unavailable", unique = true, source = "Недоступно для получения",
-        history = "Blizzard подарила этого тигра Амаре в рамках программы Make-A-Wish. Получить его в игре нельзя.",
-        englishHistory = "Blizzard gifted this tiger to Amara through Make-A-Wish. It cannot be obtained in-game.",
+        state = "unavailable", unique = true, source = atlas.L("SOURCE_NO_LONGER_OBTAINABLE"),
+        history = atlas.localizedField("CATALOG_HISTORY_BLIZZARD_GIFTED_THIS_TIGER_TO_AMARA_THROUGH"), englishHistory = atlas.localeText("enUS", "CATALOG_HISTORY_BLIZZARD_GIFTED_THIS_TIGER_TO_AMARA_THROUGH"),
     },
     -- Historical Blizzard mount ID: https://www.warcraftmounts.com/mounts/fluorescentgreenmechanostrider.php
     -- Narshe's mount in Retail: https://warcraft.wiki.gg/wiki/Fluorescent_Green_Mechanostrider
     [61] = {
         spell = 17458, name = "Флюоресцирующий зеленый механодолгоног", englishName = "Fluorescent Green Mechanostrider",
         expansion = "Classic", icon = "Interface\\Icons\\Ability_Mount_Mechastrider",
-        state = "unavailable", unique = true, source = "Недоступно для получения",
-        history = "Гейм-мастер по ошибке выдал этого маунта игроку Narshe. Получить его в актуальной версии WoW нельзя.",
-        englishHistory = "A Game Master mistakenly gave this mount to Narshe. It cannot be obtained in Retail.",
+        state = "unavailable", unique = true, source = atlas.L("SOURCE_NO_LONGER_OBTAINABLE"),
+        history = atlas.localizedField("CATALOG_HISTORY_A_GAME_MASTER_MISTAKENLY_GAVE_THIS_MOUNT"), englishHistory = atlas.localeText("enUS", "CATALOG_HISTORY_A_GAME_MASTER_MISTAKENLY_GAVE_THIS_MOUNT"),
     },
 }
 
@@ -189,7 +187,8 @@ local function matchesCatalogTerms(mount, category, terms)
                 or (not term.kind or term.kind == "spell") and mount.spell == term.id
                 or extra and atlas.hasCatalogReference(extra, term.id, term.kind)
                 or term.numberWord and (numberInTitle(mount.journalName or mount.name, term)
-                    or numberInTitle(mount.english, term))) then return false end
+                    or numberInTitle(mount.english, term)
+                    or numberInTitle(atlas.russianSearchNames and atlas.russianSearchNames[mount.id], term))) then return false end
         elseif not (term.categories and term.categories[category]) and not mount.key:find(term.word, 1, true) then
             return false
         end
@@ -207,6 +206,9 @@ function atlas.matchesMountSearch(mount, query)
         return category == query.expansion or (mount.catalogSearch and mount.catalogSearch.title
             or atlas.searchKey(mount.journalName or mount.name or "")) == query.key
     end
+    local numbered = mount.catalogSearch and mount.catalogSearch.numberedNames
+    if numbered and query.terms and query.terms[1].numberWord
+        and (numbered[query.key] or numbered[query.layout]) then return true end
     return matchesCatalogTerms(mount, category, query.terms)
         or (query.layoutTerms ~= nil and matchesCatalogTerms(mount, category, query.layoutTerms))
 end

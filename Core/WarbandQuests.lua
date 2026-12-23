@@ -392,11 +392,11 @@ function atlas.warbandQuestFinishers(section, personalMark)
 end
 
 local function moreCharactersText(count)
-    if count == 1 then return atlas.L("Ещё 1 персонаж") end
+    if count == 1 then return atlas.L("UI_ONE_MORE_CHARACTER") end
     local last, pair = count % 10, count % 100
-    if last == 1 and pair ~= 11 then return atlas.L("Ещё %d персонаж", count) end
-    if last >= 2 and last <= 4 and (pair < 12 or pair > 14) then return atlas.L("Ещё %d персонажа", count) end
-    return atlas.L("Ещё %d персонажей", count)
+    if last == 1 and pair ~= 11 then return atlas.L("UI_MORE_CHARACTERS_ONE", count) end
+    if last >= 2 and last <= 4 and (pair < 12 or pair > 14) then return atlas.L("UI_MORE_CHARACTERS_FEW", count) end
+    return atlas.L("UI_MORE_CHARACTERS_MANY", count)
 end
 
 function atlas.warbandQuestChainText(chain, branch, colorName)
@@ -431,9 +431,9 @@ function atlas.warbandQuestChainText(chain, branch, colorName)
     end
     if total == 0 then return end
     if total == 1 then
-        return atlas.L("Ближе всего: %s — %d/%d", characterName(characters, leaders[1], colorName), most, #steps)
+        return atlas.L("UI_FURTHEST_CHARACTER", characterName(characters, leaders[1], colorName), most, #steps)
     end
-    local lines = { atlas.L("Ближе всего: %d/%d", most, #steps) }
+    local lines = { atlas.L("UI_FURTHEST_PROGRESS", most, #steps) }
     for _, character in ipairs(leaders) do
         lines[#lines + 1] = characterName(characters, character, colorName)
     end

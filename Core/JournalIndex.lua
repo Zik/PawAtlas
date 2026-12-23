@@ -8,6 +8,8 @@ local kinds = {
 }
 local known, baseKeys = {}, {}
 local uniqueMounts = atlas.uniqueMounts or {}
+-- On a Russian client the native journal already supplies these search terms.
+if atlas.getLocale and atlas.getLocale() == "ruRU" then atlas.russianSearchNames = nil end
 atlas.journalSourceRevision = 0
 function atlas.mountByID(id)
     return known[id]
@@ -44,7 +46,7 @@ local function sourceSearchWords(id, spell, source)
                 if quest.id == ref then entry(quest) end
             end
         end
-        if pair then add(pair[1]); add(pair[2]) end
+        if pair then add(pair[1]); add(pair[2]); add(pair.localized) end
     end
     entry(atlas.lootItems[id])
     entry((atlas.vendorTokenOffers or {})[id])
@@ -144,7 +146,7 @@ end
 local sourceKinds = {
     ["Источник"] = "Добыча", ["Добыча"] = "Добыча", ["Сокровище"] = "Добыча",
     ["Торговец"] = "Торговец", ["Торговцы"] = "Торговец", ["Продавец"] = "Торговец",
-    ["Задание"] = "Квест", ["Локальное задание"] = "Квест", ["Задание гарнизона"] = "Квест",
+    ["Задание"] = "Квест", ["Квест"] = "Квест", ["Локальное задание"] = "Квест", ["Задание гарнизона"] = "Квест",
     ["Достижение"] = "Достижение", ["Великий подвиг"] = "Достижение", ["Профессия"] = "Профессия", ["Класс"] = "Класс",
     ["Событие"] = "Событие", ["Особое событие"] = "Событие", ["Праздник"] = "Событие",
     ["Промоакция"] = "Акция", ["Исследование"] = "Исследование", ["PvP"] = "PvP",
@@ -166,7 +168,7 @@ local missingPlaces = { ["—"] = true, ["-"] = true, ["Журнал"] = true, [
 function atlas.sourcePlaceValue(value, kind)
     if type(value) ~= "string" then return end
     local name = plain(value):match("^%s*(.-)%s*$")
-    if name == "" or name == kind or kind and name == atlas.L(kind) or missingPlaces[name] or sourceKinds[name] then return end
+    if name == "" or name == kind or kind and name == atlas.L(atlas.labelKey(kind)) or missingPlaces[name] or sourceKinds[name] then return end
     return value:match("^%s*(.-)%s*$")
 end
 
@@ -174,10 +176,11 @@ local function sourceKind(source, category)
     if source == "Старинное" or source == "Legacy" then return "Журнал", true end
     local covenantOnly = false
     for line in source:gmatch("[^\n]+") do
-        local bare = line:match("^%s*(.-)%s*$"):gsub("%.$", "")
+        local bare = atlas.sourceHeading(line:match("^%s*(.-)%s*$"):gsub("%.$", ""))
         if bare == "Задание" or bare == "Квест" or bare == "Quest" then return "Квест", true end
         local label = line:match("^%s*([^:]+):")
         label = label and label:match("^%s*(.-)%s*$")
+        label = atlas.sourceHeading(label)
         local kind = sourceKinds[label or bare]
         if not label and (bare == "Источник" or bare == "Source") then kind = nil end
         if kind then return kind, true end
@@ -192,7 +195,7 @@ local function sourceKind(source, category)
 end
 
 function atlas.isAchievementSourceLabel(label)
-    return sourceKinds[label] == "Достижение"
+    return sourceKinds[atlas.sourceHeading(label)] == "Достижение"
 end
 
 local function routeVersionCurrent(route)
@@ -250,6 +253,18 @@ local difficultyLabels = { ["Режим"] = true, ["Сложность"] = true,
 local dropConditionLabels = { ["Праздник"] = true, ["Событие"] = true, ["Особое событие"] = true,
     ["Ковенант"] = true, Holiday = true, Event = true, Covenant = true }
 
+-- Generated lines may use a translated label even when the journal falls back to English.
+local function addLabels(target, ...)
+    for i = 1, select("#", ...) do
+        local label = atlas.L((select(i, ...))):gsub(":%s*$", "")
+        target[label] = true
+    end
+end
+addLabels(dropLabels, "SOURCE_SOURCE", "UI_LOOT", "SOURCE_TREASURE", "SOURCE_DROP_PREFIX")
+addLabels(placeLabels, "SOURCE_ZONE", "UI_LOCATION", "SOURCE_AREA", "SOURCE_ZONE_PREFIX")
+addLabels(difficultyLabels, "SOURCE_DIFFICULTY", "SOURCE_DIFFICULTY_PREFIX")
+addLabels(dropConditionLabels, "SOURCE_HOLIDAY", "SOURCE_EVENT", "SOURCE_WORLD_EVENT", "SOURCE_COVENANT")
+
 -- Shared source metadata: both the card layout and its difficulty badge use
 -- the same strict grammar. Unknown conditions remain in the full source card.
 function atlas.isDifficultySourceLabel(label)
@@ -297,18 +312,22 @@ end
 
 local inlineReference = "{%a+:%d+:"
 local function journalSourceFields(source, kind)
-    local target, place
+    local target, place, quest, achievement, vendor
     for line in source:gmatch("[^\n]+") do
         local label, value = sourceLine(line)
+        local fieldKind = sourceKinds[atlas.sourceHeading(label)]
+        if fieldKind == "Квест" then quest = true
+        elseif fieldKind == "Достижение" then achievement = true
+        elseif fieldKind == "Торговец" then vendor = true end
         if value and value ~= "" and not value:find(inlineReference) then
             if not place and placeLabels[label] then place = atlas.sourcePlaceValue(value, kind) end
-            if not target and (sourceKinds[label] == kind
+            if not target and (fieldKind == kind
                 or (kind == "Добыча" or kind == "Рейд" or kind == "Рарка") and (dropLabels[label] or label == "NPC")) then
                 target = value
             end
         end
     end
-    return target or kind, place
+    return target or kind, place, quest, achievement, vendor
 end
 
 local function achievementAlternatives(source)
@@ -316,8 +335,9 @@ local function achievementAlternatives(source)
     local factionHeaders = { ["Альянс"] = "Alliance", ["Орда"] = "Horde", Alliance = "Alliance", Horde = "Horde" }
     for line in (source .. "\n"):gmatch("(.-)\n") do
         local text = plain(line)
-        if factionHeaders[text] then
-            faction, newRoute = factionHeaders[text], true
+        local side = factionHeaders[atlas.sourceHeading(text)]
+        if side then
+            faction, newRoute = side, true
         elseif text == "" then newRoute = true
         elseif newRoute then
             local label, value = sourceLine(line)
@@ -425,7 +445,7 @@ local function sourcePanels(mount, source, kind)
             if dropLabels[label] then
                 if current.boss then flush() end
                 current.boss = value
-                current.treasure = label == "Сокровище" or label == "Treasure"
+                current.treasure = atlas.sourceHeading(label) == "Сокровище" or label == "Treasure"
             elseif placeLabels[label] and not current.place then current.place = value
             elseif atlas.isDifficultySourceLabel(label) then
                 local entries = atlas.parseSourceDifficulty(value)
@@ -560,7 +580,7 @@ local function indexJournalMount(mount, id, name, spell, category, rawSource)
     if detail then
         kind, explicitKind = detail.kind, true
         if detail.source then
-            source = GetLocale and GetLocale() ~= "ruRU" and detail.englishSource or atlas.L(detail.source)
+            source = atlas.getLocale() == "enUS" and detail.englishSource or atlas.L(atlas.labelKey(detail.source))
         end
     end
     local route = atlas.verifiedRewardDropRoute({ id = id })
@@ -590,8 +610,8 @@ local function indexJournalMount(mount, id, name, spell, category, rawSource)
         sourceOverride = route
         local english = GetLocale and GetLocale() ~= "ruRU"
         local boss, place = english and route.englishBoss or route.boss, english and route.englishPlace or route.place
-        source = (english and "Drop: " or "Источник: ") .. boss .. "\n" .. (english and "Zone: " or "Место: ") .. place
-        if route == raidReward and raidMode then source = source .. "\n" .. (english and "Difficulty: " or "Режим: ") .. raidMode end
+        source = atlas.L("SOURCE_DROP_PREFIX") .. boss .. "\n" .. atlas.L("SOURCE_ZONE_PREFIX") .. place
+        if route == raidReward and raidMode then source = source .. "\n" .. atlas.L("SOURCE_DIFFICULTY_PREFIX") .. raidMode end
         kind, explicitKind = "Добыча", true
     end
     local legacy = source == "Старинное" or source == "Legacy"
@@ -603,7 +623,7 @@ local function indexJournalMount(mount, id, name, spell, category, rawSource)
         and reviewedAvailability.source ~= "" and reviewedAvailability or nil
     local unavailable = availability and availability.state == "unavailable" or false
     if availability then
-        source = atlas.L(availability.source)
+        source = atlas.L(atlas.labelKey(availability.source))
         local routeKind = availability.routes and availability.routes[1] and availability.routes[1].kind
         kind = availability.state == "available" and availability.kind or nil
         kind = kind or ((routeKind == "vendor" or availability.state == "blackmarket") and "Торговец")
@@ -615,17 +635,19 @@ local function indexJournalMount(mount, id, name, spell, category, rawSource)
         and directMountGrant(id, spell, kind, rawSource, covenantOnly) or nil
     local grantSource
     if grant and not grant.alternate and grant.text then
-        grantSource = GetLocale and GetLocale() ~= "ruRU" and grant.englishText or grant.text
+        grantSource = atlas.getLocale() == "enUS" and grant.englishText or grant.text
         source = grantSource
     elseif grant and grant.renown and not grant.alternate
-        and not source:match("\nИзвестность:") and not source:match("\nRenown:") then
-        local requirement = atlas.L("Известность") .. ": " .. grant.renown
+        and not source:match("\nИзвестность:") and not source:match("\nRenown:")
+        and not source:find("\n" .. atlas.L("SOURCE_RENOWN") .. ":", 1, true) then
+        local requirement = atlas.L("SOURCE_RENOWN") .. ": " .. grant.renown
         grantSource = atlas.normalizeSource(rawSource):gsub("%s+$", "") .. "\n" .. requirement
         source = plain(grantSource)
     end
+    local target, place, hasQuestField, hasAchievementField, hasVendorField = journalSourceFields(source, kind)
     if mount.journalOnly then
         mount.name, mount.kind = name, kind
-        mount.boss, mount.place = journalSourceFields(source, kind)
+        mount.boss, mount.place = target, place
     end
     mount.spell = spell
     mount.availability = availability
@@ -661,7 +683,7 @@ local function indexJournalMount(mount, id, name, spell, category, rawSource)
         local item = atlas.craftedMountItem(mount)
         if item and atlas.protoformMountRecipes[item] then
             forgeMap = atlas.sourceUiMaps[atlas.protoformForgeMapID]
-            mount.place = forgeMap[atlas.getLocale() == "enUS" and 2 or 1]
+            mount.place = forgeMap[atlas.getLocale() ~= "ruRU" and 2 or 1]
         end
     end
     mount.questFrequency = not legacy and atlas.questFrequencies[id] or nil
@@ -670,20 +692,15 @@ local function indexJournalMount(mount, id, name, spell, category, rawSource)
     -- Hidden loot-lockout quests and world quests around a rare are
     -- not quest rewards. Actual quest starters keep their own flag.
     mount.hasQuest = not legacy and (mount.quest ~= nil or (not trackedLoot and
-        ((explicitKind and kind == "Квест") or source:find("Задание:", 1, true) ~= nil
-            or source:find("Quest:", 1, true) ~= nil)))
+        ((explicitKind and kind == "Квест") or hasQuestField == true)))
     mount.achievementSteps = nil
     mount.hasAchievement = not legacy and kind == "Достижение"
     for _, route in ipairs(availability and availability.routes or {}) do
         if route.kind == "achievement" then mount.hasAchievement = true; break end
     end
-    local hasAchievementField = source:find("Достижение:", 1, true) or source:find("Achievement:", 1, true)
-        or source:find("Великий подвиг:", 1, true) or source:find("Feats of Strength:", 1, true)
     if not legacy and not availability and (vendorOffer or hasAchievementField) then
-        local hasVendorField = vendorOffer or kind == "Торговец" or source:find("Торговец:", 1, true)
-            or source:find("Торговцы:", 1, true) or source:find("Продавец:", 1, true)
-            or source:find("Vendor:", 1, true) or source:find("Vendors:", 1, true)
-        local steps = hasVendorField and atlas.vendorAchievementRequirements and atlas.vendorAchievementRequirements(mount)
+        local steps = (vendorOffer or kind == "Торговец" or hasVendorField)
+            and atlas.vendorAchievementRequirements and atlas.vendorAchievementRequirements(mount)
         if (not steps or #steps == 0) and not mount.hasAchievement then
             steps = achievementAlternatives(atlas.normalizeSource(mount.journalSourceOverride or rawSource or ""))
         end
@@ -694,8 +711,10 @@ local function indexJournalMount(mount, id, name, spell, category, rawSource)
         alternatives[#alternatives + 1] = group.boss
         alternatives[#alternatives + 1] = group.englishBoss or ""
     end
-    local uniqueName = availability and availability.unique and availability.name or ""
-    mount.key = atlas.searchKey(table.concat({ baseKeys[id] or "", name, mount.english, uniqueName, kind, source, table.concat(alternatives, " "),
+    local russianName = availability and availability.unique and availability.name
+        or not uniqueMounts[id] and atlas.russianSearchNames and atlas.russianSearchNames[id]
+    mount.key = atlas.searchKey(table.concat({ baseKeys[id] or "", name, mount.english ~= name and mount.english or "",
+        russianName ~= name and russianName or "", kind, source, table.concat(alternatives, " "),
         sourceSearchWords(id, mount.spell, source), forgeMap and forgeMap[1] or "", forgeMap and forgeMap[2] or "" }, " "))
 
     -- An empty source is valid. Nil means the extra info needs to be retried.
@@ -836,7 +855,7 @@ local function sampleMount(batch, id, retryable, requestedOnly)
     -- native response for the same spell.
     if candidate and spell == nil then collected, icon = nil, nil end
     if unique then
-        name = atlas.getLocale() == "enUS" and unique.englishName or unique.name
+        name = atlas.getLocale() ~= "ruRU" and unique.englishName or unique.name
         spell, icon, retryable = unique.spell, icon or unique.icon, true
     end
     -- An arbitrary requested ID without a native record must not subscribe

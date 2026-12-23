@@ -47,8 +47,11 @@ function ui.inlineLinks(text)
     if text:find("%d %d%d%d%f[%D]") then text = bindSpaces(text, bindThousands) end
     if not text:find("|H", 1, true) then return text end
     -- Some journal captions place the icon immediately before the colored link.
-    text = text:gsub("(|[TA][^|]*|[ta])( +)(|c%x%x%x%x%x%x%x%x)(|H[^|]+|h)", "%3%4%1%2")
-        :gsub("(|[TA][^|]*|[ta])( +)(|H[^|]+|h)", "%3%1%2")
+    text = text:gsub("(|[TA][^|]*|[ta])( +)(|c%x%x%x%x%x%x%x%x)(|H[^|]+|h)", function(icon, gap, color, link)
+        if not link:find("^|Hpawatlascoin:") then return color .. link .. icon .. gap end
+    end):gsub("(|[TA][^|]*|[ta])( +)(|H[^|]+|h)", function(icon, gap, link)
+        if not link:find("^|Hpawatlascoin:") then return link .. icon .. gap end
+    end)
     -- Keep the count in the same link, but start the quality color after the multiplier.
     -- Native fonts use "x" in place of the multiplication sign.
     text = text:gsub("(" .. resourceCount .. ") (%S+) (|?[^%s|]*)(|H(%a+):[^|]+|h)", function(count, sign, color, link, kind)
@@ -67,7 +70,7 @@ function ui.inlineLinks(text)
         -- Keep punctuation in the displayed link and restore the default color.
         -- The reset also marks where the original caption ends for click handlers.
         parts[#parts + 1] = text:sub(cursor, first - 1) .. link .. ui.inlineName(label)
-        if punctuation then
+        if punctuation and not link:find("^|Hpawatlascoin:") then
             parts[#parts + 1] = "|r" .. punctuation .. "|h"
             cursor = after + #punctuation
         else
@@ -176,29 +179,32 @@ end
 
 -- Keep the source status readable even when the native icon is not rendered.
 local unavailableTexture = "Interface\\RaidFrame\\ReadyCheck-NotReady"
+local unavailableRussian = atlas.localeText("ruRU", "SOURCE_NO_LONGER_OBTAINABLE")
 function ui.unavailableText(text)
     if type(text) ~= "string" or text:find(unavailableTexture, 1, true) then return text end
-    local status = atlas.L("Недоступно для получения")
+    local status = atlas.L("SOURCE_NO_LONGER_OBTAINABLE")
+    local match = text:find(unavailableRussian, 1, true) and unavailableRussian or status
+    if not text:find(match, 1, true) then return text end
     local icon = "|T" .. unavailableTexture .. ":16:16:0:0|t "
-    if text:find("Недоступно для получения", 1, true) then
-        text = text:gsub("Недоступно для получения", function() return icon .. status end)
-    else
-        text = text:gsub(status, function() return icon .. status end)
-    end
-    return text
+    return (text:gsub(match:gsub("(%W)", "%%%1"), function() return icon .. status end))
 end
 
 function ui.tooltipTitle(text, ...)
     GameTooltip:SetText(ui.inlineLinks(ui.safeText(ui.unavailableText(text))), ...)
 end
 
+-- An inline link can be anywhere inside a full-width text frame.
+local function tooltipAtCursor(owner)
+    return owner.atlasMountGuide or owner.atlasCursorTooltip or owner:GetHyperlinksEnabled()
+end
+
 function ui.setTooltipOwner(owner)
-    GameTooltip:SetOwner(owner, owner.atlasMountGuide and "ANCHOR_NONE" or "ANCHOR_TOP")
+    GameTooltip:SetOwner(owner, tooltipAtCursor(owner) and "ANCHOR_NONE" or "ANCHOR_TOP")
 end
 
 function ui.showTooltip(owner)
     GameTooltip:Show()
-    if not owner.atlasMountGuide then return end
+    if not tooltipAtCursor(owner) then return end
 
     -- SetPoint offsets use the tooltip's scale. Measure after filling the native tooltip.
     local scale = GameTooltip:GetEffectiveScale()
@@ -260,18 +266,18 @@ function ui.characterTooltip(character)
         GameTooltip:AddDoubleLine(atlas.L(label), ui.safeText(tostring(value or "—")),
             ui.muted[1], ui.muted[2], ui.muted[3], unpack(color or ui.paper))
     end
-    detail("Сервер", character.realm)
-    detail("Уровень", character.level)
-    local status = enabled == nil and atlas.L("Нет данных") or enabled and (ENABLED or atlas.L("Включено")) or (DISABLED or atlas.L("Выключено"))
-    detail("Режим войны", status, enabled and ui.mint or ui.muted)
+    detail("SETTINGS_REALM", character.realm)
+    detail("SETTINGS_LEVEL", character.level)
+    local status = enabled == nil and atlas.L("UI_NO_DATA") or enabled and (ENABLED or atlas.L("UI_ENABLED")) or (DISABLED or atlas.L("UI_DISABLED"))
+    detail("UI_WAR_MODE", status, enabled and ui.mint or ui.muted)
 end
 
 function ui.attemptTooltip(count)
-    ui.tooltipTitle(atlas.L("Попыток: %s", count or "—"), unpack(ui.gold))
-    ui.tooltipLine(atlas.L("Всего по персонажам отряда"), 1, 1, 1)
+    ui.tooltipTitle(atlas.L("UI_ATTEMPT_COUNT", count or "—"), unpack(ui.gold))
+    ui.tooltipLine(atlas.L("UI_TOTAL_ACROSS_YOUR_WARBAND"), 1, 1, 1)
 end
 
-ui.shareHintText = "Shift + ЛКМ — поделиться в чате"
+ui.shareHintText = "UI_SHARE_IN_CHAT_HINT"
 
 function ui.bindJournalShareHint(hint, command, feedback)
     local leftWidth, rightWidth = command:GetWidth(), feedback:GetWidth()
@@ -323,22 +329,22 @@ function ui.coloredMountName(mount)
 end
 
 function ui.rewardText(name)
-    return atlas.L("Награда") .. ": " .. name
+    return atlas.L("SOURCE_REWARD") .. ": " .. name
 end
 
 local sourceTooltipLabels = {}
 for _, label in ipairs({
-    "Источник", "Добыча", "Босс", "Торговец", "Торговцы", "Место", "Зона", "Зоны", "Область",
-    "Награда", "Фракция", "Репутация",
-    "Ковенант", "Известность", "Цена", "Профессия", "Навык", "Требуется", "Режим",
-    "Событие", "Особое событие", "Праздник", "Drop", "Zone", "Location", "Difficulty",
+    "SOURCE_SOURCE", "UI_LOOT", "UI_BOSS", "UI_VENDOR", "SOURCE_VENDORS", "UI_LOCATION", "SOURCE_ZONE", "SOURCE_ZONES", "SOURCE_AREA",
+    "SOURCE_REWARD", "SOURCE_FACTION", "SOURCE_REPUTATION",
+    "SOURCE_COVENANT", "SOURCE_RENOWN", "SOURCE_COST", "SOURCE_PROFESSION", "SOURCE_SKILL", "SOURCE_REQUIRES", "SOURCE_DIFFICULTY",
+    "SOURCE_EVENT", "SOURCE_WORLD_EVENT", "SOURCE_HOLIDAY", "Drop", "Zone", "Location", "Difficulty",
 }) do
     sourceTooltipLabels[atlas.L(label)] = true
 end
-for _, label in ipairs({ "Задание", "Квест", "Локальное задание", "Задание гарнизона" }) do
+for _, label in ipairs({ "SOURCE_QUEST_LABEL", "UI_QUEST", "SOURCE_WORLD_QUEST", "SOURCE_GARRISON_MISSION" }) do
     sourceTooltipLabels[atlas.L(label)] = "quest"
 end
-for _, format in ipairs({ "Был доступен: %s", "Условия: %s" }) do
+for _, format in ipairs({ "SOURCE_PREVIOUSLY_AVAILABLE", "SOURCE_REQUIREMENTS" }) do
     local label = atlas.L(format, ""):match("^([^:]+):")
     if label then sourceTooltipLabels[label] = true end
 end
@@ -347,7 +353,7 @@ function ui.tooltipSourceText(text, color)
     if not text or text == "" then return end
     text = atlas.cardItemIcons(atlas.sourceInlineLinks(text))
     local r, g, b = unpack(color or ui.paper)
-    local rewardLabel, achievementLabel = atlas.L("Награда"), atlas.L("Достижение")
+    local rewardLabel, achievementLabel = atlas.L("SOURCE_REWARD"), atlas.L("UI_ACHIEVEMENT")
     for line in (text .. "\n"):gmatch("(.-)\n") do
         local label = line:match("^([^:|]+):%s*%S")
         if label and sourceTooltipLabels[label] then
@@ -364,11 +370,11 @@ function ui.tooltipSourceText(text, color)
 end
 
 function ui.sourceAppearance(route)
-    if route and route.requirement then return "Условие", "Scroll" end
-    if route and route.historyLabel then return atlas.L("Было: %s", atlas.L(route.historyLabel)), route.icon end
+    if route and route.requirement then return "UI_REQUIREMENT", "Scroll" end
+    if route and route.historyLabel then return atlas.L("SOURCE_FORMERLY", atlas.L(atlas.labelKey(route.historyLabel))), route.icon end
     if route then
         local icon = route.key == "purchase" and route.subtype == "Внутриигровой магазин" and "Shop" or route.icon
-        return route.subtype or route.label, icon
+        return atlas.labelKey(route.subtype or route.label), icon
     end
     return nil, "Book"
 end
@@ -386,16 +392,16 @@ function ui.historicalSourceBody(mount, source)
     local english = atlas.getLocale() == "enUS"
     local period = detail and ((english and detail.englishPeriod) or detail.period)
     local conditions = detail and ((english and detail.englishConditions) or detail.conditions)
-    if source == atlas.L("Недоступно для получения") or source == "Недоступно для получения" then source = nil end
+    if source == atlas.L("SOURCE_NO_LONGER_OBTAINABLE") or source == unavailableRussian then source = nil end
     local lines = {}
     if source and source ~= "" then lines[#lines + 1] = source end
-    if conditions and conditions ~= source then lines[#lines + 1] = atlas.sourceItemLinks(conditions) end
-    if period then lines[#lines + 1] = ui.sourceDate("Был доступен: %s", period) end
+    if conditions and conditions ~= source then lines[#lines + 1] = atlas.sourceInlineLinks(conditions) end
+    if period then lines[#lines + 1] = ui.sourceDate("SOURCE_PREVIOUSLY_AVAILABLE", period) end
     return table.concat(lines, "\n")
 end
 
 function ui.compactSourceBody(source, route)
-    if route and route.unconfirmedPromotion then return route.promotionText or atlas.L("Способ не указан") end
+    if route and route.unconfirmedPromotion then return route.promotionText or atlas.L("SOURCE_SOURCE_UNKNOWN") end
     if not route or source == "" then return source end
     local caption = route.subtype or route.label
     if not caption then return source end
@@ -403,14 +409,17 @@ function ui.compactSourceBody(source, route)
     local first, rest = trimmed:match("^([^\n]+)\n(.*)$")
     first = (first or trimmed):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^%s*(.-)%s*$")
     if route.key == "profession" then
-        local profession = first:match("^Профессия:%s*(.+)$") or first:match("^Profession:%s*(.+)$")
-        if profession then return rest and (profession .. "\n" .. rest) or profession end
+        local label, profession = first:match("^([^:]+):%s*(.+)$")
+        if label == "Профессия" or label == "Profession" or label == atlas.L("SOURCE_PROFESSION") then
+            return rest and (profession .. "\n" .. rest) or profession
+        end
     end
     local combinedShopLabel = route.stock ~= nil and caption == "Торговая лавка"
         and (first == "Торговая лавка / магазин" or first == "Trading Post / Shop")
     if combinedShopLabel or atlas.searchKey(first) == atlas.searchKey(caption)
-        or atlas.searchKey(first) == atlas.searchKey(atlas.L(caption)) then return rest or "" end
-    if route.state == "unknown" and not route.key and (trimmed == "Legacy" or trimmed == "Старинное") then return "" end
+        or atlas.searchKey(first) == atlas.searchKey(atlas.L(atlas.labelKey(caption))) then return rest or "" end
+    if route.state == "unknown" and not route.key and (trimmed == "Legacy" or trimmed == "Старинное"
+        or trimmed == atlas.L("SOURCE_LEGACY")) then return "" end
     return source
 end
 
@@ -427,23 +436,26 @@ function ui.sourceItemMatches(value, item)
         or item.englishName and name == atlas.searchKey(item.englishName))
 end
 
-local itemSourceLabels = { ["Источник"] = true, ["Добыча"] = true, ["Предмет"] = true,
-    Source = true, Drop = true, Item = true }
+-- A card may mix journal fields in the reference languages and localized addon fields.
+local sourceLabels = { ["Источник"] = true, ["Добыча"] = true, Source = true, Drop = true,
+    [atlas.L("SOURCE_SOURCE")] = true, [atlas.L("UI_LOOT")] = true }
+local itemSourceLabels = { ["Предмет"] = true, Item = true }
 function ui.withoutDisplayedItem(body, item)
     local preserved = {}
     for line in (body .. "\n"):gmatch("(.-)\n") do
         local label, value = sourceFieldText(line):match("^([^:]+):%s*(.+)$")
-        if not ui.sourceItemMatches(itemSourceLabels[label] and value or line, item) then
+        if not ui.sourceItemMatches((sourceLabels[label] or itemSourceLabels[label]) and value or line, item) then
             preserved[#preserved + 1] = line
         end
     end
     return table.concat(preserved, "\n"):match("^%s*(.-)%s*$")
 end
 
-local lootTargetLabels = { ["Источник"] = true, ["Добыча"] = true, ["Сокровище"] = true,
-    Source = true, Drop = true, Loot = true, Treasure = true }
+local lootTargetLabels = { ["Сокровище"] = true, Loot = true, Treasure = true, [atlas.L("SOURCE_TREASURE")] = true }
+for label in pairs(sourceLabels) do lootTargetLabels[label] = true end
 local lootPlaceLabels = { ["Место"] = true, ["Зона"] = true, ["Область"] = true,
-    ["Локация"] = true, Location = true, Zone = true, Area = true }
+    ["Локация"] = true, Location = true, Zone = true, Area = true,
+    [atlas.L("UI_LOCATION")] = true, [atlas.L("SOURCE_ZONE")] = true, [atlas.L("SOURCE_AREA")] = true }
 local function passiveValue(value)
     value = sourceFieldText(value)
     if not value or value == "" or value == "—" or value:find("|", 1, true) then return end
@@ -490,7 +502,7 @@ function ui.sourceAddress(source, place)
     if both then first, second = both:match("^(.-) · (.-)$") end
     if not first or (active ~= singlePlace(first) and active ~= singlePlace(second)) then return end
     for _, pair in ipairs(atlas.sourceAddressParts or {}) do
-        local english = atlas.getLocale() == "enUS"
+        local english = atlas.getLocale() ~= "ruRU"
         local parent = english and pair.englishParent or pair.parent
         local child = english and pair.englishChild or pair.child
         if (singlePlace(first) == parent and singlePlace(second) == child)
@@ -509,12 +521,12 @@ function ui.deduplicateSourceFields(body, place, covenant, addressSource, placeM
         label = sourceFieldText(label)
         local duplicate = lootPlaceLabels[label] and (ui.sameDisplayedPlace(value, place)
             or addressSource and passiveValue(value) == addressSource)
-        if label == "Источник" or label == "Добыча" or label == "Source" or label == "Drop" then
+        if sourceLabels[label] then
             local name = singlePlace(value)
             duplicate = name and (ui.sameDisplayedPlace(name, place)
                 or placeMap and atlas.matchesDropMapName(placeMap, name))
         end
-        if covenant and (label == "Ковенант" or label == "Covenant") then
+        if covenant and (label == "Ковенант" or label == "Covenant" or label == atlas.L("SOURCE_COVENANT")) then
             value = sourceFieldText(value)
             local sigil = "|T" .. covenant.texture .. ":16:16:0:0|t "
             if value:sub(1, #sigil) == sigil then value = value:sub(#sigil + 1) end
@@ -579,52 +591,56 @@ function ui.structuredLootBody(body, targetName, placeName, points, isRare)
 end
 
 function ui.tradingPostDescription(offer, linkPrice)
-    local label = offer.unknown and "Открой Торговую лавку, чтобы проверить ассортимент"
-        or offer.frozen and "Заморожено у тебя"
-        or offer.bonus and "Награда журнала путешественника" or "В продаже сейчас"
+    local label = offer.unknown and "SOURCE_CHECK_TRADING_POST"
+        or offer.frozen and "SOURCE_FROZEN_FOR_YOU"
+        or offer.bonus and "SOURCE_TRAVELERS_LOG_REWARD" or "SOURCE_ON_SALE_NOW"
     local description = atlas.L(label)
     local formatDate = date or os and os.date
     if offer.expires and formatDate and GetServerTime then
         local timestamp = GetServerTime() + math.ceil(offer.expires - GetTime())
-        local format = atlas.getLocale() == "enUS" and "%Y-%m-%d %H:%M" or "%d.%m.%Y %H:%M"
-        description = description .. "\n" .. ui.sourceDate("Доступно до: %s", formatDate(format, timestamp))
+        local format = atlas.getLocale() == "ruRU" and "%d.%m.%Y %H:%M" or "%Y-%m-%d %H:%M"
+        description = description .. "\n" .. ui.sourceDate("SOURCE_AVAILABLE_UNTIL", formatDate(format, timestamp))
     end
     if not offer.price then return description end
     local currency = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(2032)
     local name = currency and currency.name
-    local token = type(name) == "string" and name ~= "" and name or atlas.L("Торговый жетон")
+    local token = type(name) == "string" and name ~= "" and name or atlas.L("SOURCE_TRADERS_TENDER")
     if linkPrice then
-        local price = ("%s: %d |Hcurrency:2032|h[%s]|h"):format(atlas.L("Цена"), offer.price, token)
+        local price = ("%s: %d |Hcurrency:2032|h[%s]|h"):format(atlas.L("SOURCE_COST"), offer.price, token)
         return description, atlas.displaySourceText(price)
     end
-    return description, atlas.L("Цена") .. ": " .. offer.price .. " " .. token
+    return description, atlas.L("SOURCE_COST") .. ": " .. offer.price .. " " .. token
 end
 
-function ui.tooltipSourceAlternatives(mount, tradingPostShown)
+function ui.sourceAlternatives(mount, tradingPostShown)
     local detail = atlas.legacySourceDetails and atlas.legacySourceDetails(mount)
     local offer = not tradingPostShown and atlas.tradingPostOffer and atlas.tradingPostOffer(mount)
     if not detail and not offer then return end
-    detail = detail or {}
-    local english = atlas.getLocale() == "enUS"
-    local alternatives = (english and detail.englishAlternatives) or detail.alternatives
-    local previousStock = detail.tradingPost and not tradingPostShown
-    if offer or previousStock or (alternatives and alternatives ~= "") then
-        ui.tooltipLine(" ")
-        ui.tooltipLine(atlas.L("Другие способы получения"), unpack(ui.gold))
-        if alternatives and alternatives ~= "" then ui.tooltipSourceText(alternatives, ui.paper) end
-        if offer then
-            local description, price = ui.tradingPostDescription(offer)
-            ui.tooltipSourceText(atlas.L("Торговая лавка") .. " · " .. description, offer.unknown and ui.muted or ui.paper)
-            if price then ui.tooltipLine(price, unpack(ui.gold)) end
-        elseif previousStock then
-            ui.tooltipSourceText(atlas.L("Торговая лавка — появлялся в ассортименте. Ассортимент меняется"), ui.paper)
-        end
+    local text = detail and (atlas.getLocale() == "enUS" and detail.englishAlternatives or detail.alternatives)
+    local previousStock = detail and detail.tradingPost and not tradingPostShown
+    if text == "" then text = nil end
+    if text or offer or previousStock then
+        return { text = text, offer = offer, previousStock = previousStock }
+    end
+end
+
+function ui.tooltipSourceAlternatives(data)
+    if not data then return end
+    ui.tooltipLine(" ")
+    ui.tooltipLine(atlas.L("SOURCE_OTHER_WAYS_TO_OBTAIN"), unpack(ui.gold))
+    if data.text then ui.tooltipSourceText(data.text, ui.paper) end
+    if data.offer then
+        local description, price = ui.tradingPostDescription(data.offer)
+        ui.tooltipSourceText(atlas.L("SOURCE_TRADING_POST") .. " · " .. description, data.offer.unknown and ui.muted or ui.paper)
+        if price then ui.tooltipLine(price, unpack(ui.gold)) end
+    elseif data.previousStock then
+        ui.tooltipSourceText(atlas.L("SOURCE_TRADING_POST_ROTATION"), ui.paper)
     end
 end
 
 function ui.sourceHistory(mount)
     local former = mount.reviewedVendorOffer and mount.reviewedVendorOffer.formerAchievement
-    if former then return atlas.L("Достижение") .. ": " .. atlas.dataName(former) end
+    if former then return atlas.L("UI_ACHIEVEMENT") .. ": " .. atlas.dataName(former) end
     local detail = mount.availability or atlas.legacySourceDetails(mount)
     if not detail then return "" end
     local english = atlas.getLocale() == "enUS"
@@ -635,11 +651,12 @@ function ui.sourceHistory(mount)
 end
 
 function ui.questChainLink(id)
-    return atlas.sourceQuestReference(id, atlas.questPlaceholder(id))
+    return (atlas.sourceQuestReference(id, atlas.questPlaceholder(id)))
 end
 
 local questChainLabels = { ["Квест"] = true, ["Задание"] = true, ["Локальное задание"] = true,
-    Quest = true, ["World Quest"] = true }
+    Quest = true, ["World Quest"] = true, [atlas.L("UI_QUEST")] = true, [atlas.L("SOURCE_QUEST_LABEL")] = true,
+    [atlas.L("SOURCE_WORLD_QUEST")] = true }
 
 local function questField(line)
     local label, value = line:match("^%s*([^:]+):%s*(.+)$")
@@ -665,7 +682,7 @@ function ui.withQuestRewards(body, reward)
                     if title then names[title] = true end
                 end
             end
-            local lines = { atlas.L("Начало цепочки") .. ": " .. link }
+            local lines = { atlas.L("SOURCE_START_OF_THE_QUESTLINE") .. ": " .. link }
             for line in (body .. "\n"):gmatch("(.-)\n") do
                 local id, title = questField(line)
                 if line ~= "" and not (steps[id] or names[title]) then lines[#lines + 1] = line end
@@ -679,7 +696,7 @@ function ui.withQuestRewards(body, reward)
         if not present[quest.id] then
             local link = ui.questChainLink(quest.id)
             if link then
-                lines[#lines + 1] = atlas.L("Задание") .. ": " .. link
+                lines[#lines + 1] = atlas.L("SOURCE_QUEST_LABEL") .. ": " .. link
                 present[quest.id] = true
             end
         end
@@ -730,7 +747,7 @@ function ui.addRouteText(body, text)
     return (body ~= "" and body .. "\n" or "") .. table.concat(additions, "\n")
 end
 function ui.withoutChainQuest(body, chain)
-    local english = atlas.getLocale() == "enUS"
+    local english = atlas.getLocale() ~= "ruRU"
     local name = english and chain.englishName or chain.name
     local stage = chain.stageTitle and atlas.dataName(chain.stageTitle)
     local preserved = {}
@@ -753,7 +770,7 @@ function ui.questProgressHeading(section, missing)
         local title = atlas.guideQuestName(alternative.progressQuest.id, missing)
         local faction = alternative.progressQuest.faction
         if faction == "Alliance" or faction == "Horde" then
-            title = title .. " (" .. atlas.L(faction == "Alliance" and "Альянс" or "Орда") .. ")"
+            title = title .. " (" .. atlas.L(faction == "Alliance" and "UI_ALLIANCE" or "UI_HORDE") .. ")"
         end
         if not seen[title] then
             titles[#titles + 1], seen[title] = title, true
@@ -761,27 +778,27 @@ function ui.questProgressHeading(section, missing)
     end
     return table.concat(titles, " / ")
 end
-local questStepStatus = { complete = "Выполнено", active = "В процессе", incomplete = "Не выполнено" }
+local questStepStatus = { complete = "SOURCE_COMPLETED", active = "SOURCE_IN_PROGRESS", incomplete = "SOURCE_INCOMPLETE" }
 
 function ui.questChainTooltip(chain, grant, hoveredQuestID, visibleNote, reward)
     local english = atlas.getLocale() == "enUS"
     local name = atlas.guideQuestName(chain.finalQuest)
     if not reward then
-        local rewardName = english and chain.englishRewardName or chain.rewardName
+        local rewardName = atlas.getLocale() ~= "ruRU" and chain.englishRewardName or chain.rewardName
         reward = atlas.cardItemIcons(atlas.sourceItemReference(chain.reward, rewardName)):gsub("|H[^|]+|h(.-)|h", "%1")
     end
     local details = {}
     if hoveredQuestID ~= chain.finalQuest then
-        details[#details + 1] = atlas.L("Финал цепочки: %s", "|cffffd200" .. name .. "|r")
+        details[#details + 1] = atlas.L("SOURCE_FINAL_QUEST", "|cffffd200" .. name .. "|r")
     end
-    local condition = english and grant.englishCondition or grant.condition and atlas.L(grant.condition)
+    local condition = atlas.sourcePointCondition(grant)
     if condition and condition ~= visibleNote then details[#details + 1] = condition end
     local complete, total, _, _, states, _, known = atlas.questChainProgress(chain, chain.stageTitle ~= nil)
-    if known and complete > 0 then details[#details + 1] = atlas.L("Выполнено: %d / %d", complete, total) end
+    if known and complete > 0 then details[#details + 1] = atlas.L("UI_COMPLETED_COUNT", complete, total) end
     if states then
         local prerequisite = chain.prerequisite
         local group = english and prerequisite.englishGroup or prerequisite.group
-        details[#details + 1] = atlas.L("Требуется") .. ": " .. group .. " · |cffffd200" .. atlas.guideQuestName(prerequisite.id) .. "|r"
+        details[#details + 1] = atlas.L("SOURCE_REQUIRES") .. ": " .. group .. " · |cffffd200" .. atlas.guideQuestName(prerequisite.id) .. "|r"
         for index, id in ipairs(chain.quests) do
             local status = questStepStatus[states[id]]
             details[#details + 1] = ("%d. |cffffd200%s|r · %s"):format(index,
@@ -790,18 +807,18 @@ function ui.questChainTooltip(chain, grant, hoveredQuestID, visibleNote, reward)
     end
     details[#details + 1] = ui.rewardText(reward)
     if hoveredQuestID and grant.pickupNote then
-        details[#details + 1] = "|cffa2b1bc" .. atlas.L(grant.pickupNote) .. "|r"
+        details[#details + 1] = "|cffa2b1bc" .. grant.pickupNote .. "|r"
     end
     return table.concat(details, "\n")
 end
 
 -- Displayed probability; low-to-high contrast against the dark card.
 ui.chances = {
-    { limit = 1, color = { .73, .76, .79 }, label = "До 1% включительно" },
-    { limit = 5, color = { .48, .87, .63 }, label = "Свыше 1% и до 5%" },
-    { limit = 20, color = { .51, .76, .99 }, label = "Свыше 5% и до 20%" },
-    { limit = 60, color = { .78, .66, .99 }, label = "Свыше 20% и до 60%" },
-    { limit = 100, color = { 1, .79, .36 }, label = "Свыше 60% и до 100%" },
+    { limit = 1, color = { .73, .76, .79 }, label = "UI_CHANCE_UP_TO_1" },
+    { limit = 5, color = { .48, .87, .63 }, label = "UI_CHANCE_1_TO_5" },
+    { limit = 20, color = { .51, .76, .99 }, label = "UI_CHANCE_5_TO_20" },
+    { limit = 60, color = { .78, .66, .99 }, label = "UI_CHANCE_20_TO_60" },
+    { limit = 100, color = { 1, .79, .36 }, label = "UI_CHANCE_60_TO_100" },
 }
 
 function ui.probabilityColor(fraction)
@@ -812,13 +829,13 @@ function ui.probabilityColor(fraction)
 end
 
 ui.chanceFlavors = {
-    "Приключение начинается", "Первый круг почёта", "Тропа уже знакома", "Босс уже узнаёт тебя",
-    "Ещё один заход в копилку", "Полпути к легенде о терпении", "Здесь уже можно прописаться",
-    "Местные считают тебя своим", "Терпение эпического качества", "Легендарное упорство",
+    "UI_ATTEMPT_MILESTONE_START", "UI_ATTEMPT_MILESTONE_FIRST_LAP", "UI_ATTEMPT_MILESTONE_FAMILIAR_TRAIL", "UI_ATTEMPT_MILESTONE_RECOGNITION",
+    "UI_ATTEMPT_MILESTONE_TALLY", "UI_ATTEMPT_MILESTONE_HALFWAY", "UI_ATTEMPT_MILESTONE_HOME",
+    "UI_ATTEMPT_MILESTONE_LOCAL", "UI_ATTEMPT_MILESTONE_EPIC", "UI_ATTEMPT_MILESTONE_LEGENDARY",
 }
 
 function ui.probabilityText(fraction, guaranteed)
-    if fraction == nil then return atlas.L("Неизвестен") end
+    if fraction == nil then return atlas.L("UI_UNKNOWN") end
     local percent = fraction * 100
     if percent == 0 then return "0 %" end
     if guaranteed then return "100 %" end
@@ -839,13 +856,9 @@ function ui.tooltipChanceLine(label, fraction, guaranteed)
     ui.tooltipLine(atlas.L(label, value), 1, 1, 1, false)
 end
 
-function ui.tooltipChanceNotes(perAttempt, cumulative, fixedRate)
-    local red, green, blue = unpack(ui.muted)
+function ui.tooltipChanceNotes(perAttempt, fixedRate)
     if fixedRate and perAttempt and perAttempt > 0 and perAttempt < 1 then
-        ui.tooltipLine(atlas.L("Шанс одинаков в каждой попытке."), red, green, blue, true)
-    end
-    if cumulative ~= nil then
-        ui.tooltipLine(atlas.L("За все попытки — шанс получить добычу хотя бы раз."), red, green, blue, true)
+        ui.tooltipLine(atlas.L("UI_PER_ATTEMPT_HINT"), ui.muted[1], ui.muted[2], ui.muted[3], true)
     end
 end
 
@@ -1021,7 +1034,7 @@ function ui.locationLink(text)
         if not self.mapID and not self.truncated then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         local destination = self.mapID and atlas.mapName(self.mapID)
-        local title = self.mapID and atlas.L("Открыть карту: %s", destination or self.locationText) or self.locationText
+        local title = self.mapID and atlas.L("SOURCE_OPEN_MAP", destination or self.locationText) or self.locationText
         ui.tooltipTitle(title, 1, 1, 1, 1, true)
         if destination and destination ~= self.locationText then ui.tooltipLine(self.locationText, 1, 1, 1, true) end
         GameTooltip:Show()
@@ -1057,10 +1070,10 @@ function ui.waypointGroupSize(points)
     return count
 end
 function ui.waypointTooltip(point, points)
-    if point.kind == "caveEntrance" then ui.tooltipLine(atlas.L("Вход в пещеру"), unpack(ui.gold)) end
-    ui.tooltipLine(atlas.L("ЛКМ — поставить выбранную метку"))
+    if point.kind == "caveEntrance" then ui.tooltipLine(atlas.L("SOURCE_CAVE_ENTRANCE"), unpack(ui.gold)) end
+    ui.tooltipLine(atlas.L("UI_SET_SELECTED_WAYPOINT_HINT"))
     if ui.waypointGroupSize(points) > 1 then
-        ui.tooltipLine(atlas.hasTomTomWaypoints() and atlas.L("ПКМ — поставить все метки") or atlas.bulkWaypointUnavailableText(),
+        ui.tooltipLine(atlas.hasTomTomWaypoints() and atlas.L("UI_SET_ALL_WAYPOINTS_HINT") or atlas.bulkWaypointUnavailableText(),
             unpack(ui.muted))
     end
 end
@@ -1075,7 +1088,7 @@ end
 function ui.waypointAction(mount, point, points, button)
     if button == "RightButton" then
         if atlas.hasTomTomWaypoints() and ui.waypointGroupSize(points) > 1 then
-            return atlas.L("Метки поставлены: %d", atlas.addSourceWaypoints(points, mount))
+            return atlas.L("UI_WAYPOINTS_PLACED", atlas.addSourceWaypoints(points, mount))
         end
     else
         return atlas.openSource(mount, point)
@@ -1109,7 +1122,7 @@ function ui.pointPager(parent, x, y, onMove)
     pointHelp:EnableMouse(true)
     pointHelp:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        ui.tooltipTitle(atlas.L("Точки на карте"))
+        ui.tooltipTitle(atlas.L("SOURCE_MAP_LOCATIONS"))
         ui.tooltipLine(pointCounter:GetText())
         GameTooltip:Show()
     end)
@@ -1337,7 +1350,7 @@ end
 local function showPinTooltip(pin)
     if not pin.guid then return end
     GameTooltip:SetOwner(pin, "ANCHOR_TOP")
-    ui.tooltipTitle(atlas.L(pin.pinned and "Открепить персонажа" or "Закрепить персонажа"))
+    ui.tooltipTitle(atlas.L(pin.pinned and "UI_UNPIN_CHARACTER" or "UI_PIN_CHARACTER"))
     GameTooltip:Show()
 end
 
@@ -1402,11 +1415,20 @@ function ui.mountClassLabel(mount)
     return ui.inlineName(ui.inlineClassIcon(class) .. " " .. ui.classColoredName(name, class))
 end
 
-function ui.setCharacterClassIcon(texture, record)
+function ui.setCharacterClassIcon(texture, record, framed)
     local coords = record and record.class and CLASS_ICON_TCOORDS and CLASS_ICON_TCOORDS[record.class]
     texture:SetTexture(coords and classIconSheet
         or "Interface\\Icons\\INV_Misc_QuestionMark")
-    texture:SetTexCoord(unpack(coords or { 0, 1, 0, 1 }))
+    if framed and coords then
+        -- Each cell includes a silver bevel. Crop inside that cell for a custom rim.
+        local left, right, top, bottom = unpack(coords)
+        local dx, dy = (right - left) * .1, (bottom - top) * .1
+        texture:SetTexCoord(left + dx, right - dx, top + dy, bottom - dy)
+    elseif framed then
+        texture:SetTexCoord(.08, .92, .08, .92)
+    else
+        texture:SetTexCoord(unpack(coords or { 0, 1, 0, 1 }))
+    end
     texture:SetVertexColor(1, 1, 1)
 end
 
@@ -1428,20 +1450,25 @@ function ui.rewardFrame(parent, x, y, w, h)
     paw:SetVertexColor(.96, .79, .55)
 end
 
-function ui.laurels(owner, x, y, width, height, branchWidth)
-    for _, right in ipairs({ false, true }) do
-        local branch = owner:CreateTexture(nil, "ARTWORK")
-        ui.place(branch, owner, x + (right and width - branchWidth or 0), y, branchWidth, height)
-        branch:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Controls\\CollectionLaurel.tga")
-        if right then branch:SetTexCoord(1, 0, 0, 1) end
-    end
-end
-
 function ui.icon(parent, x, y, size, name)
     local texture = parent:CreateTexture(nil, "ARTWORK")
     ui.place(texture, parent, x, y, size, size)
     ui.setIcon(texture, name)
     return texture
+end
+
+function ui.collectionModeIcon(parent, x, y, isWarMode, width, height)
+    local u = isWarMode and 418 or 366
+    local icon = ui.place(parent:CreateTexture(nil, "ARTWORK"), parent, x, y, width, height)
+    icon:SetTexture(controls .. "CollectionHeader.tga")
+    icon:SetTexCoord(u / 512, (u + 48) / 512, 0, 44 / 64)
+    -- Both sprites include a dark rectangular backing. Keep only the round badge.
+    local mask = parent:CreateMaskTexture()
+    mask:SetTexture(controls .. "Settings\\active.tga", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+    mask:SetSize(width, width)
+    mask:SetPoint("CENTER", icon)
+    icon:AddMaskTexture(mask)
+    return icon
 end
 
 function ui.crossButton(parent, x, y, width, height, onClick, tooltip, animateClose, glyphSize)
@@ -1632,16 +1659,11 @@ local function ornateAction(parent, x, y, w, h, label, icon, callback, field)
         for _, texture in ipairs(glow) do texture:SetDrawLayer("BORDER") end
     end
     local active, hovered, pressed = false, false, false
-    local fieldStyle, dropdownStyle
     local function updateSurface()
-        if dropdownStyle then
-            dropdownStyle[1]:SetColorTexture(hovered and .075 or .055, hovered and .10 or .075, hovered and .14 or .105, 1)
-            return
-        end
         local highlight = hovered and button:IsEnabled()
         local row = ((field or active) and 2 or 0) + (highlight and 1 or 0)
         local tint = pressed and .85 or (field and active and 1.14 or 1)
-        local color = fieldStyle or (field and fieldTint)
+        local color = field and fieldTint
         for i, texture in ipairs(surface) do
             if compact then
                 texture:SetTexCoord(buttonUV[i], buttonUV[i+1], row/8, (row+1)/8)
@@ -1654,7 +1676,6 @@ local function ornateAction(parent, x, y, w, h, label, icon, callback, field)
             else texture:SetVertexColor(tint, tint, tint) end
         end
         local light = button:IsEnabled() and not pressed and ((active or field) and (highlight and .85 or .45) or (highlight and .35 or 0)) or 0
-        if fieldStyle and light > 0 then light = highlight and .35 or .15 end
         for _, texture in ipairs(glow) do texture:SetAlpha(light) end
         if button.glyph then button.glyph:SetVertexColor(unpack((active or highlight) and ui.gold or ui.paper)) end
         if button.caption then button.caption:SetTextColor(unpack((active or highlight) and ui.paper or ui.muted)) end
@@ -1670,24 +1691,6 @@ local function ornateAction(parent, x, y, w, h, label, icon, callback, field)
     function button:setActive(value)
         active = value
         updateSurface()
-    end
-    function button:setFieldStyle(color)
-        fieldStyle = color
-        for _, texture in ipairs(surface) do texture:SetDesaturated(color ~= nil) end
-        for _, texture in ipairs(glow) do
-            texture:SetDesaturated(color ~= nil)
-            texture:SetVertexColor(unpack(color or { 1, 1, 1 }))
-        end
-        updateSurface()
-    end
-    function button:setDropdownStyle()
-        if not dropdownStyle then
-            for _, texture in ipairs(surface) do texture:Hide() end
-            for _, texture in ipairs(glow) do texture:Hide() end
-            dropdownStyle = ui.dropdownSurface(self)
-        end
-        updateSurface()
-        return dropdownStyle
     end
     button:setActive(false)
     return button
@@ -1843,9 +1846,8 @@ function ui.flatButtonSkin(button, primary, warmFill)
     local spriteOffset
     local paletteTop = warmFill and 0 or 16
     local selection, weight
-    local shown, tint, desaturated = true, { 1, 1, 1 }, false
+    local tint, desaturated = { 1, 1, 1 }, false
     local function style(slice)
-        slice:SetShown(shown)
         slice:SetDesaturated(desaturated)
         slice:SetVertexColor(unpack(tint))
     end
@@ -1875,7 +1877,6 @@ function ui.flatButtonSkin(button, primary, warmFill)
         end
         if skin.onStateChanged then skin.onStateChanged(enabled, gold, hovered) end
     end
-    skin.paint = paint
     function skin:animatePress()
         -- Inset the skin only. The hit area, menu anchors and font size stay fixed.
         local amount, pressing = 0, false
@@ -1951,21 +1952,14 @@ function ui.flatButtonSkin(button, primary, warmFill)
         end
         paint()
     end
-    local function updateStyle()
+    function skin:setColor(color)
+        tint, desaturated = color or (primary and fieldTint) or { 1, 1, 1 }, color ~= nil
         for _, parts in ipairs(slices) do
             for _, slice in ipairs(parts) do style(slice) end
         end
         if selection then
             for _, layer in ipairs(selection) do style(layer) end
         end
-    end
-    function skin:setColor(color)
-        tint, desaturated = color or (primary and fieldTint) or { 1, 1, 1 }, color ~= nil
-        updateStyle()
-    end
-    function skin:setShown(value)
-        shown = value
-        updateStyle()
     end
 
     local function clear() hovered, pressed = false, false; paint() end
@@ -2004,26 +1998,11 @@ function ui.action(parent, x, y, w, h, label, icon, callback, field, warmFill)
     end
     local button = actionButton(parent, x, y, w, h, label, icon, callback)
     local skin = ui.flatButtonSkin(button, field, warmFill)
-    local dropdownStyle
     skin.onStateChanged = function(enabled, active, hovered)
-        if dropdownStyle then
-            local highlight = enabled and hovered
-            dropdownStyle[1]:SetColorTexture(highlight and .075 or .055,
-                highlight and .10 or .075, highlight and .14 or .105, 1)
-        end
         paintButtonContents(button, enabled, active, hovered, ui.paper)
     end
     function button:setActive(value) skin:setActive(value) end
-    function button:setFieldStyle(color) skin:setColor(color) end
-    function button:setDropdownStyle()
-        if not dropdownStyle then
-            skin:setShown(false)
-            dropdownStyle = ui.dropdownSurface(self)
-            skin:paint()
-        end
-        return dropdownStyle
-    end
-    button:setFieldStyle(nil)
+    skin:setColor(nil)
     button:setActive(false)
     return button
 end
@@ -2330,12 +2309,6 @@ function ui.tab(parent, x, y, w, h, label, icon, callback, glowScale, centerCapt
     return tab
 end
 
-function ui.dropdownField(button)
-    local surface = button:setDropdownStyle()
-    function button:SetJoined(joined) surface.BOTTOM:SetShown(not joined) end
-    return surface
-end
-
 function ui.check(parent, x, y)
     local badge = parent:CreateTexture(nil, "OVERLAY")
     ui.place(badge, parent, x, y, 21, 21)
@@ -2352,7 +2325,7 @@ function ui.resetButton(parent, x, y, callback, tooltip)
     button:SetScript("OnEnter", function(self)
         icon:SetAlpha(1)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        ui.tooltipTitle(atlas.L(tooltip or "По умолчанию"))
+        ui.tooltipTitle(atlas.L(tooltip or "SETTINGS_RESET_TO_DEFAULT"))
         GameTooltip:Show()
     end)
     local function clearHover(self)

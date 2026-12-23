@@ -35,16 +35,16 @@ end
 local function respawnText(window)
     if not window then return end
     local low, high = window.min or window.max, window.max or window.min
-    local unit = "%s мин"
+    local unit = "SOURCE_MINUTES_SHORT"
     if low % 60 == 0 and high % 60 == 0 then
-        low, high, unit = low / 60, high / 60, "%s ч"
+        low, high, unit = low / 60, high / 60, "SOURCE_HOURS_SHORT"
     elseif low % 1 ~= 0 or high % 1 ~= 0 then
-        low, high, unit = low * 60, high * 60, "%s с"
+        low, high, unit = low * 60, high * 60, "SOURCE_SECONDS_SHORT"
     end
     local duration = low == high and tostring(low) or string.format("%d–%d", low, high)
     local text = atlas.L(unit, duration)
-    if not window.min then text = atlas.L("до %s", text)
-    elseif not window.max then text = atlas.L("от %s", text) end
+    if not window.min then text = atlas.L("SOURCE_UP_TO", text)
+    elseif not window.max then text = atlas.L("SOURCE_AT_LEAST", text) end
     return text, window.condition and atlas.L(window.condition)
 end
 
@@ -66,7 +66,12 @@ function atlas.glimmeroggWindow()
 end
 
 function atlas.npcRespawnText(npcID)
-    return respawnText(atlas.npcRespawns and atlas.npcRespawns[npcID])
+    local window = atlas.npcRespawns and atlas.npcRespawns[npcID]
+    local duration, condition = respawnText(window)
+    if condition and condition:find("%s", 1, true) then
+        condition = atlas.L(window.condition, atlas.sourceNpcLabel(npcID) or RETRIEVING_DATA or "…")
+    end
+    return duration, condition
 end
 
 function atlas.sourceRespawnText(mount, view, point)
@@ -535,6 +540,12 @@ local function notify()
     end)
 end
 
+local function referenceName(kind, id)
+    local names = atlas.referenceNames and atlas.referenceNames[kind]
+    local row = names and names[id] or kind == "npc" and atlas.sourceNpcNames and atlas.sourceNpcNames[id]
+    return row and (row.localized or row[atlas.getLocale() == "ruRU" and 1 or 2])
+end
+
 local questRetryTimes = {}
 local function requestQuest(id, retry, prefetch)
     if not retry and not prefetch and questLoads[id] == "prefetch" then questLoads[id] = "pending"; return end
@@ -545,19 +556,50 @@ local function requestQuest(id, retry, prefetch)
     end
 end
 
+-- The UI may fall back to English even when the game supplies a different language.
+local function cachedQuestTitle(id, title)
+    if not (atlas.questTitleGaps and atlas.questTitleGaps[id]) or type(MountAtlasAccountDB) ~= "table" then return end
+    local locale = GetLocale and GetLocale() or atlas.getLocale()
+    local cache = MountAtlasAccountDB.questTitles
+    local titles = type(cache) == "table" and cache[locale]
+    local value = guideLabel(title or type(titles) == "table" and titles[id])
+    if not value or #value > 512 or value:find("[%c{}]") or not value:find("%S")
+        or value:match("#%d+$") or value == UNKNOWN or value == RETRIEVING_ITEM_INFO then return end
+    if title then
+        if type(cache) ~= "table" then cache = {}; MountAtlasAccountDB.questTitles = cache end
+        if type(titles) ~= "table" then titles = {}; cache[locale] = titles end
+        if titles[id] ~= title then
+            titles[id] = title
+            if atlas.catalogQuestNameLoaded then atlas.catalogQuestNameLoaded(id, title) end
+        end
+    end
+    return value
+end
+
 local function nativeSourceQuestLink(id)
     local link = GetQuestLink and GetQuestLink(id)
-    if readable(link) and type(link) == "string" and link:find("|Hquest:" .. id .. ":", 1, true)
-        and guideLabel(link:match("|h%[(.-)%]|h")) then
-        return link
+    if readable(link) and type(link) == "string" and link:find("|Hquest:" .. id .. ":", 1, true) then
+        local title = guideLabel(link:match("|h%[(.-)%]|h"))
+        if title then
+            cachedQuestTitle(id, title)
+            return link
+        end
     end
 end
 
-local function nativeQuestTitle(id)
-    if C_QuestLog and C_QuestLog.GetTitleForQuestID then
-        return guideLabel(C_QuestLog.GetTitleForQuestID(id))
+local function nativeQuestTitle(id, skipLog)
+    local title
+    if not skipLog and C_QuestLog and C_QuestLog.GetTitleForQuestID then
+        title = guideLabel(C_QuestLog.GetTitleForQuestID(id))
     end
+    -- World quests may be present in task data even when the log has no title.
+    if not title and C_TaskQuest and C_TaskQuest.GetQuestInfoByQuestID then
+        title = guideLabel(C_TaskQuest.GetQuestInfoByQuestID(id))
+    end
+    if title then cachedQuestTitle(id, title) end
+    return title
 end
+atlas.nativeQuestTitle = nativeQuestTitle
 
 -- A visible chain can outlive a lost load event or an early cache notification.
 function atlas.retryMissingQuestTitle(id)
@@ -579,28 +621,33 @@ function atlas.sourceQuestLink(id)
     requestQuest(id)
 end
 
+-- The reference is only for display. A late client response always wins.
+function atlas.questTitleBackup(id)
+    return referenceName("quest", id) or cachedQuestTitle(id)
+end
+
 function atlas.sourceQuestReference(id, fallback)
     if not number(id) or id <= 0 or id % 1 ~= 0 then return end
     local link = atlas.sourceQuestLink(id)
-    if link then return link end
+    if link then return link, true end
     local journal = C_QuestLog
     local title = nativeQuestTitle(id)
     local state = questLoads[id]
-    if not title and (state == "pending" or state == "retry" or state == "retryPending") then waitForCardData("quest", id) end
-    local label = title or guideLabel(fallback)
+    if not title and state then waitForCardData("quest", id) end
+    local label = title or atlas.questTitleBackup(id) or guideLabel(fallback)
     if label then
-        local level = title and journal.GetQuestDifficultyLevel and journal.GetQuestDifficultyLevel(id)
-        return ("|cffffff00|Hquest:%d:%d|h[%s]|h|r"):format(id, number(level) and level or 0, label)
+        local level = title and journal and journal.GetQuestDifficultyLevel and journal.GetQuestDifficultyLevel(id)
+        return ("|cffffff00|Hquest:%d:%d|h[%s]|h|r"):format(id, number(level) and level or 0, label), title ~= nil
     end
 end
 
 function atlas.questPlaceholder(id)
-    return atlas.L("Задание") .. " #" .. id
+    return atlas.L("SOURCE_QUEST_LABEL") .. " #" .. id
 end
 
 function atlas.guideQuestName(id, missing)
-    local link = atlas.sourceQuestReference(id)
-    if not link and missing then missing[id] = true end
+    local link, native = atlas.sourceQuestReference(id)
+    if not native and missing then missing[id] = true end
     return link and link:match("|h%[(.-)%]|h") or atlas.questPlaceholder(id)
 end
 
@@ -852,13 +899,16 @@ function atlas.mountCraftReagentText(itemID)
         if not number(icon) or icon <= 0 then icon = "Interface\\Icons\\Spell_AnimaBastion_Orb.BLP" end
         lines[#lines + 1] = ("%d |Hcurrency:1813|h|T%s:0:0|t|h"):format(anima, icon)
     end
-    return atlas.L("Реагенты") .. ": " .. table.concat(lines, " + ")
+    return atlas.L("SOURCE_REAGENTS") .. ": " .. table.concat(lines, " + ")
 end
 
-local function referenceName(kind, id)
-    local names = atlas.referenceNames and atlas.referenceNames[kind]
-    local row = names and names[id] or kind == "npc" and atlas.sourceNpcNames and atlas.sourceNpcNames[id]
-    return row and row[atlas.getLocale() == "ruRU" and 1 or 2]
+local function guideAchievementReference(id, fallback)
+    local link = atlas.nativeAchievementLink and atlas.nativeAchievementLink(id)
+    if link then return link end
+    local actualID, name
+    if GetAchievementInfo then actualID, name = GetAchievementInfo(id) end
+    local label = number(actualID) and actualID == id and guideLabel(name) or fallback or RETRIEVING_DATA or "…"
+    if label then return ("|cffffff00|Hachievement:%d|h[%s]|h|r"):format(id, label) end
 end
 
 local inlineQuestPattern = "{quest:(%d+):?([^{}]*)}"
@@ -867,6 +917,19 @@ local inlineJournalPattern = "{journal:(%d+):?([^{}]*)}"
 function atlas.sourceInlineLinks(text)
     text = atlas.sourceItemLinks(text)
     text = atlas.covenantLabels(text)
+    text = text:gsub("{achievement:(%d+)([^{}]*)}", function(rawID, tail)
+        local id = tonumber(rawID)
+        if number(id) and id > 0 and (tail == "" or tail:sub(1, 1) == ":") then
+            return guideAchievementReference(id, guideLabel(tail:sub(2)))
+        end
+    end)
+    text = text:gsub("{object:(%d+)([^{}]*)}", function(rawID, tail)
+        local id = tonumber(rawID)
+        if not number(id) or id <= 0 or (tail ~= "" and tail:sub(1, 1) ~= ":") then return end
+        local name = guideLabel(tail:sub(2)) or referenceName("object", id)
+        if name then return ("|cff65dbba|Hpawatlasobject:%d|h[%s]|h|r"):format(id, name) end
+        return RETRIEVING_DATA or "…"
+    end)
     text = text:gsub("{currency:(%d+):?([^{}]*)}", function(id, fallback)
         fallback = guideLabel(fallback) or referenceName("currency", tonumber(id)) or RETRIEVING_DATA or "…"
         local info = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(tonumber(id))
@@ -1065,20 +1128,20 @@ end
 
 function atlas.appendMajorRenown(source, requirement)
     for line in source:gmatch("[^\n]+") do
-        local label = line:match("^%s*([^:]+):")
+        local label = atlas.sourceHeading(line:match("^%s*([^:]+):"))
         if label == "Известность" or label == "Renown" then return source end
     end
     local faction = requirement.faction
     local info = majorFactionData(faction.id)
     local name = info and readable(info.name) and type(info.name) == "string" and info.name ~= "" and info.name
         or atlas.dataName(faction)
-    local fields = ("%s: %s\n%s: %d"):format(atlas.L("Фракция"), name, atlas.L("Известность"), requirement.level)
+    local fields = ("%s: %s\n%s: %d"):format(atlas.L("SOURCE_FACTION"), name, atlas.L("SOURCE_RENOWN"), requirement.level)
     return source ~= "" and source .. "\n" .. fields or fields
 end
 
 local function reputation(id)
     local level = renownLevel(id)
-    if level then return { label = atlas.L("Известность %d", level) } end
+    if level then return { label = atlas.L("SOURCE_RENOWN_LEVEL", level) } end
     local api, info = C_Reputation
     if api then
         if id == 1168 and api.GetGuildFactionData then info = api.GetGuildFactionData()
@@ -1096,7 +1159,7 @@ local function reputation(id)
         end
     end
     if info and number(info.reaction) then
-        local labels = { "Ненависть", "Враждебность", "Неприязнь", "Равнодушие", "Дружелюбие", "Уважение", "Почтение", "Превознесение" }
+        local labels = { "SOURCE_HATED", "SOURCE_HOSTILE", "SOURCE_UNFRIENDLY", "SOURCE_NEUTRAL", "SOURCE_FRIENDLY", "SOURCE_HONORED", "SOURCE_REVERED", "SOURCE_EXALTED" }
         return { label = labels[info.reaction] and atlas.L(labels[info.reaction]), standing = info.reaction, name = name }
     end
 end
@@ -1183,10 +1246,8 @@ end
 
 local function guideNpcFallback(id, name, englishName)
     local record = (atlas.questGiverNames or {})[id]
-    if atlas.getLocale() == "ruRU" then
-        return name or record and record.name or referenceName("npc", id)
-    end
-    return englishName or record and record.englishName or referenceName("npc", id)
+    return atlas.fieldCaption(name, englishName)
+        or record and atlas.fieldCaption(record.name, record.englishName) or referenceName("npc", id)
 end
 
 function atlas.eventCreatureName(id)
@@ -1210,10 +1271,9 @@ end
 function atlas.pointTargetLabel(point, fallback)
     if not point then return fallback end
     if point.questID then return atlas.guideQuestName(point.questID) end
-    local english = atlas.getLocale() ~= "ruRU"
-    local target = fallback or english and point.englishBoss or point.boss or point.name
+    local target = fallback or atlas.fieldCaption(point.boss, point.englishBoss) or point.name
     if not point.npc or point.entrance then return target end
-    local npcName = english and point.englishNpcName or point.npcName
+    local npcName = atlas.fieldCaption(point.npcName, point.englishNpcName)
     if point.npcName or point.englishNpcName then
         -- A creature can stand at a separately named tavern, chest or meeting point.
         if target and not sameCaption(target, point.npcName) and not sameCaption(target, point.englishNpcName) then return target end
@@ -1227,18 +1287,19 @@ function atlas.guideNpcName(point)
     if not number(id) or id == 0 or id % 1 ~= 0 then return end
     -- The same creature ID can have a different name during a specific quest phase.
     if point.phasedNpcName then
-        local name = atlas.getLocale() == "ruRU" and point.npcName or point.englishNpcName
+        local name = atlas.fieldCaption(point.npcName, point.englishNpcName)
         if guideLabel(name) then return name end
     end
     return guideGameNpcName(id) or guideNpcFallback(id, point.npcName, point.englishNpcName)
 end
 
-function atlas.guideZoneName(id)
+function atlas.guideZoneName(id, translatedName)
     if not number(id) or id <= 0 or id % 1 ~= 0 then return end
-    local name = atlas.mapName and atlas.mapName(id)
+    local name = atlas.mapName and atlas.mapName(id, true)
     if guideLabel(name) then return name end
+    if translatedName then return translatedName end
     local row = (atlas.sourceUiMaps or {})[id]
-    return row and (atlas.getLocale() == "ruRU" and row[1] or row[2])
+    return row and atlas.fieldCaption(row[1], row[2])
 end
 
 local function displayFallback(caption, formatFallback)
@@ -1246,15 +1307,22 @@ local function displayFallback(caption, formatFallback)
 end
 
 function atlas.sourcePlaceLabel(id, fallback, englishFallback, formatFallback)
-    local caption = atlas.getLocale() ~= "ruRU" and englishFallback or fallback
+    local caption = atlas.fieldCaption(fallback, englishFallback)
     if not number(id) or id <= 0 or id % 1 ~= 0 then return displayFallback(caption, formatFallback) end
+    local row = (atlas.sourceUiMaps or {})[id]
+    -- DB2 only has RU/EN. Identify a translated map by its full English name,
+    -- leaving authored subzones and route qualifiers intact.
+    if row and caption ~= englishFallback and atlas.getLocale() ~= "ruRU" and sameCaption(englishFallback, row[2]) then
+        return atlas.guideZoneName(id, caption)
+    end
     local name = atlas.guideZoneName(id)
     if not caption or caption == "" then return name end
-    local row = (atlas.sourceUiMaps or {})[id]
     if caption == name then return name end
     if not name or not row then return displayFallback(caption, formatFallback) end
     if sameCaption(caption, row[1]) or sameCaption(caption, row[2]) then return name end
     if caption:find(" · ", 1, true) then
+        -- A complete instance and wing can have a single dictionary entry.
+        caption = displayFallback(caption, formatFallback)
         local parts = {}
         for part in (caption .. " · "):gmatch("(.-) · ") do
             local matches = sameCaption(part, row[1]) or sameCaption(part, row[2])
@@ -1320,15 +1388,6 @@ local function guideMountReference(id, fallback)
     if label then return "[" .. label .. "]" end
 end
 
-local function guideAchievementReference(id, fallback)
-    local link = atlas.nativeAchievementLink and atlas.nativeAchievementLink(id)
-    if link then return link end
-    local actualID, name
-    if GetAchievementInfo then actualID, name = GetAchievementInfo(id) end
-    local label = number(actualID) and actualID == id and guideLabel(name) or fallback or RETRIEVING_DATA or "…"
-    if label then return ("|cffffff00|Hachievement:%d|h[%s]|h|r"):format(id, label) end
-end
-
 -- Stories can share the same asset. Count each criterion and resolve named tips by client criteriaID.
 function atlas.delveStoryProgress(id)
     if not number(id) or id == 0 or not GetAchievementNumCriteria or not GetAchievementCriteriaInfo then return end
@@ -1347,17 +1406,18 @@ function atlas.delveStoryProgress(id)
 end
 
 local guideReferences = {
-    achievement = guideAchievementReference, mount = guideMountReference, spell = atlas.sourceSpellReference,
+    mount = guideMountReference, spell = atlas.sourceSpellReference,
     spellName = guideSpellName, zone = guideZoneReference,
     story = function(id, criterion)
         local progress = atlas.delveStoryProgress(id)
         return progress and progress.names[tonumber(criterion)]
     end,
-    object = function(id, name)
-        name = name or referenceName("object", id)
-        if name then return ("|cff65dbba|Hpawatlasobject:%d|h[%s]|h|r"):format(id, name) end
-    end,
 }
+
+local function coinLink(copper, caption)
+    if not number(copper) or copper >= 2 ^ 53 then return caption end
+    return ("|Hpawatlascoin:%.0f|h%s|h"):format(copper, caption)
+end
 
 local function guideLinks(mountID, text, points)
     -- Localize existing achievement links while preserving their surrounding formatting.
@@ -1378,7 +1438,7 @@ local function guideLinks(mountID, text, points)
         end
     end)
     text = text:gsub("{gold:(%d+)}", function(amount)
-        return ("|Hpawatlascoin:%d|h%s |TInterface\\MoneyFrame\\UI-GoldIcon:14:14|t|h"):format(tonumber(amount) * 10000, amount)
+        return coinLink(tonumber(amount) * 10000, amount .. " |TInterface\\MoneyFrame\\UI-GoldIcon:14:14|t")
     end)
     -- Keep one marker when the author already placed it after the NPC name.
     text = text:gsub("({npc:(%d+):?[^{}]*})([^{}\n.!?;]-) +{point:%2}", function(token, index, words)
@@ -1452,12 +1512,18 @@ function atlas.sourceGuideText(mount, text, points)
 end
 
 local function guideSectionSource(section)
-    local russian, english = section.text or section.introText, section.englishText or section.englishIntroText
-    return atlas.getLocale() == "ruRU" and russian or english or russian
+    local localized, english = section.text or section.introText, section.englishText or section.englishIntroText
+    return atlas.getLocale() == "enUS" and english or localized or english
 end
 
 function atlas.mountGuideSectionText(mount, section)
     return atlas.sourceGuideText(mount, guideSectionSource(section), atlas.mountGuidePoints(mount))
+end
+
+function atlas.mountGuideSectionTitle(section, points)
+    if section.titleMap then return atlas.guideZoneName(section.titleMap) end
+    if section.npcTitle then return atlas.guideNpcName(points and points[section.point]) end
+    return atlas.covenantLabels(atlas.getLocale() == "enUS" and section.englishTitle or section.title)
 end
 
 function atlas.forEachMountGuideReference(section, points, visit)
@@ -1618,13 +1684,79 @@ function atlas.heldItemForMount(id)
     if stage and atlas.heldItemNotes[stage.item] then return stage end
 end
 
-local function inBags(item, required)
-    if not (C_Item and C_Item.GetItemCount) then return false end
+local function bagItemCount(item)
+    if not (C_Item and C_Item.GetItemCount) then return end
     local ok, count = pcall(C_Item.GetItemCount, item, false, false, false, false)
-    return ok and number(count) and count >= (required or 1)
+    if ok and number(count) then return count end
+end
+
+local function inBags(item, required)
+    local count = bagItemCount(item)
+    return count ~= nil and count >= (required or 1)
 end
 
 atlas.hasBagItem = inBags
+
+-- A quest can track virtual items without bag slots. Use the single matching
+-- objective from this character's active quest, never add it to bag contents.
+function atlas.questItemCount(goal)
+    local held = bagItemCount(goal.item)
+    local log = C_QuestLog
+    if held and held > 0 or not (log and log.IsOnQuest and log.GetQuestObjectives) then return held end
+    local ok, active = pcall(log.IsOnQuest, goal.quest)
+    if not ok or not readable(active) or active ~= true then return held end
+    local loaded, objectives = pcall(log.GetQuestObjectives, goal.quest)
+    if not loaded or not readableTooltipTable(objectives) then return held end
+    local found
+    for _, objective in ipairs(objectives) do
+        if readableTooltipTable(objective) and number(objective.numRequired) and objective.numRequired == goal.required then
+            if found or not number(objective.numFulfilled) then return held end
+            found = objective.numFulfilled
+        end
+    end
+    return found or held
+end
+
+-- Korthia stores deliveries in objective zero of a hidden personal quest.
+-- Spending or losing a reagent is never evidence of a delivery.
+function atlas.actionGoalCount(goal, required)
+    if atlas.questProgressStepCompleted(goal.id, false) then return required end
+    if not GetQuestObjectiveInfo then return end
+    local ok, _, _, _, count = pcall(GetQuestObjectiveInfo, goal.id, 0, false)
+    if ok and number(count) and count <= required and count % 1 == 0 then return count end
+end
+
+-- Only expose tracked vendor costs on their purchase route. Quest items use
+-- the same personal count as the guide and never enter loot history.
+function atlas.cardCollectionProgress(mount, choice, route)
+    if not route or route.state ~= "current" or route.requirement or not choice
+        or choice.blackMarket or choice.tradingPost or choice.contextOnly then return end
+    if choice.vendor and route.key == "purchase" then
+        local reward = atlas.guaranteedRewards[mount.id]
+        local cost = reward and reward.method == "vendor" and reward.reagent
+        if not cost then return end
+        local progress = atlas.itemAttemptProgress(mount)
+        if progress and progress.collection and progress.item == cost.item and progress.required == cost.required then
+            return progress
+        end
+    elseif not choice.vendor and route.key == "progress" then
+        local guide = atlas.sourceMountGuide(mount, choice)
+        local goal = guide and guide.actionGoal
+        local reward = goal and atlas.guaranteedRewards[mount.id]
+        local cost = reward and reward.method == "collection" and reward.reagent
+        if cost then
+            return { item = cost.item, required = cost.required, collection = true, actionGoal = goal,
+                collected = atlas.actionGoalCount(goal, cost.required), held = bagItemCount(cost.item) }
+        end
+    elseif not choice.vendor and route.key == "profession" then
+        local guide = atlas.sourceMountGuide(mount, choice)
+        local goal = guide and guide.questItemGoal
+        if goal and not atlas.questProgressStepCompleted(goal.quest, false) then
+            return { item = goal.item, required = goal.required, collected = atlas.questItemCount(goal),
+                collection = true, questItemGoal = goal }
+        end
+    end
+end
 
 local function bagContainerRoute(mount, choice)
     local route = choice and choice.classification
@@ -1717,31 +1849,31 @@ function atlas.heldAttemptItem(mount, choice, rowItem)
     end
 end
 
-local decoratePrice
-local standings = { "Ненависть", "Враждебность", "Неприязнь", "Равнодушие", "Дружелюбие", "Уважение", "Почтение", "Превознесение" }
+local decoratePrice, linkGoldPrices
+local standings = { "SOURCE_HATED", "SOURCE_HOSTILE", "SOURCE_UNFRIENDLY", "SOURCE_NEUTRAL", "SOURCE_FRIENDLY", "SOURCE_HONORED", "SOURCE_REVERED", "SOURCE_EXALTED" }
 local function currentReputationText(current)
-    if not current or not current.label then return atlas.L("  (Текущая репутация: —)") end
-    return atlas.L("  (Текущая репутация: %s)", current.label)
+    if not current or not current.label then return atlas.L("SOURCE_CURRENT_REPUTATION_UNKNOWN") end
+    return atlas.L("SOURCE_CURRENT_REPUTATION", current.label)
 end
 
 function atlas.acquisitionNoteText(mount, choice)
     local note = atlas.acquisitionNote(mount, choice)
     if not note then return end
-    local english = atlas.getLocale() ~= "ruRU"
+    local english = atlas.getLocale() == "enUS"
     local text = guideLinks(mount.id, english and note.englishText or note.text, note.points)
     if note.gettingStarted then
-        local title = english and "Getting started" or "С чего начать"
-        local nextStep = english and "Open the scroll in the corner of the card for the next steps." or "Дальше открой свиток в углу карточки."
+        local title = atlas.L("SOURCE_GETTING_STARTED")
+        local nextStep = atlas.L("SOURCE_OPEN_GUIDE_HINT")
         text = "|cffffd200" .. title .. "|r\n" .. text .. " " .. nextStep
     end
     if note.price then
         local price, met = decoratePrice(note.price)
-        text = text .. "\n" .. objectiveLine(atlas.L("Цена") .. ": " .. price, met)
+        text = text .. "\n" .. objectiveLine(atlas.L("SOURCE_COST") .. ": " .. linkGoldPrices(price), met)
     end
     if note.friendship then
         local current = reputation(note.friendship)
         local rank = current and current.rank
-        local format = english and "%s: rank %d (current: %s)" or "%s: %d-й ранг (текущий: %s)"
+        local format = atlas.L("SOURCE_FRIENDSHIP_RANK")
         text = objectiveLine(format:format(text, note.rank, rank or "—"), rank and rank >= note.rank)
     elseif note.reputation then
         local faction = note.reputation
@@ -1749,12 +1881,11 @@ function atlas.acquisitionNoteText(mount, choice)
         local standing = current and current.standing
         local link = atlas.sourceInlineLinks(("{faction:%d:%s}"):format(faction.id, atlas.dataName(faction)))
         local status = atlas.L(standings[faction.standing]) .. currentReputationText(current)
-        text = text .. "\n" .. atlas.L("Репутация") .. ": " .. link .. " — "
+        text = text .. "\n" .. atlas.L("SOURCE_REPUTATION") .. ": " .. link .. " — "
             .. objectiveLine(status, standing and standing >= faction.standing)
     end
     return text
 end
-local englishStandings = { "Hated", "Hostile", "Unfriendly", "Neutral", "Friendly", "Honored", "Revered", "Exalted" }
 local function reputationStatus(current, required)
     if not current or not current.label then return currentReputationText(current), nil end
     local met
@@ -1762,8 +1893,9 @@ local function reputationStatus(current, required)
         required = key(required)
         if current.standing then
             for i = 1, 8 do
-                if required == key(_G["FACTION_STANDING_LABEL" .. i] or standings[i]) or required == key(standings[i])
-                    or required == key(englishStandings[i]) then met = current.standing >= i; break end
+                if required == key(_G["FACTION_STANDING_LABEL" .. i] or atlas.L(standings[i]))
+                    or required == key(atlas.localeText("ruRU", standings[i]))
+                    or required == key(atlas.localeText("enUS", standings[i])) then met = current.standing >= i; break end
             end
         else
             local rank = required:match("^ур%.?%s*(%d+)$") or required:match("^(%d+)%-й ранг$")
@@ -1821,7 +1953,7 @@ local function renownRequirement(value)
 end
 
 local function decorateRenown(line, required, level)
-    local text = level and atlas.L("  (Текущая известность: %d)", level) or atlas.L("  (Текущая известность: —)")
+    local text = level and atlas.L("SOURCE_CURRENT_RENOWN", level) or atlas.L("SOURCE_CURRENT_RENOWN_UNKNOWN")
     return objectiveLine(line .. text, level and level >= required)
 end
 
@@ -1863,12 +1995,11 @@ decoratePrice = function(value)
         return amount .. texture
     end):gsub("[%s+,]", "")
     local goldKnown = number(money)
-    local short = last and goldKnown and money < total
-    local formatMoney = C_CurrencyInfo and C_CurrencyInfo.GetCoinTextureString or GetCoinTextureString or GetMoneyString
-    if short and formatMoney then
-        value = value:sub(1, last) .. atlas.L("  (Не хватает: %s)", formatMoney(math.ceil(total - money))) .. value:sub(last + 1)
+    if last and goldKnown and money < total then
+        local missingGold = math.ceil((total - money) / 10000)
+        local amount = ("%d |TInterface\\MoneyFrame\\UI-GoldIcon:0:0|t"):format(missingGold)
+        return value:sub(1, last) .. atlas.L("SOURCE_MISSING", amount) .. value:sub(last + 1), false
     end
-    if short then return value, false end
     if remainder ~= "" or (last and not goldKnown) then return value end
     for _, cost in pairs(costs) do
         local held
@@ -1899,6 +2030,9 @@ local covenantDefaults = {
     [3] = { kit = "NightFae", name = "Ночной народец", english = "Night Fae" },
     [4] = { kit = "Necrolord", name = "Некролорды", english = "Necrolords" },
 }
+local function covenantKit(name)
+    return covenantKits[key(atlas.sourceHeading(name))]
+end
 
 local function covenantData(id)
     local fallback = covenantDefaults[id]
@@ -1908,7 +2042,7 @@ local function covenantData(id)
         local ok, value = pcall(C_Covenants.GetCovenantData, id)
         if ok and readable(value) and type(value) == "table" then data = value end
     end
-    local name = guideLabel(data and data.name) or atlas.L(fallback.name)
+    local name = guideLabel(data and data.name) or atlas.L(atlas.labelKey(fallback.name))
     local kit = data and readable(data.textureKit) and validCovenantKits[data.textureKit] and data.textureKit or fallback.kit
     return { id = id, name = name, texture = "Interface\\Icons\\UI_Sigil_" .. kit }
 end
@@ -2038,16 +2172,16 @@ function atlas.midnightRotationInfo(key)
 end
 
 function atlas.covenantSourceID(name)
-    return covenantIDs[covenantKits[key(name)]]
+    return covenantIDs[covenantKit(name)]
 end
 
 function atlas.covenantName(covenant)
-    return atlas.L(covenantDefaults[covenant].name)
+    return atlas.L(atlas.labelKey(covenantDefaults[covenant].name))
 end
 
 function atlas.covenantRenownSource(covenant, renown)
-    local source = ("%s: %s"):format(atlas.L("Ковенант"), atlas.covenantName(covenant))
-    if renown then source = source .. ("\n%s: %d"):format(atlas.L("Известность"), renown) end
+    local source = ("%s: %s"):format(atlas.L("SOURCE_COVENANT"), atlas.covenantName(covenant))
+    if renown then source = source .. ("\n%s: %d"):format(atlas.L("SOURCE_RENOWN"), renown) end
     return source
 end
 
@@ -2136,10 +2270,10 @@ function atlas.sanctumProgress(mount, choice)
     if not required then return end
     local feature = entry.feature or "SanctumUnique"
     local level = sanctumTier(covenant, feature)
-    local label = entry.summon and "Проводник анимы для призыва"
-        or feature == "AnimaDiversion" and "Проводник анимы"
-        or feature == "TravelPortals" and "Транспортная сеть"
-        or ({ "Путь Перерождения", "Пепельный двор", "Королевский зимний сад", "Фабрика поганищ" })[covenant]
+    local label = entry.summon and "SOURCE_ANIMA_CONDUCTOR_TO_SUMMON"
+        or feature == "AnimaDiversion" and "SOURCE_ANIMA_CONDUCTOR"
+        or feature == "TravelPortals" and "SOURCE_TRANSPORT_NETWORK"
+        or ({ "SOURCE_PATH_OF_ASCENSION", "SOURCE_EMBER_COURT", "SOURCE_QUEENS_CONSERVATORY", "SOURCE_ABOMINATION_FACTORY" })[covenant]
     return atlas.L(label), level and math.min(level, required), required
 end
 
@@ -2157,6 +2291,7 @@ function atlas.covenantSourcePages(mount)
             local covenant, count = nil, 0
             for line in (plain(block) .. "\n"):gmatch("(.-)\n") do
                 local label, value = line:match("^%s*([^:]+):%s*(.-)%s*$")
+                label = atlas.sourceHeading(label)
                 if label == "Ковенант" or label == "Covenant" then covenant, count = key(value), count + 1 end
             end
             -- Never discard a shared preamble or a condition with unclear scope.
@@ -2184,10 +2319,11 @@ function atlas.mountCovenantRequirements(mount)
     source = readable(source) and type(source) == "string" and plain(source):gsub("|n", "\n"):gsub("\r", "\n") or ""
     for line in (source .. "\n"):gmatch("(.-)\n") do
         local label, value = line:match("^%s*([^:]+):%s*(.-)%s*$")
+        label = atlas.sourceHeading(label)
         if label == "Ковенант" or label == "Covenant" then
-            local normalized = key(value)
-            local id = covenantIDs[covenantKits[normalized]]
+            local id = atlas.covenantSourceID(value)
             if not id then
+                local normalized = key(value)
                 for candidate = 1, 4 do
                     local data = covenantData(candidate)
                     if data and key(data.name) == normalized then id = candidate; break end
@@ -2212,9 +2348,9 @@ end
 
 local function decorateCovenant(value)
     if value:find("|T", 1, true) or value:find("|A", 1, true) then return value end
-    local name = key(value)
-    local kit = covenantKits[name]
+    local kit = covenantKit(value)
     if C_Covenants and C_Covenants.GetCovenantIDs and C_Covenants.GetCovenantData then
+        local name = key(value)
         for _, id in ipairs(C_Covenants.GetCovenantIDs() or {}) do
             local data = C_Covenants.GetCovenantData(id)
             if data and readable(data.name) and type(data.name) == "string" and key(data.name) == name
@@ -2249,12 +2385,13 @@ end
 local englishSourceNames, englishTargetNames
 function atlas.dataName(record)
     if type(record) ~= "table" then return nil end
-    return atlas.getLocale() == "enUS" and record.englishName or record.name
+    return atlas.fieldCaption(record.name, record.englishName)
 end
 
 function atlas.sourceName(value, locale, role)
     if type(value) ~= "string" then return value or "" end
-    if (locale or atlas.getLocale()) ~= "enUS" then return value end
+    locale = locale or atlas.getLocale()
+    if locale == "ruRU" then return atlas.localeText(locale, atlas.labelKey(value)) end
     if not englishSourceNames then
         englishSourceNames, englishTargetNames = {}, {}
         local function add(names, normalized, english)
@@ -2275,9 +2412,9 @@ function atlas.sourceName(value, locale, role)
     end
     -- Do not substitute a name through a hyperlink or texture; its payload and
     -- native label must stay intact for linking and tooltip handling.
-    if value:find("|", 1, true) then return atlas.L(value) end
+    if value:find("|", 1, true) then return value end
     local normalized = key(value)
-    return role == "target" and englishTargetNames[normalized] or englishSourceNames[normalized] or atlas.L(value)
+    return role == "target" and englishTargetNames[normalized] or englishSourceNames[normalized] or atlas.localeText(locale, atlas.labelKey(value))
 end
 
 function atlas.displayName(value, role)
@@ -2303,7 +2440,7 @@ end
 
 function atlas.displayMountName(mount)
     if mount.journalName then return mount.journalName end
-    local english = atlas.getLocale() == "enUS" and ((atlas.englishNames or {})[mount.id] or mount.english)
+    local english = atlas.getLocale() ~= "ruRU" and ((atlas.englishNames or {})[mount.id] or mount.english)
     return english or mount.name or ""
 end
 
@@ -2318,7 +2455,7 @@ local sourceLabels = {
     Legacy = "Старинное", ["Trading Card Game"] = "Коллекционная карточная игра", Difficulty = "Режим",
 }
 local function displaySourceLabel(value)
-    return atlas.L(sourceLabels[value] or value)
+    return atlas.L(atlas.labelKey(sourceLabels[value] or value))
 end
 
 local function priceIcon(link, kind, id, caption)
@@ -2388,23 +2525,60 @@ local function groupPriceAmount(prefix, amount, token)
     if #digits < 4 then return prefix .. raw .. gap .. token end
     local grouped = digits:reverse():gsub("(%d%d%d)", "%1 "):reverse():gsub("^ ", "")
     if raw ~= digits and raw:gsub("[,.]", " ") ~= grouped then return prefix .. amount .. token end
-    local separator = atlas.getLocale() == "enUS" and "," or " "
+    local separator = atlas.getLocale() ~= "ruRU" and "," or " "
     return prefix .. grouped:gsub(" ", separator) .. gap .. token
 end
 
-function atlas.displaySourceText(source)
+linkGoldPrices = function(line)
+    local function linkCoins(text)
+        return (text:gsub("(%d[%d ,.  ]*)(|T[^|]+|t)", function(amount, texture)
+            local path = atlas.priceCoinPath(texture)
+            if not path or not path:lower():find("ui-goldicon", 1, true) then return end
+            local raw = amount:gsub(" ", " "):gsub(" ", " "):gsub(" +$", "")
+            local digits = raw:gsub("[ ,.]", "")
+            local groups = digits:reverse():gsub("(%d%d%d)", "%1 "):reverse():gsub("^ ", "")
+            if raw ~= digits and raw:gsub("[,.]", " ") ~= groups then return end
+            local caption = amount:gsub(" +$", "") .. " |T" .. path .. ":0:0|t"
+            return coinLink(tonumber(digits) * 10000, caption)
+        end))
+    end
+    local parts, pos = {}, 1
+    -- Keep link captions and numeric color markup outside the amount parser.
+    while true do
+        local start, _, token = line:find("|([Hc])", pos)
+        if not start then break end
+        local _, finish
+        if token == "H" then
+            _, finish = line:find("^|H[^|]*|h.-|h", start)
+        else
+            _, finish = line:find("^|c%x%x%x%x%x%x%x%x", start)
+        end
+        finish = finish or start + 1
+        parts[#parts + 1] = linkCoins(line:sub(pos, start - 1))
+        parts[#parts + 1] = line:sub(start, finish)
+        pos = finish + 1
+    end
+    parts[#parts + 1] = linkCoins(line:sub(pos))
+    return table.concat(parts)
+end
+
+function atlas.displaySourceText(source, linkGold)
     local lines = {}
     for line in ((source or "") .. "\n"):gmatch("(.-)\n") do
-        line = atlas.sourceInlineLinks(atlas.L(line))
+        line = atlas.sourceInlineLinks(atlas.L(atlas.labelKey(line)))
         local priceLabel = line:match("^%s*([^:|{]+):") or line:match("^|c%x%x%x%x%x%x%x%x([^:|{]+):")
-        if priceLabel == "Цена" or priceLabel == "Стоимость" or priceLabel == "Price" or priceLabel == "Cost" then
+        priceLabel = atlas.sourceHeading(priceLabel)
+        local isPrice = priceLabel == "Цена" or priceLabel == "Стоимость" or priceLabel == "Price" or priceLabel == "Cost"
+        if isPrice then
             line = priceComponents(line)
                 :gsub("(|Hitem:[^|]*|h|T[^|]*|t|h)%s*(%d)", "%1 + %2")
                 :gsub("(|Hcurrency:[^|]*|h|T[^|]*|t|h)%s*(%d)", "%1 + %2")
                 :gsub("([%s:+%(])(%d[%d ,%.  ]*)(|[HTA])", groupPriceAmount)
+            if linkGold then line = linkGoldPrices(line) end
         end
         local label, value = line:match("^%s*([^:|{]+):%s*(.+)$")
-        lines[#lines + 1] = label and (displaySourceLabel(label) .. ": " .. atlas.displayName(value))
+        -- With icon-only prices the first word can be the conjunction between alternatives.
+        lines[#lines + 1] = label and (displaySourceLabel(label) .. ": " .. (isPrice and atlas.sourceName(value) or atlas.displayName(value)))
             or atlas.displayName(displaySourceLabel(line))
     end
     return table.concat(lines, "\n")
@@ -2417,7 +2591,7 @@ local function achievementTitle(value)
         value = unquoted:match("^%s*(.-)%s*$")
         unquoted = value:match('^"(.-)"$') or value:match("^«(.-)»$")
     end
-    return atlas.getLocale() == "enUS" and ('"' .. value .. '"') or ("«" .. value .. "»")
+    return atlas.getLocale() ~= "ruRU" and ('"' .. value .. '"') or ("«" .. value .. "»")
 end
 
 -- A retired currency can unlock a purchase only on the character holding it.
@@ -2548,6 +2722,7 @@ end
 
 local achievementFactions = { Alliance = "Alliance", Horde = "Horde", ["Альянс"] = "Alliance", ["Орда"] = "Horde" }
 local function achievementLabel(label)
+    label = atlas.sourceHeading(label)
     return label == "Достижение" or label == "Achievement" or label == "Великий подвиг" or label == "Feats of Strength"
 end
 
@@ -2633,7 +2808,7 @@ local function decorateAchievement(id, title, purchase, label)
     if id then
         name, icon, completed = achievementInfo(id)
         icon = icon or achievementIcons[id]
-        if name and not purchase and atlas.achievementIsFeat(id) then label = atlas.L("Великий подвиг") .. ": " end
+        if name and not purchase and atlas.achievementIsFeat(id) then label = atlas.L("SOURCE_FEATS_OF_STRENGTH") .. ": " end
     end
     local value = achievementTitle(name or plain(title))
     local shield = "|TInterface\\AchievementFrame\\UI-Achievement-Shields-NoPoints:18:18:0:0:128:128:0:64:0:64|t"
@@ -2647,7 +2822,7 @@ local function decorateAchievementSource(mount, title, label, singleSource, purc
     if combined then
         local alternatives = {}
         for _, candidate in ipairs(combined) do
-            local caption = atlas.getLocale() == "enUS" and candidate.englishName or candidate.name
+            local caption = atlas.getLocale() ~= "ruRU" and candidate.englishName or candidate.name
             alternatives[#alternatives + 1] = decorateAchievement(candidate.id, caption, false, label)
         end
         return table.concat(alternatives, "\n")
@@ -2675,8 +2850,8 @@ function atlas.achievementRouteChoices(mount)
     for _, candidate in ipairs(source.candidates) do
         if candidate.routeExpansion then
             local id = candidate.id
-            local name = atlas.getLocale() == "enUS" and candidate.englishName or candidate.name
-            local sourceText = atlas.L("Достижение") .. ": |Hachievement:" .. id .. "|h" .. name .. "|h"
+            local name = atlas.getLocale() ~= "ruRU" and candidate.englishName or candidate.name
+            local sourceText = atlas.L("UI_ACHIEVEMENT") .. ": |Hachievement:" .. id .. "|h" .. name .. "|h"
             choices[#choices + 1] = { category = "achievement", compact = true, routeCaption = candidate.routeExpansion,
                 view = { id = mount.id, spell = mount.spell, kind = mount.kind, journalSourceRaw = sourceText } }
         end
@@ -2700,33 +2875,20 @@ function atlas.sourceAchievementReward(mount, view)
     return item
 end
 
-local function matchesQuestName(quest, name)
+local function matchesQuestName(quest, name, id)
     if (quest.name and key(quest.name) == name) or (quest.englishName and key(quest.englishName) == name) then return true end
     for _, alias in ipairs(quest.journalNames or {}) do
         if key(alias) == name then return true end
     end
-    return false
+    -- The same request also subscribes the visible card to a cold quest title.
+    local link = atlas.sourceQuestReference(id or quest.id)
+    local title = link and link:match("|h%[(.-)%]|h")
+    return title and key(title) == name
 end
 
-local function matchesRenownQuest(mount, value)
-    local id = tonumber(value:match("^{quest:(%d+)}$") or value:match("|Hquest:(%d+)"))
-    local name = not id and key(value)
-    local reward = atlas.questMountRewards[mount.id]
-    for _, quest in ipairs(reward and reward.quests or {}) do
-        if id == quest.id or name and matchesQuestName(quest, name) then return true end
-    end
-    local chain = atlas.questAcquisitionChains[mount.id]
-    if chain and chain.stageTitle then
-        if name then return matchesQuestName(chain.stageTitle, name) end
-        for _, step in ipairs(chain.quests) do
-            if id == step then return true end
-        end
-    end
-end
-
-local function rewardQuest(mount, spell, title)
+local function journalQuest(mount, spell, title)
     local reward = atlas.questMountRewards and atlas.questMountRewards[mount.id]
-    if not reward or reward.spell ~= spell then return end
+    if not number(spell) or not reward or reward.spell ~= spell then return end
     local name = key(title)
     local match, factionMatch, ambiguous, factionAmbiguous
     for _, quest in ipairs(reward.quests) do
@@ -2739,8 +2901,31 @@ local function rewardQuest(mount, spell, title)
             end
         end
     end
-    if not ambiguous then return match end
-    if not factionAmbiguous then return factionMatch end
+    -- The journal can name the start of a chain with several identically named stages.
+    local chain = (atlas.questAcquisitionChains or {})[mount.id]
+    if chain and chain.spell == spell and chain.stageTitle and matchesQuestName(chain.stageTitle, name, chain.firstQuest) then
+        if not match then return chain.firstQuest, atlas.dataName(chain.stageTitle) end
+        return
+    end
+    if ambiguous then match = not factionAmbiguous and factionMatch end
+    if match then return match.id, atlas.dataName(match) end
+end
+
+local function matchesRenownQuest(mount, value)
+    local id = tonumber(value:match("^{quest:(%d+)}$") or value:match("|Hquest:(%d+)"))
+    if not id then return journalQuest(mount, mount.spell, value) end
+    local reward = atlas.questMountRewards[mount.id]
+    if reward and reward.spell == mount.spell then
+        for _, quest in ipairs(reward.quests) do
+            if id == quest.id then return true end
+        end
+    end
+    local chain = atlas.questAcquisitionChains[mount.id]
+    if chain and chain.spell == mount.spell and chain.stageTitle then
+        for _, step in ipairs(chain.quests) do
+            if id == step then return true end
+        end
+    end
 end
 
 function atlas.decorateSource(mount)
@@ -2749,7 +2934,7 @@ function atlas.decorateSource(mount)
         or mount.journalSourceRaw or mount.journalSource or ""
     local legacy = atlas.legacySourceDetails(mount)
     if legacy and type(legacy.source) == "string" and legacy.source ~= ""
-        and not (mount.directSourceGrant and mount.journalSourceOverride) then source = atlas.L(legacy.source) end
+        and not (mount.directSourceGrant and mount.journalSourceOverride) then source = atlas.L(atlas.labelKey(legacy.source)) end
     source = atlas.normalizeSource(source)
     if atlas.merchantPriceSource and not mount.vendorPriceResolved then
         source = atlas.merchantPriceSource(mount, source, mount.vendorName)
@@ -2766,7 +2951,7 @@ function atlas.decorateSource(mount)
     end
     if questDetail and type(questDetail.quests) == "table" then
         local normalized = atlas.searchKey(source)
-        local matching = (questDetail.source and normalized == atlas.searchKey(atlas.normalizeSource(atlas.L(questDetail.source))))
+        local matching = (questDetail.source and normalized == atlas.searchKey(atlas.normalizeSource(atlas.L(atlas.labelKey(questDetail.source)))))
             or (questDetail.englishSource and normalized == atlas.searchKey(atlas.normalizeSource(questDetail.englishSource)))
         for _, expected in ipairs(questDetail.replacesSource or {}) do
             if normalized == atlas.searchKey(atlas.normalizeSource(expected)) then matching = true; break end
@@ -2780,6 +2965,7 @@ function atlas.decorateSource(mount)
     if questRenown and questRenown.spell == mount.spell then
         for line in source:gmatch("[^\n]+") do
             local label, value = line:match("^([^:]+):%s*(.+)$")
+            label = atlas.sourceHeading(label)
             if label == "Задание" or label == "Квест" or label == "Quest" then
                 if matchesRenownQuest(mount, value) then
                     source = atlas.appendMajorRenown(source, questRenown)
@@ -2802,7 +2988,7 @@ function atlas.decorateSource(mount)
     local achievementFaction = mount.faction
     for index, line in ipairs(sourceLines) do
         local label, value = line:match("^(%s*[^:{]+:%s*)(.+)$")
-        local kind = label and label:match("^%s*([^:]+)")
+        local kind = atlas.sourceHeading(label and label:match("^%s*([^:]+)"))
         if not kind then achievementFaction = achievementFactions[plain(line):match("^%s*(.-)%s*$")] or achievementFaction end
         if label then label = displaySourceLabel(kind) .. ": "; line = label .. value end
         if achievementLabel(kind) then
@@ -2830,12 +3016,12 @@ function atlas.decorateSource(mount)
                 title = title:gsub("^%[", ""):gsub("%]$", "")
                 title = title:match('^"(.-)"$') or title:match("^«(.-)»$") or title
                 if not id and not mission then
-                    local reward = rewardQuest(mount, spell, title)
-                    if reward then id, title = reward.id, atlas.dataName(reward) or title end
+                    local questID, caption = journalQuest(mount, spell, title)
+                    if questID then id, title = questID, caption or title end
                 end
                 local link = id and atlas.sourceQuestReference(id, title)
                 if not id and (title == "стойла гарнизона" or title == "Стойла гарнизона" or title == "Garrison Stables") then
-                    label = atlas.L("Место") .. ": "
+                    label = atlas.L("UI_LOCATION") .. ": "
                 end
                 line = label .. (link or title) .. suffix
             end
@@ -2850,7 +3036,7 @@ function atlas.decorateSource(mount)
                 indexFactions()
                 id, required = factionRequirement(value)
             end
-            local nextLabel = (sourceLines[index + 1] or ""):match("^%s*([^:]+):")
+            local nextLabel = atlas.sourceHeading((sourceLines[index + 1] or ""):match("^%s*([^:]+):"))
             if nextLabel == "Известность" or nextLabel == "Renown" then
                 currentFaction = majorFactionNames[key(value)] or id
                 if not currentFaction and questRenownFaction then
@@ -2885,7 +3071,7 @@ function atlas.decorateSource(mount)
         if line:match("^%s*$") then currentFaction, currentCovenant = nil, nil end
         lines[#lines + 1] = line
     end
-    return atlas.displaySourceText(table.concat(lines, "\n")), campaignDone, campaignTotal
+    return atlas.displaySourceText(table.concat(lines, "\n"), true), campaignDone, campaignTotal
 end
 
 function atlas.openAchievement(id)
@@ -2935,7 +3121,8 @@ events:SetScript("OnEvent", function(_, event, id, success)
     if event == "PLAYER_GUILD_UPDATE" and (not readable(id) or id ~= "player") then return end
     local loads = event == "ITEM_DATA_LOAD_RESULT" and sourceItemLoads
         or event == "QUEST_DATA_LOAD_RESULT" and questLoads or event == "SPELL_DATA_LOAD_RESULT" and spellLoads
-    if event == "QUEST_DATA_LOAD_RESULT" and number(id) and questLoads[id] and success == true then
+    if event == "QUEST_DATA_LOAD_RESULT" and number(id) and success == true
+        and (questLoads[id] or atlas.questTitleGaps and atlas.questTitleGaps[id]) then
         success = (nativeSourceQuestLink(id) or nativeQuestTitle(id)) ~= nil
     end
     if loads and number(id) and loads[id] == "prefetch" then
@@ -2966,7 +3153,8 @@ events:SetScript("OnEvent", function(_, event, id, success)
     if event == "QUEST_DATA_LOAD_RESULT" then
         if not number(id) then return end
         local state = questLoads[id]
-        if state ~= "pending" and state ~= "retryPending" then return end
+        local late = success == true and (state == "retry" or state == "failed")
+        if state ~= "pending" and state ~= "retryPending" and not late then return end
         if state == "pending" and success ~= true then
             local loads = questLoads
             loads[id] = "retry"

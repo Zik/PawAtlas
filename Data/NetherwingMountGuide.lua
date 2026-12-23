@@ -1,4 +1,5 @@
 local _, atlas = ...
+local npcNames = atlas.referenceNames.npc
 
 -- https://worldofwarcraft.blizzard.com/en-us/news/23523203
 -- https://www.wowhead.com/quest=10804/kindness
@@ -10,37 +11,37 @@ local _, atlas = ...
 -- https://www.wowhead.com/quest=11108/lord-illidan-stormrage
 -- https://www.wowhead.com/npc=23489/drake-dealer-hurlunk
 -- NPC display data: https://github.com/azerothcore/azerothcore-wotlk/blob/master/data/sql/base/db_world/creature_template_model.sql
-local camp, englishCamp = "Лагерь Драконьей Пасти, Запределье", "Dragonmaw Base Camp, Outland"
-local shattrath, englishShattrath = "Нижний город, Шаттрат", "Lower City, Shattrath"
+local camp, englishCamp = atlas.localizedField("GUIDE_NETHERWING_DRAGONMAW_BASE_CAMP_OUTLAND"), atlas.localeText("enUS", "GUIDE_NETHERWING_DRAGONMAW_BASE_CAMP_OUTLAND")
+local shattrath, englishShattrath = atlas.localizedField("GUIDE_NETHERWING_LOWER_CITY_SHATTRATH"), atlas.localeText("enUS", "GUIDE_NETHERWING_LOWER_CITY_SHATTRATH")
 local points = {
-    { map = 104, x = .606, y = .582, npc = 22113, displayID = 20813, boss = "Морденай", englishBoss = "Mordenai",
-        npcName = "Морденай", englishNpcName = "Mordenai",
-        place = "Поля Крыльев Пустоты, Запределье", englishPlace = "Netherwing Fields, Outland" },
-    { map = 104, x = .662, y = .856, npc = 23139, displayID = 21274, boss = "Властитель Мор'гор", englishBoss = "Overlord Mor'ghor",
-        npcName = "Властитель Мор'гор", englishNpcName = "Overlord Mor'ghor",
+    { map = 104, x = .606, y = .582, npc = 22113, displayID = 20813, boss = npcNames[22113][1], englishBoss = npcNames[22113][2],
+        npcName = npcNames[22113][1], englishNpcName = npcNames[22113][2],
+        place = atlas.localizedField("GUIDE_PLACE_NETHERWING_FIELDS_OUTLAND"), englishPlace = atlas.localeText("enUS", "GUIDE_PLACE_NETHERWING_FIELDS_OUTLAND") },
+    { map = 104, x = .662, y = .856, npc = 23139, displayID = 21274, boss = npcNames[23139][1], englishBoss = npcNames[23139][2],
+        npcName = npcNames[23139][1], englishNpcName = npcNames[23139][2],
         place = camp, englishPlace = englishCamp },
-    { map = 104, x = .660, y = .864, npc = 23140, displayID = 21275, boss = "Надсмотрщик Варкул Дыхание Дракона", englishBoss = "Taskmaster Varkule Dragonbreath",
-        npcName = "Надсмотрщик Варкул Дыхание Дракона", englishNpcName = "Taskmaster Varkule Dragonbreath",
+    { map = 104, x = .660, y = .864, npc = 23140, displayID = 21275, boss = npcNames[23140][1], englishBoss = npcNames[23140][2],
+        npcName = npcNames[23140][1], englishNpcName = npcNames[23140][2],
         place = camp, englishPlace = englishCamp },
-    { map = 104, x = .660, y = .866, npc = 23141, displayID = 21276, boss = "Язрилл Наемник", englishBoss = "Yarzill the Merc",
-        npcName = "Язрилл Наемник", englishNpcName = "Yarzill the Merc",
+    { map = 104, x = .660, y = .866, npc = 23141, displayID = 21276, boss = npcNames[23141][1], englishBoss = npcNames[23141][2],
+        npcName = npcNames[23141][1], englishNpcName = npcNames[23141][2],
         place = camp, englishPlace = englishCamp },
-    { map = 111, x = .666, y = .168, npc = 23433, displayID = 21504, boss = "Бартамус", englishBoss = "Barthamus",
-        npcName = "Бартамус", englishNpcName = "Barthamus",
+    { map = 111, x = .666, y = .168, npc = 23433, displayID = 21504, boss = npcNames[23433][1], englishBoss = npcNames[23433][2],
+        npcName = npcNames[23433][1], englishNpcName = npcNames[23433][2],
         place = shattrath, englishPlace = englishShattrath },
     { map = 104, x = .656, y = .860, npc = 23489, displayID = atlas.sourceNpcDisplayIDs[23489],
-        boss = "Продавец драконов Харлунк", englishBoss = "Drake Dealer Hurlunk", npcName = "Продавец драконов Харлунк", englishNpcName = "Drake Dealer Hurlunk",
+        boss = npcNames[23489][1], englishBoss = npcNames[23489][2], npcName = npcNames[23489][1], englishNpcName = npcNames[23489][2],
         place = camp, englishPlace = englishCamp },
-    { map = 104, x = .619, y = .600, npc = 21657, boss = "Нельтараку", englishBoss = "Neltharaku",
-        npcName = "Нельтараку", englishNpcName = "Neltharaku",
-        place = "Поля Крыльев Пустоты, Запределье", englishPlace = "Netherwing Fields, Outland" },
-    { map = 104, x = .698, y = .614, npc = 22112, boss = "Каринаку", englishBoss = "Karynaku",
-        npcName = "Каринаку", englishNpcName = "Karynaku",
-        place = "Крепость Драконьей Пасти, Запределье", englishPlace = "Dragonmaw Fortress, Outland" },
+    { map = 104, x = .619, y = .600, npc = 21657, boss = npcNames[21657][1], englishBoss = npcNames[21657][2],
+        npcName = npcNames[21657][1], englishNpcName = npcNames[21657][2],
+        place = atlas.localizedField("GUIDE_PLACE_NETHERWING_FIELDS_OUTLAND"), englishPlace = atlas.localeText("enUS", "GUIDE_PLACE_NETHERWING_FIELDS_OUTLAND") },
+    { map = 104, x = .698, y = .614, npc = 22112, boss = npcNames[22112][1], englishBoss = npcNames[22112][2],
+        npcName = npcNames[22112][1], englishNpcName = npcNames[22112][2],
+        place = atlas.localizedField("GUIDE_PLACE_DRAGONMAW_FORTRESS_OUTLAND"), englishPlace = atlas.localeText("enUS", "GUIDE_PLACE_DRAGONMAW_FORTRESS_OUTLAND") },
     { map = 104, x = .710, y = .626, approximate = true, npc = 11980, displayID = 11996,
-        boss = "Зулухед Измученный", englishBoss = "Zuluhed the Whacked",
-        npcName = "Зулухед Измученный", englishNpcName = "Zuluhed the Whacked",
-        place = "Крепость Драконьей Пасти, Запределье", englishPlace = "Dragonmaw Fortress, Outland" },
+        boss = npcNames[11980][1], englishBoss = npcNames[11980][2],
+        npcName = npcNames[11980][1], englishNpcName = npcNames[11980][2],
+        place = atlas.localizedField("GUIDE_PLACE_DRAGONMAW_FORTRESS_OUTLAND"), englishPlace = atlas.localeText("enUS", "GUIDE_PLACE_DRAGONMAW_FORTRESS_OUTLAND") },
 }
 
 local progressSections = {}
@@ -87,29 +88,27 @@ end
 
 local rewards = table.concat(rewardLines, "\n")
 local sections = {
-    { title = "С чего начать", englishTitle = "Getting started", completionStep = 10804,
-        text = "Лети на Поля Крыльев Пустоты на юго-востоке {zone:104:долины Призрачной Луны} в {zone:101}. {npc:1} ходит среди кристаллов рядом с отмеченной точкой. Возьми у него {quest:10804}. Подбирай с камнедеров добычу {item:31372}. Можно собрать её из 5 × {item:31373}. Клади туши на землю под кружащими драконами, чтобы накормить восемь взрослых драконов.",
-        englishText = "Fly to the Netherwing Fields in southeastern {zone:104}, {zone:101}. {npc:1} patrols among the crystals near the marker. Pick up {quest:10804}. Loot a {item:31372} from the flayers or combine 5 × {item:31373} to make one. Place carcasses beneath the circling drakes to feed eight mature drakes." },
-    { title = "Освободи Каринаку", englishTitle = "Free Karynaku", completionStep = 10870,
-        text = "Сдай {quest:10804} и возьми {quest:10811}. {npc:7} летает высоко над Полями Крыльев Пустоты. Выслушай его историю, выполни его задания и возьми {quest:10858}. Лети на верхнюю площадку крепости Драконьей Пасти. Там ждёт {npc:8}. Возьми у неё {quest:10866}. Цель задания — {npc:9}. Убей его. Ключ освободит пленницу. По заданию {quest:10870} она отнесёт тебя обратно на поля, где ждёт {npc:1}. Сдай задание, чтобы достичь равнодушия с фракцией {faction:1015}.",
-        englishText = "Turn in {quest:10804} and pick up {quest:10811}. {npc:7} flies high over the Netherwing Fields. Listen to his story, do his quests, then pick up {quest:10858}. Fly to {npc:8} on the upper platform of Dragonmaw Fortress. Take {quest:10866}, defeat {npc:9}, and use his key to free her. During {quest:10870}, she carries you back to {npc:1}. Turn in the quest to reach Neutral with {faction:1015}." },
-    { title = "Открой лагерь Драконьей Пасти", englishTitle = "Unlock Dragonmaw Base Camp", completionStep = 11014,
-        text = "{npc:1} примет {quest:11012} и выдаст {quest:11013}. Лети на Кряж Крыльев Пустоты. Задание примет {npc:2}. Маскировка при подлёте позволит поговорить с орками лагеря. Возьми у него {quest:11014}. Его примет {npc:3}.",
-        englishText = "Turn in {quest:11012} with {npc:1}, then pick up {quest:11013}. Fly to Netherwing Ledge and turn in the quest to {npc:2}. Your disguise lets you speak to the orcs as you approach the camp. Then take {quest:11014} from him and turn it in to {npc:3}." },
-    { title = "Достигни превознесения", englishTitle = "Reach Exalted", completionStanding = { factionID = 1015, rank = 8 },
-        text = "Выполняй ежедневные задания в лагере и на Кряже Крыльев Пустоты. На дружелюбии, уважении и почтении {npc:3} по очереди выдаёт задания {quest:11053}, {quest:11084} и {quest:11092}. Эти задания принимает {npc:2}.\n\nДля дополнительной репутации выполни {quest:11019}. Задание предлагает {npc:4}. Первое найденное яйцо {item:32506} сдай за {quest:11049}. Остальные яйца сдавай там же по одному через {quest:11050}. На земле на Кряже и в шахтах ищи {object:185915}. Яйца также выпадают с местных противников.",
-        englishText = "Do the daily quests in the camp and on Netherwing Ledge. At Friendly, Honored, and Revered, take {quest:11053}, {quest:11084}, and {quest:11092} in order from {npc:3}. Turn them in to {npc:2}.\n\nFor extra reputation, complete {quest:11019} with {npc:4}. Turn in your first {item:32506} for {quest:11049}. Turn in further eggs one at a time through {quest:11050}. Look for the {object:185915} on the ground on the ledge and in the mines. Local enemies can also drop eggs." },
-    { title = "Пройди финал на Кряже", englishTitle = "Finish the Netherwing story", completionStep = 11108,
-        text = "На превознесении {npc:3} предложит задание {quest:11107}. {npc:2} примет его и выдаст {quest:11108}. Выйди следом за ним, дождись конца сцены и перелёта в {zone:111} на драконе. В Нижнем городе задание примет {npc:5}.",
-        englishText = "At Exalted, pick up {quest:11107} from {npc:3}. Turn it in to {npc:2} and take {quest:11108}. Follow him outside, stay for the scene, and let the drake carry you to {zone:111:Shattrath}. Turn in the quest to {npc:5} in Lower City." },
-    { title = "Первый дракон бесплатно", englishTitle = "Choose your free drake", completionStep = freeDrakeQuests,
-        text = "{npc:5} стоит в Нижнем городе. Рядом с ним шесть драконов. Выбери один цвет и выполни задание у самого дракона. В награду получишь поводья выбранного цвета.\n\n"
-            .. rewards,
-        englishText = "Six drakes stand by {npc:5} in Lower City. Choose one color and complete that drake's quest to receive the matching reins.\n\n"
-            .. rewards },
-    { title = "Купи остальные расцветки", englishTitle = "Buy the remaining colors",
-        text = "После получения бесплатного дракона вернись в лагерь Драконьей Пасти на Кряже Крыльев Пустоты. У кузницы {npc:6} продаёт поводья остальных расцветок за {gold:200} за каждую.",
-        englishText = "After claiming your free drake, return to Dragonmaw Base Camp on Netherwing Ledge. {npc:6} stands by the forge and sells the remaining colors for {gold:200} each." },
+    { key = "Getting started", title = atlas.localizedField("GUIDE_TITLE_GETTING_STARTED"), englishTitle = atlas.localeText("enUS", "GUIDE_TITLE_GETTING_STARTED"), completionStep = 10804,
+        text = atlas.localizedField("GUIDE_NETHERWING_GETTING_STARTED_TEXT"),
+        englishText = atlas.localeText("enUS", "GUIDE_NETHERWING_GETTING_STARTED_TEXT") },
+    { key = "Free Karynaku", title = atlas.localizedField("GUIDE_TITLE_FREE_KARYNAKU"), englishTitle = atlas.localeText("enUS", "GUIDE_TITLE_FREE_KARYNAKU"), completionStep = 10870,
+        text = atlas.localizedField("GUIDE_NETHERWING_FREE_KARYNAKU_TEXT"),
+        englishText = atlas.localeText("enUS", "GUIDE_NETHERWING_FREE_KARYNAKU_TEXT") },
+    { key = "Unlock Dragonmaw Base Camp", title = atlas.localizedField("GUIDE_TITLE_UNLOCK_DRAGONMAW_BASE_CAMP"), englishTitle = atlas.localeText("enUS", "GUIDE_TITLE_UNLOCK_DRAGONMAW_BASE_CAMP"), completionStep = 11014,
+        text = atlas.localizedField("GUIDE_NETHERWING_UNLOCK_DRAGONMAW_BASE_CAMP_TEXT"),
+        englishText = atlas.localeText("enUS", "GUIDE_NETHERWING_UNLOCK_DRAGONMAW_BASE_CAMP_TEXT") },
+    { key = "Reach Exalted", title = atlas.localizedField("GUIDE_SHARED_REACH_EXALTED"), englishTitle = atlas.localeText("enUS", "GUIDE_SHARED_REACH_EXALTED"), completionStanding = { factionID = 1015, rank = 8 },
+        text = atlas.localizedField("GUIDE_NETHERWING_REACH_EXALTED_TEXT"),
+        englishText = atlas.localeText("enUS", "GUIDE_NETHERWING_REACH_EXALTED_TEXT") },
+    { key = "Finish the Netherwing story", title = atlas.localizedField("GUIDE_TITLE_FINISH_NETHERWING_STORY"), englishTitle = atlas.localeText("enUS", "GUIDE_TITLE_FINISH_NETHERWING_STORY"), completionStep = 11108,
+        text = atlas.localizedField("GUIDE_NETHERWING_FINISH_NETHERWING_STORY_TEXT"),
+        englishText = atlas.localeText("enUS", "GUIDE_NETHERWING_FINISH_NETHERWING_STORY_TEXT") },
+    { key = "Choose your free drake", title = atlas.localizedField("GUIDE_TITLE_CHOOSE_FREE_DRAKE"), englishTitle = atlas.localeText("enUS", "GUIDE_TITLE_CHOOSE_FREE_DRAKE"), completionStep = freeDrakeQuests,
+        text = atlas.localizedField("GUIDE_NETHERWING_CHOOSE_FREE_DRAKE_TEXT"):format(rewards),
+        englishText = atlas.localeText("enUS", "GUIDE_NETHERWING_CHOOSE_FREE_DRAKE_TEXT"):format(rewards) },
+    { key = "Buy the remaining colors", title = atlas.localizedField("GUIDE_TITLE_BUY_REMAINING_COLORS"), englishTitle = atlas.localeText("enUS", "GUIDE_TITLE_BUY_REMAINING_COLORS"),
+        text = atlas.localizedField("GUIDE_NETHERWING_BUY_REMAINING_COLORS_TEXT"),
+        englishText = atlas.localeText("enUS", "GUIDE_NETHERWING_BUY_REMAINING_COLORS_TEXT") },
 }
 
 for mountID = 186, 191 do

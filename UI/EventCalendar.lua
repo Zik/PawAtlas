@@ -36,13 +36,14 @@ function ui.calendarArtwork(button, size)
     local function animate(_, delta)
         elapsed = elapsed + delta
         local t = elapsed / .52
-        if t >= 1 then settle(); return end
+        if ui.reduceMotion or t >= 1 then settle(); return end
         local swing = math.sin(2 * math.pi * t) * (1 - t) ^ 2
         pose(.21 * swing, math.max(0, swing))
     end
     pose(0, 0)
     art:SetScript("OnHide", settle)
     function art:play()
+        if ui.reduceMotion then settle(); return end
         elapsed = 0
         self:SetScript("OnUpdate", animate)
     end
@@ -58,17 +59,23 @@ function ui.eventCalendar(parent, onClick)
     glow:Hide()
     local marker = ui.fill(calendar, 6, 43, 31, 2, ui.gold)
     marker:Hide()
+    function calendar:setCompactMarker(compact)
+        -- Leave the bevel visible inside the circular header frame.
+        marker:ClearAllPoints()
+        ui.place(marker, self, compact and 13 or 6, compact and 42 or 43, compact and 17 or 31, 2)
+    end
     local art = ui.calendarArtwork(calendar, 43)
+    art:SetAlpha(.9)
     calendar:RegisterForClicks("LeftButtonUp")
     local function tooltip(self)
         local names, ready = atlas.activeAtlasEvents()
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
-        ui.tooltipTitle(L("Активные события"), 1, .80, .42)
+        ui.tooltipTitle(L("UI_ACTIVE_EVENTS"), 1, .80, .42)
         for _, name in ipairs(names) do ui.tooltipLine(name, .94, .94, .89) end
         if #names == 0 then
-            ui.tooltipLine(L(ready and "Сейчас нет активных событий" or "Ожидаем данные о событиях…"), .74, .77, .77)
+            ui.tooltipLine(L(ready and "UI_NO_ACTIVE_EVENTS" or "UI_WAITING_FOR_EVENT_DATA"), .74, .77, .77)
         end
-        ui.tooltipLine(L(self.active and "ЛКМ — снять фильтр" or "ЛКМ — показать маунтов событий"), .68, .74, .77)
+        ui.tooltipLine(L(self.active and "UI_CLEAR_EVENT_FILTER_HINT" or "UI_SHOW_EVENT_MOUNTS_HINT"), .68, .74, .77)
         GameTooltip:Show()
     end
     function calendar:setActive(active)
@@ -79,13 +86,17 @@ function ui.eventCalendar(parent, onClick)
     function calendar:refreshTooltip()
         if GameTooltip:IsOwned(self) then tooltip(self) end
     end
-    calendar:SetScript("OnEnter", tooltip)
+    calendar:SetScript("OnEnter", function(self)
+        art:SetAlpha(1)
+        tooltip(self)
+    end)
     calendar:SetScript("OnClick", function(self)
         onClick()
         art:play()
         self:refreshTooltip()
     end)
     local function hide(self)
+        art:SetAlpha(.9)
         if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     end
     calendar:SetScript("OnLeave", hide)

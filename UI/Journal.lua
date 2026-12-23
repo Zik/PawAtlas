@@ -149,10 +149,10 @@ do
         end
     end
 end
-local guide = ui.text(frame, 74, 8, 325, 16, 10, "ПОЛЕВОЙ СПРАВОЧНИК   /   АЗЕРОТ", ui.gold)
+local guide = ui.text(frame, 74, 8, 325, 16, 10, "UI_FIELD_GUIDE_HEADING", ui.gold)
 guide:SetMaxLines(1)
 local shared
-ui.text(frame, 74, 24, 310, 33, 26, "PawAtlas", ui.gold)
+guide.title = ui.text(frame, 74, 24, 310, 33, 26, "UI_ADDON_NAME", ui.gold)
 local collectionBadge = CreateFrame("Button", nil, frame)
 collectionBadge:SetPoint("TOP", frame, "TOP", 0, -4)
 collectionBadge:SetSize(170, 63)
@@ -167,7 +167,7 @@ do
     count:SetJustifyH("CENTER")
     count:SetMaxLines(1)
     count:SetWordWrap(false)
-    local label = ui.text(collectionBadge, 39, 35, 92, 24, 13, "Коллекция", { .96, .85, .62 })
+    local label = ui.text(collectionBadge, 39, 35, 92, 24, 13, "UI_COLLECTION", { .96, .85, .62 })
     label:SetJustifyH("CENTER")
     label:SetMaxLines(1)
     label:SetWordWrap(false)
@@ -217,10 +217,10 @@ do
         hideShareHint(self)
     end)
     local glowPeak, glowRest = .38, .25
-    local function modeIcon(x, u, r, g, b)
+    local function modeIcon(x, isWarMode, r, g, b)
         local button = ui.place(CreateFrame("Frame", nil, collectionBadge), collectionBadge, x, 34, 28, 26)
         button:EnableMouse(true)
-        local art = sprite(button, 0, 0, 28, 26, u, 0, 48, 44)
+        local art = ui.collectionModeIcon(button, 0, 0, isWarMode, 28, 26)
         local halo = ui.icon(button, -5, -6, 38, "SoftGlow")
         halo:SetVertexColor(r, g, b)
         halo:SetBlendMode("ADD")
@@ -231,8 +231,8 @@ do
         end
         return button, halo
     end
-    local chromie, chromieGlow = modeIcon(2, 366, .06, .62, 1)
-    local war, warGlow = modeIcon(140, 418, 1, .24, .04)
+    local chromie, chromieGlow = modeIcon(2, false, .06, .62, 1)
+    local war, warGlow = modeIcon(140, true, 1, .24, .04)
     -- Both modes share three flashes and fade together to a softer idle glow.
     local function pulse(self)
         local halfCycles = (GetTime() - pulseStartedAt) / 1.15
@@ -249,7 +249,7 @@ do
     end
     local modes = {}
     local function stateLine(active)
-        local text = active == nil and L("Нет данных") or active and (ENABLED or L("Включено")) or (DISABLED or L("Выключено"))
+        local text = active == nil and L("UI_NO_DATA") or active and (ENABLED or L("UI_ENABLED")) or (DISABLED or L("UI_DISABLED"))
         local color = active == true and ui.gold or ui.muted
         ui.tooltipLine(text, color[1], color[2], color[3], true)
     end
@@ -264,7 +264,7 @@ do
     end
     local function chromieTooltip(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        ui.tooltipTitle(CHROMIE_TIME or L("Время Хроми"))
+        ui.tooltipTitle(CHROMIE_TIME or L("UI_CHROMIE_TIME"))
         stateLine(modes.chromieTimeActive)
         if modes.chromieTimeActive and modes.chromieTimeName then ui.tooltipLine(modes.chromieTimeName, 1, 1, 1, true) end
         GameTooltip:Show()
@@ -277,13 +277,14 @@ do
         button:SetScript("OnHide", hide)
     end
     function atlas.refreshCharacterModes(opening)
+        if not collectionBadge:IsVisible() then return end
         modes = atlas.currentCharacterModes()
         local warActive = modes.warModeDesired == true or (modes.warModeDesired == nil and modes.warModeActive == true)
         local chromieActive = modes.chromieTimeActive == true
         local justEnabled = (warActive and not warGlow:IsShown()) or (chromieActive and not chromieGlow:IsShown())
         war:setActive(warActive)
         chromie:setActive(chromieActive)
-        if not (warActive or chromieActive) or not collectionBadge:IsVisible() then
+        if not (warActive or chromieActive) then
             pulseStartedAt = nil
         elseif opening or justEnabled then
             pulseStartedAt = GetTime()
@@ -296,11 +297,10 @@ do
     collectionBadge:SetScript("OnShow", function()
         atlas.refreshCharacterModes(true)
     end)
-    atlas.refreshCharacterModes()
 end
 local footerPaw = ui.place(frame:CreateTexture(nil, "ARTWORK"), frame, 24, 572, 16, 16)
 footerPaw:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Brand\\MountAtlasHeader.tga")
-local commandHint = ui.text(frame, 44, 570, 331, 19, 11, "PAWATLAS     /     Открыть в игре: /paw", ui.muted)
+local commandHint = ui.text(frame, 44, 570, 331, 19, 11, "UI_OPEN_IN_GAME_HINT", ui.muted)
 commandHint:SetWordWrap(false)
 local feedback = ui.text(frame, 530, 570, 481, 19, 11, "", ui.muted)
 feedback:ClearAllPoints()
@@ -333,9 +333,9 @@ local function setFooter(message)
     local text = ui.unavailableText(message)
     if not text and page:IsShown() then
         if shared then
-            text = "Ctrl + ЛКМ — посмотреть маунта"
+            text = "UI_PREVIEW_MOUNT_HINT"
         else
-            text = L("Текущий план: %s", atlas.activePlanName())
+            text = L("UI_CURRENT_PLAN", atlas.activePlanName())
         end
     end
     feedback:SetText(text or "")
@@ -345,16 +345,17 @@ local selected, planner, settings
 local locationIndex = 1
 local refresh, showPage, returnToCollection
 local navUnderline = { journalNavigation = true }
-local catalogTab = ui.tab(frame, 613, 10, 155, 46, "Каталог", "TabBook", function() showPage(false) end, nil, true, navUnderline)
-local planTab = ui.tab(frame, 772, 10, 151, 46, "Планнер", "TabCompass", function()
+local catalogTab = ui.tab(frame, 619, 10, 148, 46, "UI_CATALOG", "TabBook", function() showPage(false) end, nil, true, navUnderline)
+local planTab = ui.tab(frame, 769, 10, 148, 46, "UI_PLANNER", "TabCompass", function()
     if shared then returnToCollection() else showPage(true) end
 end, nil, true, navUnderline)
 local settingsTab = ui.tab(frame, 933, 11, 48, 44, nil, "Settings", function() atlas.toggleSettings() end)
 settingsTab.divider = ui.fill(frame, 930, 22, 1, 22, ui.rule)
-atlas.createCollectionTreeButton(settingsTab, frame)
+atlas.createCollectionTreeButton(settingsTab)
+settingsTab.hunt = atlas.createHuntJournalButton(frame)
 ui.fill(frame, 982, 22, 1, 22, ui.rule)
 -- Close has a wider transparent margin than the navigation glyphs.
-ui.crossButton(frame, 985, 11, 48, 44, function() frame:Hide() end, "Закрыть", true, 32)
+ui.crossButton(frame, 985, 11, 48, 44, function() frame:Hide() end, "UI_CLOSE", true, 32)
 
 
 local sourceFilter, expansionFilter
@@ -439,7 +440,7 @@ function atlas.refreshActiveAtlasEvents()
     if catalog.refreshPlanCondition then catalog:refreshPlanCondition() end
 end
 catalog.loading = true
-catalog.loadingLabel = ui.text(catalog, 8, 20, 248, 40, 15, "Загрузка коллекции…", ui.muted)
+catalog.loadingLabel = ui.text(catalog, 8, 20, 248, 40, 15, "UI_LOADING_COLLECTION", ui.muted)
 catalog.loadingLabel:SetJustifyH("CENTER")
 local search = ui.place(CreateFrame("EditBox", "MountAtlasSearch", page), page, 50, 0, 215, 29)
 local searchQuery = atlas.searchQuery("")
@@ -447,7 +448,7 @@ search:SetAutoFocus(false)
 ui.setFont(search, 13)
 search:SetTextColor(unpack(ui.paper))
 search:SetTextInsets(4, 4, 0, 0)
-local hint = ui.text(search, 4, 0, 193, 29, 13, "Поиск по каталогу", ui.muted)
+local hint = ui.text(search, 4, 0, 193, 29, 13, "UI_SEARCH_CATALOG", ui.muted)
 do
     local rim = page:CreateTexture(nil, "BACKGROUND")
     ui.place(rim, page, 26, 0, 265, 29)
@@ -478,8 +479,8 @@ clear:SetScript("OnEnter", function() clearIcon:SetVertexColor(unpack(ui.gold)) 
 clear:SetScript("OnLeave", function() clearIcon:SetVertexColor(unpack(ui.muted)) end)
 local filters = {}
 local activeFilter = 1
-for _, entry in ipairs({ { "Не получены", 0, 83, 3 }, { "Получены", 91, 83, 2 }, { "Все", 182, 83, 1 },
-    { "Есть у меня", 0, 129, 4 }, { "Нет у меня", 136, 129, 5 } }) do
+for _, entry in ipairs({ { "UI_UNCOLLECTED", 0, 83, 3 }, { "UI_COLLECTED_FILTER", 91, 83, 2 }, { "UI_ALL", 182, 83, 1 },
+    { "UI_I_HAVE", 0, 129, 4 }, { "UI_IM_MISSING", 136, 129, 5 } }) do
     local filterID = entry[4]
     filters[filterID] = ui.action(page, 26 + entry[2], 36, entry[3], 24, entry[1], nil, function()
         activeFilter = shared and activeFilter == filterID and 1 or filterID
@@ -493,16 +494,16 @@ for _, entry in ipairs({ { "Не получены", 0, 83, 3 }, { "Получе�
 end
 
 local sourceCategories = {
-    { key = "loot", label = "Добыча", icon = "Loot" },
-    { key = "fishing", label = "Рыбалка", icon = "Fishing" },
-    { key = "profession", label = "Профессия", icon = "Profession" },
-    { key = "quest", label = "Квест", icon = "Quest" },
-    { key = "achievement", label = "Достижение", icon = "Achievement" },
-    { key = "purchase", label = "Покупка", icon = "Vendor" },
+    { key = "loot", label = "UI_LOOT", icon = "Loot" },
+    { key = "fishing", label = "UI_FISHING", icon = "Fishing" },
+    { key = "profession", label = "SOURCE_PROFESSION", icon = "Profession" },
+    { key = "quest", label = "UI_QUEST", icon = "Quest" },
+    { key = "achievement", label = "UI_ACHIEVEMENT", icon = "Achievement" },
+    { key = "purchase", label = "UI_PURCHASE", icon = "Vendor" },
     { key = "pvp", label = "PvP", icon = "Kills" },
-    { key = "event", label = "Событие", icon = "Calendar" },
-    { key = "promotion", label = "Акция / код", icon = "Promotion" },
-    { key = "progress", label = "Награда за прогресс", icon = "Progress" },
+    { key = "event", label = "SOURCE_EVENT", icon = "Calendar" },
+    { key = "promotion", label = "UI_PROMOTION_CODE", icon = "Promotion" },
+    { key = "progress", label = "UI_PROGRESS_REWARD", icon = "Progress" },
 }
 local sourceMenu, sourceSubtype, frequency = {}, nil, nil
 do
@@ -540,7 +541,7 @@ do
         page:HookScript("OnHide", function() menu:Hide() end)
         return menu, trigger
     end
-    local menu, toggle = dropdown(26, 98, "Фильтры", 216)
+    local menu, toggle = dropdown(26, 98, "UI_FILTERS", 216)
     for i, knob in ipairs({ 6, 12, 8 }) do
         local y = 7 + (i - 1) * 5
         ui.fill(toggle, 8, y, 15, 1, ui.paper):SetDrawLayer("ARTWORK")
@@ -565,17 +566,17 @@ do
         ui.fill(menu, 12, y + 1, 192, 1, ui.rule):SetAlpha(.65)
         y = y + 3
     end
-    row("all", "Все", function() sourceSubtype, frequency, sourceFilter, expansionFilter = nil, nil, nil, nil end)
+    row("all", "UI_ALL", function() sourceSubtype, frequency, sourceFilter, expansionFilter = nil, nil, nil, nil end)
     separator()
     for _, category in ipairs(sourceCategories) do
         row(category.key, category.label, function(key) sourceFilter = sourceFilter ~= key and key or nil end)
     end
     separator()
-    row("rare", "Рарки", function(key) sourceSubtype = sourceSubtype ~= key and key or nil end)
-    row("raid", "Рейд", function(key) sourceSubtype = sourceSubtype ~= key and key or nil end)
+    row("rare", "UI_RARES", function(key) sourceSubtype = sourceSubtype ~= key and key or nil end)
+    row("raid", "UI_RAID", function(key) sourceSubtype = sourceSubtype ~= key and key or nil end)
     separator()
-    row("daily", "Ежедневно", function(key) frequency = frequency ~= key and key or nil end)
-    row("weekly", "Еженедельно", function(key) frequency = frequency ~= key and key or nil end)
+    row("daily", "UI_DAILY", function(key) frequency = frequency ~= key and key or nil end)
+    row("weekly", "UI_WEEKLY", function(key) frequency = frequency ~= key and key or nil end)
     menu:SetHeight(y + 4)
     local filtered = false
     function sourceMenu:setFiltered(value)
@@ -613,7 +614,7 @@ do
         MountAtlasAccountDB.settings[key] = value
         refresh()
     end
-    local sortMenu, sortButton = dropdown(128, 103, "Сортировка", 210, true)
+    local sortMenu, sortButton = dropdown(128, 103, "UI_SORT", 210, true)
     local sortLines = {}
     for i, width in ipairs({12, 9, 6}) do
         sortLines[i] = ui.fill(sortButton, 5, 8 + (i - 1) * 4, width, 1, ui.paper)
@@ -658,8 +659,8 @@ do
         if targetAngle then drawDirection(targetAngle) end
     end)
     local options = {
-        { "missing", "Сначала неполученные" }, { "collected", "Сначала полученные" }, { "name", "По имени" },
-        { "attemptChance", "По шансу за все попытки" }, { "dropChance", "По шансу выпадения" },
+        { "missing", "UI_UNCOLLECTED_FIRST" }, { "collected", "UI_COLLECTED_FIRST" }, { "name", "UI_BY_NAME" },
+        { "attemptChance", "UI_BY_CUMULATIVE_CHANCE" }, { "dropChance", "UI_BY_DROP_CHANCE" },
     }
     for i, option in ipairs(options) do
         local mode = option[1]
@@ -696,7 +697,7 @@ do
         return star
     end
     favoriteStar(favorites, 6, 1, 22)
-    ui.text(favorites, 35, 0, 139, 24, 13, "Только избранные"):SetWordWrap(false)
+    ui.text(favorites, 35, 0, 139, 24, 13, "UI_FAVORITES_ONLY"):SetWordWrap(false)
     local paintFavorites = ui.filterIndicator(favorites, 9)
 
     local sortStar = favoriteStar(sortButton, 2, 4, 17)
@@ -741,15 +742,15 @@ collectionStatus:SetJustifyH("CENTER")
 collectionStatus:Hide()
 local card = ui.place(CreateFrame("Frame", nil, page), page, 328, 8, 680, 454)
 local cardTabs = { unpack(sourceCategories) }
-cardTabs[#cardTabs + 1] = { key = "garrison", label = "Гарнизон", icon = "Loot" }
-cardTabs[#cardTabs + 1] = { key = "gift", label = ITEM or "Предмет маунта", icon = "Book" }
-cardTabs[#cardTabs + 1] = { key = "islandExpedition", label = "Экспедиции", icon = "Loot" }
-cardTabs[#cardTabs + 1] = { key = "islandSalvage", label = "Сумки", icon = "Loot" }
-cardTabs[#cardTabs + 1] = { key = "keystoneChest", label = "Сокровище", icon = "Loot" }
-cardTabs[#cardTabs + 1] = { key = "quantumChest", label = "Сокровище", icon = "Loot" }
+cardTabs[#cardTabs + 1] = { key = "garrison", label = "UI_GARRISON", icon = "Loot" }
+cardTabs[#cardTabs + 1] = { key = "gift", label = ITEM or "UI_MOUNT_ITEM", icon = "Book" }
+cardTabs[#cardTabs + 1] = { key = "islandExpedition", label = "SOURCE_EXPEDITIONS", icon = "Loot" }
+cardTabs[#cardTabs + 1] = { key = "islandSalvage", label = "SOURCE_BAGS", icon = "Loot" }
+cardTabs[#cardTabs + 1] = { key = "keystoneChest", label = "SOURCE_TREASURE", icon = "Loot" }
+cardTabs[#cardTabs + 1] = { key = "quantumChest", label = "SOURCE_TREASURE", icon = "Loot" }
 cardTabs[#cardTabs + 1] = { key = "quantumCourser", label = atlas.dataName(atlas.quantumCourser), icon = "Loot" }
-cardTabs[#cardTabs + 1] = { key = "history", label = "История", icon = "Book" }
-cardTabs[#cardTabs + 1] = { key = "unknown", label = "Сведения", icon = "Book" }
+cardTabs[#cardTabs + 1] = { key = "history", label = "SOURCE_HISTORY", icon = "Book" }
+cardTabs[#cardTabs + 1] = { key = "unknown", label = "UI_DETAILS", icon = "Book" }
 do
     local top, width = 110, card:GetWidth()
     local panel = ui.sourceCardSurface(card, 0, top, width, 170)
@@ -916,7 +917,7 @@ do
         title:SetText(name)
         local requirement = self.classRequirement
         requirement:SetWidth(width)
-        requirement:SetText(className and L("Классовый маунт · %s", className) or "")
+        requirement:SetText(className and L("SOURCE_CLASS_MOUNT", className) or "")
         local classHeight = className and math.max(14, math.ceil(requirement:GetStringHeight())) or 0
         local _, loreFontSize = lore:GetFont()
         local lineHeight = math.ceil(loreFontSize * 1.2)
@@ -971,6 +972,8 @@ do
         local leadTruncated = setLorePart(lead, first, width, 0, narrowLines, lineHeight)
         local tailTruncated = setLorePart(lore, rest, fullWidth, narrowHeight, lines - narrowLines, lineHeight)
         loreArea.truncated = leadTruncated or tailTruncated
+        loreArea:EnableMouse(loreArea.truncated)
+        loreArea:SetHitRectInsets(0, rest == "" and math.max(0, fullWidth - width) or 0, 0, 0)
     end
 end
 
@@ -987,11 +990,8 @@ local function pointName(point, field, routeIdentity)
         local name = field == "boss" and atlas.eventSourceBoss(event) or field == "place" and atlas.eventSourcePlace(event)
         if name then return name end
     end
-    if atlas.getLocale() == "enUS" then
-        local english = field == "boss" and point.englishBoss or field == "place" and point.englishPlace
-        if english then return english end
-    end
-    return point[field]
+    local english = field == "boss" and point.englishBoss or field == "place" and point.englishPlace
+    return atlas.fieldCaption(point[field], english)
 end
 local function routeTargetName(view, fallback)
     local npc = atlas.sourceCreatureID(selected, view)
@@ -1224,8 +1224,8 @@ do
             setGlow(self, true)
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
             ui.tooltipTitle(self.name)
-            ui.tooltipLine(L("Активно"), unpack(ui.mint))
-            if self.toggle then ui.tooltipLine(L("ЛКМ - Открыть карточку"), unpack(ui.muted)) end
+            ui.tooltipLine(L("UI_ACTIVE"), unpack(ui.mint))
+            if self.toggle then ui.tooltipLine(L("UI_OPEN_CARD_HINT"), unpack(ui.muted)) end
             GameTooltip:Show()
         end)
         button:SetScript("OnLeave", function(self)
@@ -1297,8 +1297,8 @@ do
         button:SetScript("OnEnter", function(self)
             updateGlow()
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            ui.tooltipTitle(L("Примечание"))
-            ui.tooltipLine(L("ЛКМ — открыть гайд"), unpack(ui.muted))
+            ui.tooltipTitle(L("UI_NOTE"))
+            ui.tooltipLine(L("UI_OPEN_GUIDE_HINT"), unpack(ui.muted))
             GameTooltip:Show()
         end)
         button:SetScript("OnLeave", function(self)
@@ -1397,7 +1397,7 @@ do
             local group = grouped[tab.key]
             if group and (not pair or group[1].quantumCourser) then
                 if tab.key == "islandSalvage" then
-                    tab.button.caption:SetText(#group[1].islandSalvage == 1 and "Сумка" or tab.label)
+                    tab.button.caption:SetText(#group[1].islandSalvage == 1 and "SOURCE_BAG" or tab.label)
                 elseif group[1].keystoneChest then
                     tab.button.caption:SetText(group[1].routeCaption)
                 elseif tab.key == "loot" then
@@ -1487,7 +1487,7 @@ function sourceMenu:matches(mount, key)
 end
 local function groupName(group)
     local name = atlas.vendorTargetLabel(group, atlas.displayName)
-    return name and name ~= "" and name or L("Источник не указан")
+    return name and name ~= "" and name or L("UI_SOURCE_NOT_LISTED")
 end
 local sourceRow = {}
 local cardDetails
@@ -1522,9 +1522,9 @@ local bossCheckIcon = ui.icon(bossCheck, 2, 2, 24, "ObjectiveComplete")
 bossCheck:Hide()
 bossCheck:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    ui.tooltipTitle(L(self.statusLabel or "Босс убит"), unpack(ui.mint))
+    ui.tooltipTitle(L(self.statusLabel or "UI_BOSS_DEFEATED"), unpack(ui.mint))
     if self.sharedAttempt then
-        ui.tooltipLine(L("Общая попытка для этих противников — отдельно для каждого персонажа"), 1, 1, 1, true)
+        ui.tooltipLine(L("UI_SHARED_ATTEMPT_HINT"), 1, 1, 1, true)
     end
     GameTooltip:Show()
 end)
@@ -1535,7 +1535,7 @@ bossCheck:SetScript("OnLeave", hideBossTooltip)
 bossCheck:SetScript("OnHide", hideBossTooltip)
 local function refreshBossCheck(view, visible, point, progress)
     local killed = false
-    local statusLabel, sharedAttempt = "Босс убит", false
+    local statusLabel, sharedAttempt = "UI_BOSS_DEFEATED", false
     local choice = currentChoice()
     if visible and choice and choice.calendarEntry then
         point = choice.calendarEntry
@@ -1550,7 +1550,7 @@ local function refreshBossCheck(view, visible, point, progress)
         for _, entry in ipairs(progress.entries or {}) do
             for _, npc in ipairs(entry.npcs or {}) do
                 if npc == point.npc and entry.state == "attempt" then
-                    killed, statusLabel = true, "Попытка использована"
+                    killed, statusLabel = true, "UI_ATTEMPT_USED"
                     sharedAttempt = #entry.npcs > 1
                 end
             end
@@ -1562,7 +1562,7 @@ local function refreshBossCheck(view, visible, point, progress)
     if killed and GameTooltip:IsOwned(bossCheck) then
         ui.tooltipTitle(L(statusLabel), unpack(ui.mint))
         if sharedAttempt then
-            ui.tooltipLine(L("Общая попытка для этих противников — отдельно для каждого персонажа"), 1, 1, 1, true)
+            ui.tooltipLine(L("UI_SHARED_ATTEMPT_HINT"), 1, 1, 1, true)
         end
         GameTooltip:Show()
     end
@@ -1610,16 +1610,16 @@ sourceButton:SetScript("OnEnter", function(self)
                 if ok and not (issecretvalue and issecretvalue(name)) and type(name) == "string" and name ~= "" then previousName = name end
             end
             if not previousName then
-                local raw = atlas.getLocale() == "enUS" and offer.englishJournalSource or offer.journalSource
+                local raw = atlas.getLocale() == "ruRU" and offer.journalSource or offer.englishJournalSource
                 previousName = atlas.normalizeSource(raw or ""):match("^[^:\n]+:%s*([^\n]+)")
             end
             if previousName and previousName ~= "" then
                 ui.tooltipLine(" ")
-                ui.tooltipSourceText(L("Был доступен: %s", previousName), ui.muted)
+                ui.tooltipSourceText(L("SOURCE_PREVIOUSLY_AVAILABLE", previousName), ui.muted)
             end
         end
     elseif currentChoice() and currentChoice().separated and not point then
-        ui.tooltipTitle(view.journalEncounter and L("Открыть босса в путеводителе") or sourceButton.targetLabel)
+        ui.tooltipTitle(view.journalEncounter and L("UI_OPEN_BOSS_IN_GUIDE") or sourceButton.targetLabel)
         local text = atlas.displaySourceText(atlas.normalizeSource(view.journalSourceRaw or ""))
         text = ui.extraCardText(cardDetails, atlas.sourceGuideText(selected, text))
         if text then ui.tooltipSourceText(text)
@@ -1635,7 +1635,7 @@ sourceButton:SetScript("OnEnter", function(self)
             ui.tooltipSourceText(condition, ui.gold)
         end
     elseif view.journalEncounter then
-        ui.tooltipTitle(L("Открыть босса в путеводителе"))
+        ui.tooltipTitle(L("UI_OPEN_BOSS_IN_GUIDE"))
         if source:IsTruncated() or source:GetUnboundedStringWidth() > source:GetWidth() then
             ui.tooltipLine(sourceButton.targetLabel, 1, 1, 1, true)
         end
@@ -1645,12 +1645,12 @@ sourceButton:SetScript("OnEnter", function(self)
     end
     local stages = not vendor and view.trackingCompatible ~= false and atlas.attemptStages[selected.id]
     local condition = stages and atlas.sourcePointCondition(stages.reward)
-    condition = condition and ui.extraCardText(cardDetails, atlas.sourceInlineLinks(L(condition)))
+    condition = condition and ui.extraCardText(cardDetails, atlas.sourceInlineLinks(condition))
     if condition then
         ui.tooltipLine(" ")
         ui.tooltipSourceText(condition, ui.gold)
     end
-    ui.tooltipSourceAlternatives(selected)
+    ui.tooltipSourceAlternatives(ui.sourceAlternatives(selected))
     GameTooltip:Show()
 end)
 local function leaveSource(self)
@@ -1820,11 +1820,6 @@ local function setFieldIcon(texture, name, x, y, parent)
     ui.place(texture, parent or card, x + 11 - width / 2, y + 9.5 - size / 2, width, size)
     ui.setIcon(texture, name)
 end
-local function fieldLabel(parent, x, y, icon, label)
-    local tex = parent:CreateTexture(nil, "ARTWORK")
-    setFieldIcon(tex, icon, x, y, parent)
-    return ui.text(parent, x + 29, y, 220, 19, 13, label, ui.muted), tex
-end
 sourceProgress = ui.place(CreateFrame("Frame", nil, card), card, 205, 158, 62, 22)
 sourceProgress:EnableMouse(true)
 ui.icon(sourceProgress, 0, 3, 16, "Calendar")
@@ -1834,11 +1829,11 @@ sourceProgress:SetScript("OnEnter", function(self)
     local progress = self.progress
     if not progress then return end
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
-    ui.tooltipTitle(L("Попытки этого персонажа"))
-    ui.tooltipLine(L(progress.frequency == "weekly" and "Еженедельно" or "Ежедневно"), unpack(ui.muted))
-    ui.tooltipLine(L("Персонаж") .. ": " .. (UnitName("player") or ""), 1, 1, 1)
-    ui.tooltipLine(L("Выполнено: %d / %d", progress.completedAttempts, progress.totalAttempts), 1, 1, 1)
-    ui.tooltipLine(L("Можно идти") .. ": " .. (progress.totalAttempts - progress.completedAttempts), unpack(ui.muted))
+    ui.tooltipTitle(L("SOURCE_ATTEMPTS_ON_THIS_CHARACTER"))
+    ui.tooltipLine(L(progress.frequency == "weekly" and "UI_WEEKLY" or "UI_DAILY"), unpack(ui.muted))
+    ui.tooltipLine(L("SETTINGS_CHARACTER") .. ": " .. (UnitName("player") or ""), 1, 1, 1)
+    ui.tooltipLine(L("UI_COMPLETED_COUNT", progress.completedAttempts, progress.totalAttempts), 1, 1, 1)
+    ui.tooltipLine(L("UI_AVAILABLE") .. ": " .. (progress.totalAttempts - progress.completedAttempts), unpack(ui.muted))
     GameTooltip:Show()
 end)
 sourceProgress:SetScript("OnLeave", function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
@@ -1930,10 +1925,10 @@ do
     end
     local chancePadding, chanceTextOffset = 10, 27
     local fields = {
-        { "kind", 13, "Boss", "Источник", 25, 6 },
-        { "place", 14, "Place", "Место" },
-        { "chance", chancePadding, "Chance", "Шанс", chanceTextOffset, chancePadding },
-        { "status", 8, "Bookmark", "Статус", 24, 2 },
+        { "kind", 13, "Boss", "SOURCE_SOURCE", 25, 6 },
+        { "place", 14, "Place", "UI_LOCATION" },
+        { "chance", chancePadding, "Chance", "UI_CHANCE", chanceTextOffset, chancePadding },
+        { "status", 8, "Bookmark", "UI_STATUS", 24, 2 },
     }
     local dividers = {}
     for i = 1, #fields do
@@ -2005,7 +2000,7 @@ do
         badge:SetScript("OnEnter", function(self)
             if not self.description then return end
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            ui.tooltipTitle(L("Другие способы получения"))
+            ui.tooltipTitle(L("SOURCE_OTHER_WAYS_TO_OBTAIN"))
             ui.tooltipSourceText(self.description)
             GameTooltip:Show()
         end)
@@ -2025,37 +2020,37 @@ do
     local clock = respawn:CreateTexture(nil, "ARTWORK")
     ui.place(clock, respawn, chancePadding + 2, 11, 18, 18)
     clock:SetTexture("Interface\\Icons\\Spell_Holy_BorrowedTime")
-    respawn.label = ui.text(respawn, respawnTextX, labelY - 112, 80, 19, 11, "Респавн", ui.muted)
+    respawn.label = ui.text(respawn, respawnTextX, labelY - 112, 80, 19, 11, "UI_RESPAWN", ui.muted)
     respawn.label:SetMaxLines(1)
     respawn.value = ui.text(respawn, respawnTextX, valueY - 112, 80, valueHeight, 14, "")
     respawn.value:SetWordWrap(false)
     respawn.value:SetMaxLines(1)
     local windowTitles = {
-        glimmerogg = "Окно появления", beledar = "Тёмная фаза Беледара",
-        kraulok = "Неделя Дюнного пожирателя Краулока", mogu = "Вторжение могу",
-        amathet = "Вторжение аматетов", aqir = "Вторжение акиров",
-        timeRift = "Порталы времени", researchers = "Исследователи под огнем",
-        bigDig = "Большие раскопки", tormentors = "Мучители из Торгаста",
+        glimmerogg = "UI_SPAWN_WINDOW", beledar = "UI_BELEDARS_SHADOW",
+        kraulok = "UI_KRAULOK_ACTIVE_WEEK", mogu = "UI_MOGU_ASSAULT",
+        amathet = "UI_AMATHET_ASSAULT", aqir = "UI_AQIR_ASSAULT",
+        timeRift = "UI_TIME_RIFTS", researchers = "UI_RESEARCHERS_UNDER_FIRE",
+        bigDig = "UI_THE_BIG_DIG", tormentors = "UI_TORMENTORS_OF_TORGHAST",
     }
     local rotationTitles = {
-        dreamsurge = "Прилив Снов", abundance = "Изобилие", grandHunt = "Великая охота",
-        primalStorm = "Изначальные бури", sirenIsle = "Вторжение на остров Сирен",
-        ritualSite = "Место проведения ритуала",
-        echero = "Археология Легиона", kosumoth = "Награда Косумота", fishingDerby = "Рыбоборье",
-        stormarion = "Атака на Штормарион", communityFeast = "Большое пиршество", stormsFury = "Неистовство бури",
-        voidAssault = "Натиски Бездны", spiralIsle = "Проклятый натиск", atalWatch = "Храмовые дозоры",
+        dreamsurge = "UI_DREAMSURGE", abundance = "UI_ABUNDANCE", grandHunt = "UI_GRAND_HUNT",
+        primalStorm = "UI_PRIMAL_STORMS", sirenIsle = "UI_SIREN_ISLE_INVASION",
+        ritualSite = "UI_RITUAL_SITE",
+        echero = "UI_LEGION_ARCHAEOLOGY", kosumoth = "UI_KOSUMOTHS_REWARD", fishingDerby = "UI_HALLOWFALL_FISHING_DERBY",
+        stormarion = "UI_STORMARION_ASSAULT", communityFeast = "UI_COMMUNITY_FEAST", stormsFury = "UI_THE_STORMS_FURY",
+        voidAssault = "UI_VOID_ASSAULTS", spiralIsle = "UI_CURSED_SURGE", atalWatch = "UI_TEMPLE_PATROLS",
     }
     local activityPhases = {
-        cooking = "Приготовление супа", soon = "Пиршество скоро начнётся", served = "Суп уже готов",
-        gather = "Сбор сердечников", prepare = "Подготовка обороны", defend = "Оборона цитадели",
-        active = "Событие активно",
+        cooking = "UI_COOKING_THE_SOUP", soon = "UI_THE_FEAST_STARTS_SOON", served = "UI_THE_SOUP_IS_READY",
+        gather = "UI_GATHERING_CORES", prepare = "UI_PREPARING_DEFENSES", defend = "UI_DEFENDING_THE_CITADEL",
+        active = "UI_EVENT_IN_PROGRESS",
     }
-    local ritualSites = { [2437] = "Разрушенный трон", [2395] = "Высота Пронзающего Гребня" }
-    local invaders = { vrykul = "Врайкулы", pirates = "Пираты", naga = "Наги" }
-    local stormNames = { air = "Воздух", earth = "Земля", fire = "Огонь", water = "Вода" }
+    local ritualSites = { [2437] = "UI_BROKEN_THRONE", [2395] = "UI_DAGGERSPINE_POINT" }
+    local invaders = { vrykul = "UI_VRYKUL", pirates = "UI_PIRATES", naga = "UI_NAGA" }
+    local stormNames = { air = "UI_AIR", earth = "UI_EARTH", fire = "UI_FIRE", water = "UI_WATER" }
     local function rotationTime(seconds, label)
         if seconds and seconds > 0 then
-            ui.tooltipLine(L(label or "До смены: %s", SecondsToTime(seconds)), unpack(ui.paper))
+            ui.tooltipLine(L(label or "UI_CHANGES_IN", SecondsToTime(seconds)), unpack(ui.paper))
         end
     end
     local function zoneRotationTooltip(key)
@@ -2071,7 +2066,7 @@ do
             if not (zone or site) then return end
             ui.tooltipTitle(L(rotationTitles[key]), unpack(ui.gold))
             if zone then ui.tooltipLine(zone, unpack(ui.paper)) end
-            if site then ui.tooltipLine(L("Ритуал: %s", L(site)), unpack(ui.paper)) end
+            if site then ui.tooltipLine(L("UI_RITUAL_SITE_NAME", L(site)), unpack(ui.paper)) end
             rotationTime(zones and zones[1].remaining or rituals and rituals[1].remaining)
             return true
         end
@@ -2084,13 +2079,13 @@ do
                 if not ritualSites[zone.map] then return end
                 ui.tooltipLine(L(ritualSites[zone.map]), unpack(ui.paper))
                 if required and zone.map ~= required then
-                    ui.tooltipLine(L("Требуется: %s", L(ritualSites[required])), 1, .32, .32)
+                    ui.tooltipLine(L("UI_REQUIRED", L(ritualSites[required])), 1, .32, .32)
                 end
             elseif key == "spiralIsle" or key == "atalWatch" then
                 if zone.x then
                     ui.tooltipLine(("%.1f, %.1f"):format(zone.x * 100, zone.y * 100), unpack(ui.paper))
                 elseif not zone.name then
-                    ui.tooltipLine(L("Событие активно"), unpack(ui.paper))
+                    ui.tooltipLine(L("UI_EVENT_IN_PROGRESS"), unpack(ui.paper))
                 end
             elseif key == "sirenIsle" then
                 if not invaders[zone.faction] then return end
@@ -2103,8 +2098,8 @@ do
                 end
                 ui.tooltipLine(place, unpack(ui.paper))
             end
-            rotationTime(zone.remaining, (key == "primalStorm" or key == "spiralIsle") and "До конца окна: %s" or nil)
-            if selected.id == 1645 then rotationTime(zone.portal, "Следующий большой портал через %s") end
+            rotationTime(zone.remaining, (key == "primalStorm" or key == "spiralIsle") and "UI_WINDOW_ENDS_IN" or nil)
+            if selected.id == 1645 then rotationTime(zone.portal, "UI_NEXT_MAJOR_PORTAL_IN") end
         end
         return true
     end
@@ -2114,26 +2109,26 @@ do
     local function mawRotationTooltip()
         local attacker, remaining = atlas.mawAssault()
         if not attacker then return end
-        ui.tooltipTitle(attacker.title or L("Атака ковенанта: %s", attacker.name), unpack(ui.gold))
+        ui.tooltipTitle(attacker.title or L("UI_COVENANT_ASSAULT", attacker.name), unpack(ui.gold))
         rotationTime(remaining)
         if selected.id == 1502 then
             local point = atlas.navigationPoints[1502][chargerStarts[attacker.id]]
             if point then
-                ui.tooltipLine(L("Возможная точка появления: %.1f, %.1f", point.x * 100, point.y * 100), unpack(ui.paper))
+                ui.tooltipLine(L("UI_POSSIBLE_SPAWN_POINT", point.x * 100, point.y * 100), unpack(ui.paper))
             end
         elseif selected.id == 1503 then
             local required = atlas.sourceWindows[selected.id].covenant
             if attacker.id ~= required then
-                ui.tooltipLine(L("Требуется атака ковенанта: %s", atlas.covenantName(required)), 1, .32, .32)
+                ui.tooltipLine(L("UI_REQUIRED_COVENANT_ASSAULT", atlas.covenantName(required)), 1, .32, .32)
             else
-                ui.tooltipLine(L("Проверь доступность: %s", atlas.sourceQuestReference(63545) or atlas.questPlaceholder(63545)), unpack(ui.paper))
+                ui.tooltipLine(L("UI_CHECK_AVAILABILITY", atlas.sourceQuestReference(63545) or atlas.questPlaceholder(63545)), unpack(ui.paper))
             end
         elseif selected.id == 1441 then
             if attacker.id == 4 then
-                ui.tooltipLine(L("Платформа с рунами недоступна"), 1, .32, .32)
+                ui.tooltipLine(L("UI_THE_RUNE_PLATFORM_IS_UNAVAILABLE"), 1, .32, .32)
             elseif attacker.id == 1 then
                 local npc = atlas.guideNpcName(atlas.mountGuides[1441].points[9])
-                if npc then ui.tooltipLine(L("%s сейчас отсутствует", npc), 1, .32, .32) end
+                if npc then ui.tooltipLine(L("UI_CURRENTLY_ABSENT", npc), 1, .32, .32) end
             end
         end
         return true
@@ -2144,10 +2139,10 @@ do
             if not info then return end
             ui.tooltipTitle(L(rotationTitles[key]), unpack(ui.gold))
             if key == "kosumoth" then
-                ui.tooltipLine(L(info.active and "Сейчас в награду дают маунта" or "Сейчас в награду дают питомца"), unpack(ui.paper))
+                ui.tooltipLine(L(info.active and "UI_CURRENT_REWARD_MOUNT" or "UI_CURRENT_REWARD_PET"), unpack(ui.paper))
                 rotationTime(info.remaining)
             else
-                rotationTime(info.remaining, info.active and "До конца окна: %s" or "До начала: %s")
+                rotationTime(info.remaining, info.active and "UI_WINDOW_ENDS_IN" or "UI_STARTS_IN")
             end
             return true
         end
@@ -2156,25 +2151,25 @@ do
             if not info then return end
             ui.tooltipTitle(L(rotationTitles[key]), unpack(ui.gold))
             if not info.upcoming then ui.tooltipLine(L(activityPhases[info.phase]), unpack(ui.paper)) end
-            rotationTime(info.remaining, info.upcoming and "До начала: %s"
-                or key == "stormsFury" and "До конца окна: %s" or "До смены фазы: %s")
+            rotationTime(info.remaining, info.upcoming and "UI_STARTS_IN"
+                or key == "stormsFury" and "UI_WINDOW_ENDS_IN" or "UI_PHASE_CHANGES_IN")
             return true
         end
         if key == "mawRoute" then return mawRotationTooltip() end
         if key == "warfront" then
             local front = atlas.warfrontRotationInfo(atlas.warfrontLoot[selected.id].front)
             if not front then return end
-            ui.tooltipTitle(L(front.owner == "Alliance" and "Под контролем Альянса" or "Под контролем Орды"), unpack(ui.gold))
+            ui.tooltipTitle(L(front.owner == "Alliance" and "UI_ALLIANCE_CONTROL" or "UI_HORDE_CONTROL"), unpack(ui.gold))
             if front.phase then
-                ui.tooltipLine(L(front.phase == "contribution" and "Сбор ресурсов" or "Штурм"), unpack(ui.paper))
+                ui.tooltipLine(L(front.phase == "contribution" and "UI_CONTRIBUTIONS" or "UI_ASSAULT"), unpack(ui.paper))
             end
-            rotationTime(front.remaining, "До смены фазы: %s")
+            rotationTime(front.remaining, "UI_PHASE_CHANGES_IN")
             return true
         elseif key == "shadehoundHunt" then
             local active, remaining = atlas.shadehoundHuntWindow(atlas.rotationLoot[selected.id])
             if not active then return end
-            ui.tooltipTitle(L("Охота на темных гончих активна"), unpack(ui.gold))
-            rotationTime(remaining, "До конца окна: %s")
+            ui.tooltipTitle(L("UI_HUNT_SHADEHOUNDS_IS_ACTIVE"), unpack(ui.gold))
+            rotationTime(remaining, "UI_WINDOW_ENDS_IN")
             return true
         end
         return zoneRotationTooltip(key)
@@ -2184,7 +2179,7 @@ do
         local key = self.windowKey
         if rotationTitles[key] or key == "warfront" or key == "mawRoute" or key == "shadehoundHunt" then
             if not rotationTooltip(key) then
-                ui.tooltipTitle(L("Доступность пока неизвестна"), unpack(ui.muted))
+                ui.tooltipTitle(L("UI_AVAILABILITY_UNKNOWN"), unpack(ui.muted))
             end
             GameTooltip:Show()
             return
@@ -2194,10 +2189,10 @@ do
             local currentName = active and atlas.mapName(active)
             local nextName = upcoming and atlas.mapName(upcoming)
             if currentName and nextName then
-                ui.tooltipTitle(L("Сейчас активен %s", currentName), unpack(ui.gold))
-                ui.tooltipLine(L("%s откроется через %s", nextName, SecondsToTime(remaining)), unpack(ui.paper))
+                ui.tooltipTitle(L("UI_EVENT_ACTIVE", currentName), unpack(ui.gold))
+                ui.tooltipLine(L("UI_EVENT_OPENS_IN", nextName, SecondsToTime(remaining)), unpack(ui.paper))
             else
-                ui.tooltipTitle(L("Доступность пока неизвестна"), unpack(ui.muted))
+                ui.tooltipTitle(L("UI_AVAILABILITY_UNKNOWN"), unpack(ui.muted))
             end
             GameTooltip:Show()
             return
@@ -2211,31 +2206,31 @@ do
                 GameTooltip:AddLine(MAP_TOOLTIP_TIME_LEFT:format(timeLeft), 1, .82, 0)
                 local required = atlas.sourceWindows[selected.id].covenant
                 if required ~= attacker.id then
-                    ui.tooltipLine(L("Требуется атака ковенанта: %s", atlas.covenantName(required)), 1, .32, .32)
+                    ui.tooltipLine(L("UI_REQUIRED_COVENANT_ASSAULT", atlas.covenantName(required)), 1, .32, .32)
                 end
             else
-                ui.tooltipTitle(L("Доступность пока неизвестна"), unpack(ui.muted))
+                ui.tooltipTitle(L("UI_AVAILABILITY_UNKNOWN"), unpack(ui.muted))
             end
             GameTooltip:Show()
             return
         end
-        ui.tooltipTitle(L(windowTitles[key] or "Примерное время возрождения"), unpack(ui.gold))
+        ui.tooltipTitle(L(windowTitles[key] or "UI_APPROXIMATE_RESPAWN_TIME"), unpack(ui.gold))
         local countdown = key and atlas.nextSourceEvent(key)
         if countdown then
             local duration = SecondsToTime(countdown)
             if key == "tormentors" then duration = "≈ " .. duration end
-            ui.tooltipLine(L("До следующего окна: %s", duration), unpack(ui.paper))
+            ui.tooltipLine(L("UI_NEXT_WINDOW_IN", duration), unpack(ui.paper))
         elseif key then
             local active, remaining = atlas.sourceWindowStatus(key)
-            if active == nil then ui.tooltipLine(L("Доступность пока неизвестна"), unpack(ui.muted))
-            elseif active then ui.tooltipLine(L("Окно появления активно"), unpack(ui.completedStatus))
-            else ui.tooltipLine(L("Окно появления неактивно"), 1, .32, .32) end
+            if active == nil then ui.tooltipLine(L("UI_AVAILABILITY_UNKNOWN"), unpack(ui.muted))
+            elseif active then ui.tooltipLine(L("UI_SPAWN_WINDOW_ACTIVE"), unpack(ui.completedStatus))
+            else ui.tooltipLine(L("UI_SPAWN_WINDOW_INACTIVE"), 1, .32, .32) end
             if remaining then
-                ui.tooltipLine(L(active and "До конца окна: %s" or "До следующего окна: %s", SecondsToTime(remaining)), unpack(ui.paper))
+                ui.tooltipLine(L(active and "UI_WINDOW_ENDS_IN" or "UI_NEXT_WINDOW_IN", SecondsToTime(remaining)), unpack(ui.paper))
             end
         elseif self.condition then ui.tooltipSourceText(self.condition) end
         if not key or key == "glimmerogg" or key == "beledar" then
-            ui.tooltipLine(L("На основе данных игроков"), unpack(ui.muted))
+            ui.tooltipLine(L("UI_BASED_ON_PLAYER_REPORTS"), unpack(ui.muted))
         end
         GameTooltip:Show()
     end
@@ -2367,7 +2362,7 @@ do
         measure:SetText(slot.label:GetText())
         return 2 * chancePadding + chanceTextOffset + math.ceil(math.max(valueWidth, measure:GetUnboundedStringWidth()))
     end
-    local statusChoices = { "Не получен", "Недоступно", "В коллекции" }
+    local statusChoices = { "UI_NOT_COLLECTED", "UI_UNAVAILABLE", "UI_COLLECTED" }
     function summary:layout(hasPlace, hasChance)
         local font, size, flags = self.status.value:GetFont()
         local locale = atlas.getLocale()
@@ -2377,7 +2372,7 @@ do
         shop:SetShown(isShop)
         market.icon:SetShown(not isShop)
         local item = atlas.auctionHouseItem(selected)
-        auction.description = item and (L("Аукцион") .. ": " .. atlas.cardItemIcons(atlas.sourceItemReference(item)))
+        auction.description = item and (L("SOURCE_AUCTION_HOUSE") .. ": " .. atlas.cardItemIcons(atlas.sourceItemReference(item)))
         local pagerField = sourcePager:IsShown() and (hasPlace and "place" or "kind")
         local chanceLabel = hasChance and self.chance.label:GetText() or ""
         local chanceValue = hasChance and self.chance.value:GetText() or ""
@@ -2475,20 +2470,19 @@ function summary:attemptCountText(count)
 end
 function summary:showEncounterEstimate()
     if not self.encounterEstimate then return end
-    ui.tooltipLine(L("По числу побед: ≈ %s", self.encounterEstimate), 1, 1, 1, true)
-    if self.encounterCondition then ui.tooltipLine(L(self.encounterCondition), unpack(ui.muted)) end
+    ui.tooltipLine(L("UI_BASED_ON_BOSS_KILLS", self.encounterEstimate), 1, 1, 1, true)
+    if self.encounterCondition then ui.tooltipLine(self.encounterCondition, unpack(ui.muted)) end
 end
 function summary:showQuantumReward()
     local reins = currentChoice().quantumCourser
     ui.tooltipSourceText(ui.rewardText(atlas.sourceItemReference(reins.item, atlas.dataName(reins))))
 end
 local function displayedRewardCondition()
-    local english = atlas.getLocale() == "enUS" and displayedReward.englishCondition
-    return atlas.sourceGuideText(selected, english or L(displayedReward.condition))
+    return atlas.sourceGuideText(selected, atlas.sourcePointCondition(displayedReward) or "")
 end
 summary.attemptFooter = ui.place(CreateFrame("Frame", nil, card), card, 0, 400, card:GetWidth(), 46)
 local attemptsIcon = ui.icon(summary.attemptFooter, 11, 11, 25, "Loot")
-local attemptsLabel = ui.text(summary.attemptFooter, 41, 12, 75, 23, 13, "Попытки:", ui.muted)
+local attemptsLabel = ui.text(summary.attemptFooter, 41, 12, 75, 23, 13, "UI_ATTEMPTS_LABEL", ui.muted)
 attemptsLabel:SetWordWrap(false)
 local oddsArea = ui.place(CreateFrame("Frame", nil, card), card, 400, 112, 110, 40)
 summary.oddsArea = oddsArea
@@ -2496,21 +2490,21 @@ oddsArea:EnableMouse(true)
 oddsArea:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     if summary.openingChance then
-        ui.tooltipTitle(L("Шанс при открытии"), unpack(ui.gold))
+        ui.tooltipTitle(L("UI_CHANCE_ON_OPENING"), unpack(ui.gold))
         ui.tooltipSourceText(ui.rewardText(ui.coloredMountName(selected)) .. " · " .. probabilityText(summary.openingChance))
         ui.tooltipLine(summary.openingOutcomeText, 1, 1, 1, true)
         GameTooltip:Show()
         return
     end
     if summary.starterChance then
-        ui.tooltipTitle(L("Предмет для начала цепочки"), unpack(ui.gold))
-        ui.tooltipChanceLine("За одну попытку: %s", summary.starterChance, summary.starterChance == 1 and not summary.starterRateEstimated)
-        ui.tooltipChanceNotes(summary.starterChance, nil, summary.starterFixedRate)
+        ui.tooltipTitle(L("SOURCE_QUESTLINE_STARTER_ITEM"), unpack(ui.gold))
+        ui.tooltipChanceLine("UI_PER_ATTEMPT_VALUE", summary.starterChance, summary.starterChance == 1 and not summary.starterRateEstimated)
+        ui.tooltipChanceNotes(summary.starterChance, summary.starterFixedRate)
         GameTooltip:Show()
         return
     end
-    ui.tooltipTitle(displayedInteraction and L("Шанс") .. " " .. probabilityText(1, true)
-        or L("Шанс выпадения"), unpack(ui.gold))
+    ui.tooltipTitle(displayedInteraction and L("UI_CHANCE") .. " " .. probabilityText(1, true)
+        or L("UI_DROP_CHANCE"), unpack(ui.gold))
     if summary.quantumProgress then summary:showQuantumReward() end
     if displayedReward then
         ui.tooltipSourceText(displayedRewardCondition(), ui.paper)
@@ -2521,26 +2515,26 @@ oddsArea:SetScript("OnEnter", function(self)
             local caption = atlas.sourceItemReference(progress.item, name) or RETRIEVING_ITEM_INFO
             local chance = probabilityText(progress.perAttempt, progress.perAttempt == 1 and not progress.rateEstimated)
             ui.tooltipLine(atlas.cardItemIcons(caption) .. ": " .. chance, unpack(ui.paper))
-            ui.tooltipChanceNotes(progress.perAttempt, nil, not progress.rateEstimated)
+            ui.tooltipChanceNotes(progress.perAttempt, not progress.rateEstimated)
         end
     else
         if displayedAttempts ~= nil then
-            ui.tooltipLine(L("Попыток: %s", summary:attemptCountText(displayedAttempts)), 1, 1, 1, false)
+            ui.tooltipLine(L("UI_ATTEMPT_COUNT", summary:attemptCountText(displayedAttempts)), 1, 1, 1, false)
             summary:showEncounterEstimate()
         end
-        ui.tooltipChanceLine("За одну попытку: %s", displayedPerAttempt, displayedPerAttempt == 1)
+        ui.tooltipChanceLine("UI_PER_ATTEMPT_VALUE", displayedPerAttempt, displayedPerAttempt == 1)
         local cumulative = displayedAttempts ~= nil and displayedPerAttempt ~= 1 and displayedProbability or nil
         if cumulative ~= nil then
-            ui.tooltipChanceLine("Вероятность за все попытки: %s", cumulative)
+            ui.tooltipChanceLine("UI_CHANCE_ACROSS_ALL_ATTEMPTS_VALUE", cumulative)
         end
         local choice = currentChoice()
         local progress = choice and not choice.calendarEntry and not choice.quantumCourser and selected
             and atlas.itemAttemptProgress and atlas.itemAttemptProgress(selected)
         if progress and progress.contentsPerOpening then
-            ui.tooltipLine(L("Учитывает выпадение клетки и маунта из неё. При открытии клетки — %s на этого маунта",
+            ui.tooltipLine(L("UI_CAGE_DROP_HINT",
                 probabilityText(progress.contentsPerOpening)), 1, 1, 1, true)
         end
-        ui.tooltipChanceNotes(displayedPerAttempt, cumulative, summary.fixedRewardChance)
+        ui.tooltipChanceNotes(displayedPerAttempt, summary.fixedRewardChance)
     end
     GameTooltip:Show()
 end)
@@ -2572,17 +2566,17 @@ chanceTrack:SetScript("OnMouseUp", killsHelp.shareAttempts)
 function killsHelp:showRiftTooltip(owner)
     local progress = self.riftProgress
     GameTooltip:SetOwner(owner, "ANCHOR_TOP")
-    ui.tooltipTitle(L("Попыток: %s", progress.attempts), unpack(ui.gold))
+    ui.tooltipTitle(L("UI_ATTEMPT_COUNT", progress.attempts), unpack(ui.gold))
     if progress.referencePerAttempt then
         local rate = probabilityText(progress.referencePerAttempt)
-        ui.tooltipLine(L("Расчёт по %s за попытку. Фактический шанс может отличаться.", rate), ui.muted[1], ui.muted[2], ui.muted[3], true)
+        ui.tooltipLine(L("SOURCE_ESTIMATED_CHANCE_HINT", rate), ui.muted[1], ui.muted[2], ui.muted[3], true)
     end
     GameTooltip:Show()
 end
 function killsHelp:addAttemptDetails()
     if self.raidChest then
-        ui.tooltipLine(L(self.raidChest.difficulties and "В обычном режиме попытка засчитывается при открытии сундука."
-            or "Попытка засчитывается при открытии сундука."), 1, 1, 1, true)
+        ui.tooltipLine(L(self.raidChest.difficulties and "UI_NORMAL_CHEST_ATTEMPT_HINT"
+            or "UI_CHEST_ATTEMPT_HINT"), 1, 1, 1, true)
     end
     summary:showEncounterEstimate()
 end
@@ -2609,17 +2603,17 @@ chanceTrack:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_TOP")
     local guaranteedTitle
     if summary.raidGuarantee then
-        guaranteedTitle = "Добыча рейда"
+        guaranteedTitle = "UI_RAID_LOOT"
     elseif summary.chainReward or summary.directQuestReward or summary.sourceGuarantee or displayedReward then
-        guaranteedTitle = "При выполнении условий"
+        guaranteedTitle = "UI_WHEN_REQUIREMENTS_ARE_MET"
     elseif displayedPerAttempt == 1 then
-        guaranteedTitle = "Шанс выпадения"
+        guaranteedTitle = "UI_DROP_CHANCE"
     end
     if guaranteedTitle then
         ui.tooltipTitle(L(guaranteedTitle) .. " " .. probabilityText(1, true), unpack(ui.gold))
     else
         local chance = chanceTrack.probability
-        local title = L("Прогресс (шанс)")
+        local title = L("UI_CUMULATIVE_CHANCE")
         if chance ~= nil then title = title .. " " .. probabilityText(chance) end
         ui.tooltipTitle(title, unpack(ui.gold))
         if chance ~= nil then
@@ -2629,7 +2623,7 @@ chanceTrack:SetScript("OnEnter", function(self)
     end
     if summary.quantumProgress then
         summary:showQuantumReward()
-        ui.tooltipChanceLine("За одну попытку: %s", summary.quantumProgress.perAttempt)
+        ui.tooltipChanceLine("UI_PER_ATTEMPT_VALUE", summary.quantumProgress.perAttempt)
     else
         ui.tooltipSourceText(ui.rewardText(ui.coloredMountName(selected)))
     end
@@ -2754,8 +2748,8 @@ local conditionWreath = chanceTrack.condition:CreateTexture(nil, "BORDER")
 ui.place(conditionWreath, chanceTrack.condition, 0, -4, 43, 43)
 conditionWreath:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Controls\\CollectionWreath.tga")
 chanceTrack.condition.icon = ui.icon(chanceTrack.condition, 12, 8, 19, "Loot")
-chanceTrack.condition.title = ui.text(chanceTrack.condition, 50, 0, 147, 18, 14, "Добыча", ui.gold)
-ui.text(chanceTrack.condition, 50, 18, 147, 16, 11, "При выполнении условий", ui.muted)
+chanceTrack.condition.title = ui.text(chanceTrack.condition, 50, 0, 147, 18, 14, "UI_LOOT", ui.gold)
+ui.text(chanceTrack.condition, 50, 18, 147, 16, 11, "UI_WHEN_REQUIREMENTS_ARE_MET", ui.muted)
 chanceTrack.condition:Hide()
 chanceTrack.background = ui.surface(summary.attemptFooter, 0, 0, card:GetWidth(), 46, false, "SourceCard")
 for _, texture in ipairs(chanceTrack.background) do texture:Hide() end
@@ -2802,7 +2796,7 @@ function atlas.refreshIslandExpeditionDetails(preparingCard)
     end
 end
 
-local planButton = ui.action(summary.attemptFooter, 526, 8, 134, 31, "В план", nil, function(self)
+local planButton = ui.action(summary.attemptFooter, 526, 8, 134, 31, "UI_ADD_TO_PLAN_SHORT", nil, function(self)
     local mount = selected
     local planID = atlas.activePlanID()
     local choice = currentChoice()
@@ -2857,7 +2851,7 @@ detailArea.skin:setRoute({ key = "quest" })
 detailArea.rule = ui.fill(detailArea, 14, 28, card:GetWidth() - 28, 1, { .58, .53, .39, .45 })
 detailArea.rule:SetDrawLayer("BORDER")
 detailArea.icon = ui.icon(detailArea, 13, 4, 20, "Quest")
-detailArea.heading = ui.text(detailArea, 40, 3, 285, 23, 15, "Квест", ui.paper)
+detailArea.heading = ui.text(detailArea, 40, 3, 285, 23, 15, "UI_QUEST", ui.paper)
 detailArea.quest = ui.text(detailArea, 18, 32, card:GetWidth() - 36, 20, 15, "", ui.gold)
 detailArea.quest:SetMaxLines(1)
 detailArea.questCheck = ui.check(detailArea, card:GetWidth() - 40, 32)
@@ -2889,7 +2883,7 @@ function detailArea:updateQuest(statusOnly)
     end
     self.questCheck:SetShown(complete == true)
     if statusOnly or not quest then return end
-    self.heading:SetText(quest.daily and (L("Квест") .. " · " .. L("Ежедневно")) or L("Квест"))
+    self.heading:SetText(quest.daily and (L("UI_QUEST") .. " · " .. L("UI_DAILY")) or L("UI_QUEST"))
     self.quest:SetWidth(card:GetWidth() - (self.progress:IsShown() and 241 or 66))
     self.quest:SetText(ui.questChainLink(id))
 end
@@ -2953,16 +2947,16 @@ do
         local link = formerQuestLink()
         if link then
             ui.journalShareHint:showFor(self)
-            history = ui.addRouteText(history or "", L("Раньше выдавался за задание %s", link))
+            history = ui.addRouteText(history or "", L("SOURCE_FORMERLY_AWARDED_FOR", link))
         else
             ui.journalShareHint:hideFor(self)
         end
         if not history or history == "" then return defaultHover(self) end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         ui.tooltipTitle(self.atlasSummaryValue:GetText())
-        ui.tooltipLine(L("История"), unpack(ui.gold))
+        ui.tooltipLine(L("SOURCE_HISTORY"), unpack(ui.gold))
         ui.tooltipSourceText(history)
-        if link then ui.tooltipLine(L("Нажми, чтобы открыть прежнее задание"), unpack(ui.muted)) end
+        if link then ui.tooltipLine(L("SOURCE_FORMER_QUEST_HINT"), unpack(ui.muted)) end
         GameTooltip:Show()
     end)
     area:SetScript("OnClick", function(self, button)
@@ -3005,7 +2999,7 @@ do
         local chest = view and view.lootContainer
         local name = atlas.dataName(chest)
         if not name or name == "" then return end
-        if not chest.difficulties then return L("После победы открой «%s».", name) end
+        if not chest.difficulties then return L("UI_OPEN_AFTER_FIGHT", name) end
         if view.difficulties then
             local available = false
             for id, enabled in pairs(view.difficulties) do
@@ -3013,7 +3007,7 @@ do
             end
             if not available then return end
         end
-        return L("В обычном режиме после победы открой «%s».", name)
+        return L("UI_NORMAL_OPEN_AFTER_FIGHT", name)
     end
     function sourceRow:layoutLootOutcome(view, fallback)
         local chest = chestOutcome(view)
@@ -3042,7 +3036,7 @@ do
     ui.icon(guide, 4, 4, 18, "Book")
     guide:SetScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        ui.tooltipTitle(L("Открыть в путеводителе"))
+        ui.tooltipTitle(L("UI_OPEN_IN_THE_ADVENTURE_GUIDE"))
         GameTooltip:Show()
     end)
     guide:SetScript("OnLeave", hidePlaceTooltip)
@@ -3098,7 +3092,7 @@ function planButton:updateSource(collected, choices, choice)
     local canPlan = not shared and collected == false and not choice.calendarOverview
         and (included or atlas.canAddMountToPlan(choice.planTarget or selected, choices))
     planButton:SetShown(canPlan)
-    planButton.caption:SetText(included and "Убрать из плана" or "+ В план")
+    planButton.caption:SetText(included and "UI_REMOVE_FROM_PLAN_BUTTON" or "UI_ADD_TO_PLAN_PLUS")
     planButton:setActive(canPlan and not included)
 end
 
@@ -3269,7 +3263,7 @@ local function refreshSources(collected, choices)
     cardDetails.interaction, cardDetails.sourceRequirements = interaction, interaction and view.sourceRequirements or nil
     cardDetails.factionPoint = vendorPoint or point
     cardDetails.note = not interaction and (choice.questStep or not vendor and not choice.verifiedDrop and not choice.compact)
-        and L(selected.note) or ""
+        and selected.note or ""
     cardDetails.isQuestStep = choice.questStep
     local chain = choice.questChain
     cardDetails.finalQuest = chain and choice.chainGrant and chain.finalQuest and not chain.stageTitle and chain or nil
@@ -3286,7 +3280,7 @@ local function refreshSources(collected, choices)
     sourceButton:SetShown(showTarget)
     local sourceText, glyph = ui.sourceAppearance(route)
     local unique = historical and selected.availability and selected.availability.unique
-    if unique then sourceText, glyph = "Уникальный", "Book" end
+    if unique then sourceText, glyph = "SOURCE_UNIQUE", "Book" end
     sourceButton:updatePortrait(showTarget, selected, vendorPoint or vendor or questTarget or view, not vendor and not questTarget and point or nil,
         questTarget and "QuestGiver" or raidReagent and "Boss" or choice.islandSalvage and "Vendor" or glyph, container)
     refreshBossCheck(view, showTarget and not vendor and not interaction and not choice.quantumCourser and not choice.keystoneChest,
@@ -3295,20 +3289,22 @@ local function refreshSources(collected, choices)
     summary.kind.value:SetText(sourceText)
     summary.kind.value:SetTextColor(unpack(unique and ui.gold or ui.paper))
     local sellerFaction = vendorPoint and vendorPoint.faction or vendor and vendor.faction
-    local factionLabel = sellerFaction == "Alliance" and L("Альянс") or sellerFaction == "Horde" and L("Орда")
-    summary.place.label:SetText(factionLabel and L("Место") .. " · " .. factionLabel or "Место")
+    local factionLabel = sellerFaction == "Alliance" and L("UI_ALLIANCE") or sellerFaction == "Horde" and L("UI_HORDE")
+    summary.place.label:SetText(factionLabel and L("UI_LOCATION") .. " · " .. factionLabel or "UI_LOCATION")
     summary:setIcon("kind", glyph)
     summary.kind.hitbox:updateBounds(true)
     local status = summary.status
     local unavailable = historical or route.stock == "outOfRotation"
-    summary:setIcon("status", collected and "ObjectiveComplete" or unavailable and "Lock" or "Bookmark")
+    summary:setIcon("status", collected and "ObjectiveComplete" or unavailable and "Settings\\locked" or "Bookmark")
     status.icon:SetDesaturated(not collected and not unavailable)
-    if collected or unavailable then
-        status.icon:SetVertexColor(unpack(collected and ui.mint or ui.muted))
+    if collected then
+        status.icon:SetVertexColor(unpack(ui.mint))
+    elseif unavailable then
+        status.icon:SetVertexColor(1, 1, 1)
     else
         status.icon:SetVertexColor(.85, .85, .85)
     end
-    status.value:SetText(collected and "В коллекции" or unavailable and "Недоступно" or collected == false and "Не получен" or "—")
+    status.value:SetText(collected and "UI_COLLECTED" or unavailable and "UI_UNAVAILABLE" or collected == false and "UI_NOT_COLLECTED" or "—")
     status.value:SetTextColor(unpack(collected and ui.mint or ui.muted))
     status.hitbox:updateBounds(true)
 
@@ -3368,7 +3364,7 @@ local function refreshChance(collected, vendor, view, official)
     local definitions = atlas.attemptStages and atlas.attemptStages[selected.id]
     local reward = not holidayLoot and not choice.attemptStage and definitions and definitions.reward
     summary.encounterEstimate = rewardProgress and rewardProgress.encounterEstimate or nil
-    summary.encounterCondition = summary.encounterEstimate and reward and reward.condition or nil
+    summary.encounterCondition = summary.encounterEstimate and atlas.sourcePointCondition(reward) or nil
     local showChance = quantumProgress and perAttempt ~= nil
         or (displayedInteraction or trackingCompatible) and not selected.availability and not vendor and not sharedRaidLoot
         and perAttempt ~= nil and (displayedReward ~= nil or chanceEligible)
@@ -3394,7 +3390,7 @@ local function refreshChance(collected, vendor, view, official)
     oddsArea:SetShown(hasChance and not (sameOddsAsBar and showProgress))
     oddsArea:SetScript("OnEnter", sameOddsAsBar and chanceTrack:GetScript("OnEnter") or summary.showOdds)
     local finalRewardChance = directGuarantee or displayedReward and displayedReward.reagent and not starterChance
-    summary.chance.label:SetText(summary.openingChance and "Шанс при открытии" or raidGuarantee and "Добыча рейда" or finalRewardChance and "Награда" or "Шанс")
+    summary.chance.label:SetText(summary.openingChance and "UI_CHANCE_ON_OPENING" or raidGuarantee and "UI_RAID_LOOT" or finalRewardChance and "SOURCE_REWARD" or "UI_CHANCE")
     summary.chance.value:SetText(summary.openingChance and probabilityText(summary.openingChance) or starterChance and probabilityText(starterChance) or (raidGuarantee or directGuarantee) and probabilityText(1, true)
         or showChance and probabilityText(perAttempt, perAttempt == 1) or "")
     summary:layout(cardDetails.activeSummaryPlace ~= nil and cardDetails.activeSummaryPlace ~= "", hasChance)
@@ -3406,9 +3402,9 @@ local function refreshChance(collected, vendor, view, official)
     chanceTrack:SetShown(barProbability ~= nil or showIslandAttempts)
     local showCounter = showKills or showIslandAttempts
     local showCondition = showProgress and guaranteed and not showCounter
-    local conditionTitle, conditionIcon = "Добыча", "Loot"
+    local conditionTitle, conditionIcon = "UI_LOOT", "Loot"
     if raidGuarantee then
-        conditionTitle = "Добыча рейда"
+        conditionTitle = "UI_RAID_LOOT"
     elseif summary.sourceGuarantee or directGuarantee or chainReward and cardDetails.sourceClassification.key == "quest" then
         conditionTitle, conditionIcon = ui.sourceAppearance(cardDetails.sourceClassification)
     end
@@ -3629,7 +3625,7 @@ function catalog:refreshRowHistory(row)
     end
     GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
     ui.tooltipTitle(atlas.displayMountName(mount))
-    ui.tooltipLine(L("История"), unpack(ui.gold))
+    ui.tooltipLine(L("SOURCE_HISTORY"), unpack(ui.gold))
     ui.tooltipSourceText(history)
     GameTooltip:Show()
 end
@@ -3700,10 +3696,10 @@ function catalog:render(row, mount)
     self:updateFavorite(row)
     row:updatePlanMarker(mount.id, planID, planned, owned)
     local killed = atlas.isKilled(mount)
-    local status = owned and (killed and "В коллекции  ·  Босс убит" or "В коллекции") or (killed and "Босс убит" or "")
+    local status = owned and (killed and "UI_COLLECTED_BOSS_DEFEATED" or "UI_COLLECTED") or (killed and "UI_BOSS_DEFEATED" or "")
     local unique = mount.availability and mount.availability.unique
     if unique then
-        status = status ~= "" and (L(status) .. "  ·  " .. L("Уникальный")) or "Уникальный"
+        status = status ~= "" and (L(status) .. "  ·  " .. L("SOURCE_UNIQUE")) or "SOURCE_UNIQUE"
     end
     row.status:SetText(status)
     row.status:SetTextColor(unpack(owned and ui.mint or unique and ui.gold or ui.muted))
@@ -3742,7 +3738,7 @@ for _, row in ipairs(catalog.rows) do
     row.icon:SetTexCoord(.07, .93, .07, .93)
     row.favorite = row:CreateTexture(nil, "OVERLAY")
     row.favorite:SetAtlas("PetJournal-FavoritesIcon", true)
-    row.favorite:SetPoint("CENTER", row.iconBorder, "TOPLEFT")
+    row.favorite:SetPoint("TOP", row, "TOPLEFT", 5, 0)
     row.favorite:Hide()
     row.name = ui.text(row, 48, 1, 209, 40, 15, "")
     row.name.atlasGameText = true
@@ -3797,7 +3793,7 @@ refresh = function(preferredMount)
     local key = searchQuery.key .. "\n" .. (searchQuery.layout or "")
     hint:SetShown(text == "" and not search:HasFocus())
     clear:SetShown(text ~= "" or expansionFilter ~= nil)
-    hint:SetText(expansionFilter and expansionFilter.name or "Поиск по каталогу")
+    hint:SetText(expansionFilter and expansionFilter.name or "UI_SEARCH_CATALOG")
     local sortMode, reversed = catalog:sortMode(), catalog:sortReversed()
     catalog:updateSortArrow(sortMode, reversed)
     if catalog.loading then
@@ -4049,6 +4045,7 @@ local function fitWindow()
         and PixelUtil.GetNearestPixelSize(1, effectiveScale, 1) or math.max(1, 1 / effectiveScale)
     for _, line in ipairs(footerRules) do line:SetHeight(ruleHeight) end
     if atlas.fitTreeWindow then atlas.fitTreeWindow() end
+    if atlas.fitHuntWindow then atlas.fitHuntWindow() end
     if atlas.refreshWindowScaleSetting then atlas.refreshWindowScaleSetting(scale) end
     return scale
 end
@@ -4064,6 +4061,26 @@ local function windowSettings(write)
     local saved = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.settings
     return type(saved) == "table" and saved or {}
 end
+do
+    local apply = ui.journalHeader(frame, guide, collectionBadge, catalog.calendar,
+        settingsTab.hunt, atlas.collectionTreeButton)
+    local function layoutID(value)
+        if type(value) == "number" and value >= 0 and value <= 7 and value % 1 == 0 then return value end
+        return 0
+    end
+    function atlas.headerLayout()
+        return layoutID(windowSettings().headerLayout)
+    end
+    function atlas.layoutJournalShortcuts()
+        apply(shared and 0 or atlas.headerLayout())
+    end
+    function atlas.setHeaderLayout(value)
+        local id = layoutID(value)
+        windowSettings(true).headerLayout = id ~= 0 and id or nil
+        atlas.layoutJournalShortcuts()
+    end
+    atlas.layoutJournalShortcuts()
+end
 function atlas.windowScale()
     return normalizeWindowScale(windowSettings().windowScale)
 end
@@ -4073,6 +4090,15 @@ function atlas.setWindowScale(value)
 end
 function atlas.treeWindowScale()
     return normalizeWindowScale(windowSettings().treeWindowScale)
+end
+function atlas.huntWindowScale()
+    return normalizeWindowScale(windowSettings().huntWindowScale or atlas.windowScale())
+end
+function atlas.setHuntWindowScale(value)
+    windowSettings(true).huntWindowScale = value and normalizeWindowScale(value) or nil
+    if atlas.fitHuntWindow then atlas.fitHuntWindow() end
+    if atlas.refreshWindowScaleSetting then atlas.refreshWindowScaleSetting() end
+    return atlas.effectiveHuntWindowScale()
 end
 function atlas.setTreeWindowScale(value)
     windowSettings(true).treeWindowScale = normalizeWindowScale(value)
@@ -4117,7 +4143,17 @@ frame:SetScript("OnEvent", function(self, event, button)
         cardDetails:queueCollectionProgress()
         local note = atlas.acquisitionNotes[selected.id]
         if note and note.worldQuest then cardDetails:refreshReward() end
-        if cardDetails.questRoutes then
+        local progress = cardDetails.itemProgress
+        local goal = progress and progress.questItemGoal
+        if progress and progress.actionGoal then
+            if atlas.actionGoalCount(progress.actionGoal, progress.required) ~= progress.collected then
+                atlas.refreshSourceDetails()
+            end
+        elseif goal then
+            if atlas.questProgressStepCompleted(goal.quest, false) or atlas.questItemCount(goal) ~= progress.collected then
+                atlas.refreshSourceDetails()
+            end
+        elseif cardDetails.questRoutes then
             local done, _, branch, owned = atlas.guideRouteProgress(cardDetails.questRoutes)
             if done ~= cardDetails.routeDone or branch ~= cardDetails.routeBranch or owned ~= cardDetails.routeToy then
                 atlas.refreshDetails(true)
@@ -4160,15 +4196,17 @@ end
 local ownCatalog
 
 local function setSharedControls(show)
-    planTab.caption:SetText(show and "Вернуться" or "Планнер")
+    planTab.caption:SetText(show and "UI_BACK" or "UI_PLANNER")
     ui.setIcon(planTab.glyph, show and "Reset" or "TabCompass")
     planTab.glyphDetail:SetShown(not show)
     settingsTab:SetShown(not show)
+    settingsTab.hunt:SetShown(not show)
     settingsTab.divider:SetShown(not show)
     for id, button in ipairs(filters) do button:SetShown(show == (id > 3)) end
     collectionBadge:EnableMouse(not show)
-    guide:SetText(show and L("Коллекция: %s", shared.owner:match("^[^-]+") or shared.owner)
-        or "ПОЛЕВОЙ СПРАВОЧНИК   /   АЗЕРОТ")
+    guide:SetText(show and L("UI_COLLECTION_NAME", shared.owner:match("^[^-]+") or shared.owner)
+        or "UI_FIELD_GUIDE_HEADING")
+    atlas.layoutJournalShortcuts()
 end
 
 returnToCollection = function()
@@ -4215,7 +4253,7 @@ function atlas.showSharedCatalog(owner)
         }
     end
     ui.hideTooltipIn(page)
-    shared = { owner = owner, byID = {}, status = "Загрузка коллекции…" }
+    shared = { owner = owner, byID = {}, status = "UI_LOADING_COLLECTION" }
     catalog.activeEventMounts, catalog.beforeEventMount = nil, nil
     catalog.needsRefresh = true
     activeFilter, sourceSubtype, frequency, sourceFilter, expansionFilter = 1, nil, nil, nil, nil
@@ -4241,7 +4279,7 @@ function atlas.finishSharedCatalog(request, snapshot)
         shared.owner, shared.byID, shared.collected, shared.status = snapshot.owner, snapshot.collected, collected, nil
         setSharedControls(true)
     else
-        shared.status = "Не удалось загрузить коллекцию"
+        shared.status = "UI_COLLECTION_LOAD_FAILED"
     end
     catalog.needsRefresh = true
     refresh()
@@ -4264,6 +4302,7 @@ do
         elseif command == "center" then
             atlas.centerWindow()
             atlas.resetTreeWindowPosition()
+            if atlas.resetHuntWindowPositions then atlas.resetHuntWindowPositions() end
         elseif command == "" then atlas.toggleWindow() end
     end
     for _, alias in ipairs({ "paw", "pawatlas" }) do

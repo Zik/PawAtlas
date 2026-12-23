@@ -78,6 +78,8 @@ local stage = { key = "mount:4", method = "ENCOUNTER", encounters = { 401 } }
 local stageRare = { key = "mount:6", method = "NPC", npcs = { 601 } }
 local stageZone = { key = "mount:7", method = "ZONE", zones = { 1536 } }
 local statisticCatalog = {}
+local withLocale = dofile("tools/test_locale_fixture.lua")
+withLocale(statisticCatalog)
 assert(loadfile("Data/Rares.lua"))("PawAtlas", statisticCatalog)
 assert(loadfile("Data/JournalData.lua"))("PawAtlas", statisticCatalog)
 assert(loadfile("Data/ReferenceNames.lua"))("PawAtlas", statisticCatalog)
@@ -124,14 +126,14 @@ function atlas.refreshDetails() detailRefreshes = detailRefreshes + 1 end
 -- Follow the production TOC order without loading the catalog or creating UI.
 local coreFiles = {
     ["Core/Addon.lua"] = true, ["Core/Locale.lua"] = true,
-    ["Core/Tracking.lua"] = true, ["Core/AttemptStages.lua"] = true, ["Core/WarbandQuests.lua"] = true,
+    ["Core/Tracking.lua"] = true, ["Core/Dreamseed.lua"] = true, ["Core/AttemptStages.lua"] = true, ["Core/WarbandQuests.lua"] = true,
     ["Locales/enUS_Sources.lua"] = true,
 }
 local tocPaths, loaded = {}, {}
 for path in io.lines("PawAtlas.toc") do
     path = path:match("^%s*(.-)%s*$"):gsub("\\", "/")
     tocPaths[#tocPaths + 1] = path
-    if coreFiles[path] or path:match("^Libs/LibStub/.*%.lua$") or path:match("^Libs/CallbackHandler%-1%.0/.*%.lua$")
+    if coreFiles[path] or path:match("^Locales/") or path:match("^Libs/LibStub/.*%.lua$") or path:match("^Libs/CallbackHandler%-1%.0/.*%.lua$")
         or path:match("^Libs/Ace[%a]+%-3%.0/.*%.lua$") then
         assert(loadfile(path))("PawAtlas", atlas)
         loaded[path] = true
@@ -591,6 +593,76 @@ do
     timers[#timers]()
     equal(atlas.rawKills(rare), beforeRare + 3, "the exact attacker event can rule out an apparent pet kill")
 
+    do
+        local beforeZone = atlas.rawStageAttempts(stageZone.key)
+        for i, event in ipairs({ "LOOT_SLOT_CHANGED", "LOOT_SLOT_CLEARED" }) do
+            selectCorpse("Creature-0-1-2-3-601-00000003" .. i)
+            massLoot = { {} }
+            fire("LOOT_READY", i == 2)
+            if i == 1 then fire("LOOT_OPENED", false, false) end
+            massLoot[1] = { target, 1 }
+            fire(event, 1)
+            fire(event, 1)
+            equal(atlas.rawKills(rare), beforeRare + 3 + i, event .. " identifies one ordinary rare attempt")
+            equal(atlas.rawStageAttempts(stageRare.key), beforeStage + 3 + i, event .. " identifies one NPC stage")
+            equal(atlas.rawStageAttempts(stageZone.key), beforeZone + i, event .. " identifies one zone attempt")
+            fire("LOOT_READY", true)
+            fire("LOOT_CLOSED")
+            equal(atlas.rawKills(rare), beforeRare + 3 + i, "a later window cannot duplicate the slot GUID")
+            equal(atlas.rawStageAttempts(stageRare.key), beforeStage + 3 + i, "a later window cannot duplicate the NPC stage")
+        end
+        massLoot = { {} }
+        fire("LOOT_READY", false)
+        fire("LOOT_OPENED", false, true)
+        massLoot[1] = { "Creature-0-1-2-3-601-000000033", 1 }
+        fire("LOOT_SLOT_CHANGED", 1)
+        fire("LOOT_CLOSED")
+        equal(atlas.rawKills(rare), beforeRare + 5, "bag loot cannot credit a late corpse")
+        equal(atlas.rawStageAttempts(stageZone.key), beforeZone + 2, "bag loot cannot credit a late zone attempt")
+    end
+
+    do
+        local oldHuntTarget, oldRecordHunt = atlas.huntKillTarget, atlas.recordHuntTarget
+        local kills, hunt = {}, { id = 601 }
+        atlas.huntKillTarget = function(id) if id == hunt.id then return hunt end end
+        atlas.recordHuntTarget = function(entry, guid)
+            assert(entry == hunt and guid == target)
+            kills[guid] = (kills[guid] or 0) + 1
+        end
+        local function pendingPetDeath(spawn)
+            selectCorpse("Creature-0-1-2-3-601-" .. spawn)
+            petTarget, petThreat = target, 0
+            fire("UNIT_DIED", target)
+            return timers[#timers]
+        end
+
+        local settle = pendingPetDeath("000000019")
+        equal(kills[target], nil, "pet attribution is still pending")
+        fire("PLAYER_LOGOUT")
+        equal(kills[target], 1, "logout commits the confirmed pet death to the hunt journal")
+        equal(atlas.rawKills(rare), beforeRare + 6, "logout preserves the pending pet kill")
+        equal(atlas.rawStageAttempts(stageRare.key), beforeStage + 6, "logout preserves its stage")
+        settle()
+        equal(kills[target], 1, "the timer cannot log an already settled death")
+        equal(atlas.rawKills(rare), beforeRare + 6, "the timer cannot count a settled kill twice")
+
+        settle = pendingPetDeath("000000034")
+        fire("PARTY_KILL", "Player-stranger", target)
+        fire("PLAYER_LOGOUT")
+        settle()
+        equal(kills[target], nil, "logout honors the confirmed foreign killer")
+        equal(atlas.rawStageAttempts(stageRare.key), beforeStage + 6, "a foreign killer cannot credit a stage on logout")
+
+        settle = pendingPetDeath("000000018")
+        atlas.clearAttemptStatistics()
+        fire("PLAYER_LOGOUT")
+        settle()
+        equal(kills[target], 1, "clearing attempts keeps the confirmed hunt event")
+        equal(atlas.rawKills(rare), 0, "a delayed pet kill cannot repopulate cleared kills")
+        equal(atlas.rawStageAttempts(stageRare.key), 0, "a delayed pet kill cannot repopulate a cleared stage")
+        atlas.huntKillTarget, atlas.recordHuntTarget = oldHuntTarget, oldRecordHunt
+    end
+
     local oldQuestLog = C_QuestLog
     local completed = true
     C_QuestLog = { IsQuestFlaggedCompleted = function(id)
@@ -762,7 +834,7 @@ do
     settings.chatMessages, settings.chatMessageFormat = oldChat, oldFormat
 end
 do
-    local catalog = {}
+    local catalog = withLocale({})
     assert(loadfile("Data/JournalData.lua"))("PawAtlas", catalog)
     local totals = { [8146] = 20, [8147] = 17 }
     local namesReady, ownership = {}, { [542] = false }
@@ -1531,7 +1603,13 @@ do
 
     player, MountAtlasDB, map = "Player-test", mainIslandDB, 2124
     MountAtlasAccountDB.characters.offline.islandExpeditionCompletions = 7
+    MountAtlasAccountDB.characters.offline.dreamseedPlots = { [208443] = { id = 208443, startedAt = now, dew = true } }
+    MountAtlasAccountDB.characters.offline.dreamseedRewards = { [210059] = { key = "node:old", attempts = 7, expires = now + 60 } }
+    MountAtlasAccountDB.characters.offline.dreamseedNamedRolls = { [208443] = { items = {}, expires = now + 60 } }
     assert(atlas.clearAttemptStatistics(), "clear account-wide attempt statistics")
+    equal(MountAtlasAccountDB.characters.offline.dreamseedPlots, nil, "reset clears offline Dreamseed contributions")
+    equal(MountAtlasAccountDB.characters.offline.dreamseedRewards, nil, "reset discards unlooted winning rolls")
+    equal(MountAtlasAccountDB.characters.offline.dreamseedNamedRolls, nil, "reset discards name-only rolls")
     equal(atlas.islandExpeditionCompletions(), 0, "reset clears current and offline character histories")
     fire("ISLAND_COMPLETED", 2124, 1)
     equal(atlas.islandExpeditionCompletions(), 0, "reset does not allow recounting the completed island")
@@ -1667,22 +1745,183 @@ do
 end
 
 do
-    local catalog = {}
+    local plants = statisticCatalog.dreamseedPlants
+    local first, second = plants[208443], plants[208511]
+    local current, other, secret = {}, {}, {}
+    local set, remaining, time, seeds, drops = 869, 180, 1000, 3, 25
+    local map, position, listener, timers, rewards = 2200, first, nil, {}, {}
+    local probe = { dreamseedPlants = plants, currentAttemptCharacter = function() return current end }
+    local env = setmetatable({
+        CreateFrame = function()
+            listener = setmetatable({ events = {} }, { __index = frame })
+            return listener
+        end,
+        C_Map = { GetBestMapForUnit = function() return map end, GetPlayerMapPosition = function() return position end },
+        C_PlayerChoice = { GetCurrentPlayerChoiceInfo = function() return { options = { { widgetSetID = set } } } end },
+        C_Item = { GetItemCount = function(id, bank, _, reagents, account)
+            assert(id == 208047 and bank and reagents and account, "observe the seed across storage")
+            return seeds
+        end },
+        C_CurrencyInfo = { GetCurrencyInfo = function(id) assert(id == 2650); return { quantity = drops } end },
+        C_UIWidgetManager = {
+            GetStatusBarWidgetVisualizationInfo = function() return { barValue = remaining } end,
+            GetItemDisplayVisualizationInfo = function(widget) return rewards[widget] end,
+        },
+        C_Timer = { After = function(delay, fn) timers[#timers + 1] = { at = time + delay, fn = fn } end },
+        GetServerTime = function() return time end,
+        issecretvalue = function(value) return value == secret end,
+    }, { __index = _G })
+    local function reload()
+        timers = {}
+        setfenv(assert(loadfile("Core/Dreamseed.lua")), env)("PawAtlas", probe)
+    end
+    local function advance(seconds)
+        time = time + seconds
+        for i = #timers, 1, -1 do
+            if timers[i].at <= time then table.remove(timers, i).fn() end
+        end
+    end
+    local function event(name, ...)
+        if listener.events[name] then listener.onEvent(listener, name, ...) end
+    end
+    local function loot(object) return probe.dreamseedLoot(current, object) end
+    local function reward(widget, item, earned)
+        rewards[widget] = { shownState = 1, itemInfo = { itemID = item, showAsEarned = earned } }
+        event("UPDATE_UI_WIDGET", { widgetID = widget })
+    end
+    reload()
+    reward(5182, 210219, true)
+    event("PLAYER_CHOICE_UPDATE")
+    event("UPDATE_UI_WIDGET", { widgetID = 4994 }) -- shared nurture bar
+    event("CURRENCY_DISPLAY_UPDATE", 2650, 25, 4)
+    event("CURRENCY_DISPLAY_UPDATE", 2650, 25, secret)
+    event("PLAYER_INTERACTION_MANAGER_FRAME_SHOW", 67)
+    seeds = 2
+    event("BAG_UPDATE_DELAYED")
+    equal(current.dreamseedPlots, nil, "stale reward, shared growth and a bank interaction are not personal spends")
+    event("UNIT_SPELLCAST_CHANNEL_START", "player", "try", 417508)
+    event("UNIT_SPELLCAST_SUCCEEDED", "player", "try", 417508)
+    event("UNIT_SPELLCAST_INTERRUPTED", "player", "try", 417508)
+    equal(current.dreamseedPlots, nil, "starting the seed channel grants nothing")
+
+    event("UNIT_SPELLCAST_CHANNEL_START", "player", "plant", 417508)
+    event("UNIT_SPELLCAST_CHANNEL_STOP", "player", "plant", 417508)
+    seeds = 1
+    event("BAG_UPDATE_DELAYED")
+    equal(loot(405303), nil, "the previous chest cannot spend an immature crop")
+    advance(10)
+    remaining, position, set = 45, second, 921
+    event("PLAYER_CHOICE_UPDATE")
+    event("PLAYER_CHOICE_CLOSE")
+    drops = 20
+    event("CURRENCY_DISPLAY_UPDATE", 2650, 20, -5)
+    advance(180)
+    reload()
+    local seed, dew = loot(405303), loot(406117)
+    assert(seed.seed and not seed.dew and dew.dew and not dew.seed, "separate plots survive reload")
+    equal(loot(), dew, "a name-only opening uses this nearby plot")
+    equal(loot(406106), nil, "a small chest cannot consume a gigantic seed")
+    equal(loot(999999), nil, "an unrelated object cannot fall back to proximity")
+    position = { x = secret, y = 0.6 }
+    equal(loot(), nil, "unreadable coordinates cannot select a plot")
+    current, other = other, current
+    equal(loot(405303), nil, "another character cannot harvest this contribution")
+    current, other = other, current
+    probe.finishDreamseedLoot(current, dew)
+    equal(loot(406117), nil, "a harvested plot is consumed once")
+    equal(loot(405303), seed, "harvesting one plot preserves others")
+
+    -- Check the active set's own bloom widget and a last-second spend.
+    set, position, remaining = 869, first, 1
+    env.C_UIWidgetManager.GetAllWidgetsBySetID = function()
+        return { { widgetID = 5182, widgetType = 27 }, { widgetID = 5184, widgetType = 27 } }
+    end
+    reward(5184, 210224, false)
+    event("PLAYER_CHOICE_UPDATE")
+    reward(5184, 210225, true)
+    event("PLAYER_CHOICE_UPDATE")
+    local nextCrop = loot(405303)
+    assert(nextCrop.dew and not nextCrop.seed, "a new growth cycle drops the old seed credit")
+    probe.finishDreamseedLoot(current, seed)
+    equal(loot(405303), nextCrop, "a late close cannot consume a newer crop")
+    seeds = 0
+    event("BAG_UPDATE_DELAYED")
+    assert(nextCrop.seed and nextCrop.dew, "personal seed and bloom rewards combine within a single crop")
+    probe.finishDreamseedLoot(current, nextCrop)
+    event("UPDATE_UI_WIDGET", { widgetID = 5184 })
+    equal(loot(405303), nil, "a late widget cannot restore a harvested contribution")
+    set = secret
+    event("PLAYER_CHOICE_UPDATE")
+    event("CURRENCY_DISPLAY_UPDATE", 2650, 15, -5)
+    equal(loot(405303), nil, "a hidden or unrelated choice cannot authorize credit")
+
+    seeds, set = 3, 869
+    event("UNIT_SPELLCAST_CHANNEL_START", "player", "fast", 417508)
+    event("UNIT_SPELLCAST_CHANNEL_STOP", "player", "fast", 417508)
+    seeds = 2
+    event("PLAYER_CHOICE_UPDATE")
+    event("BAG_UPDATE_DELAYED")
+    event("CURRENCY_DISPLAY_UPDATE", 2650, 15, -5)
+    local fast = loot(405303)
+    assert(fast.seed and fast.dew, "opening the watering UI before the bag event preserves planting")
+    probe.finishDreamseedLoot(current, fast)
+    set = 918
+    reward(5182, 210217, false)
+    event("PLAYER_CHOICE_UPDATE")
+    seeds = 1
+    event("BAG_UPDATE_DELAYED")
+    event("CURRENCY_DISPLAY_UPDATE", 2650, 10, -5)
+    local small = loot(406106)
+    assert(small.dew and not small.seed, "a small bounty can never accept a gigantic seed")
+    probe.finishDreamseedLoot(current, small)
+    event("PLAYER_CHOICE_UPDATE")
+    event("PLAYER_CHOICE_CLOSE")
+    probe.resetDreamseedInteraction()
+    advance(3)
+    event("CURRENCY_DISPLAY_UPDATE", 2650, 5, -5)
+    equal(loot(406106), nil, "a cleared interaction cannot restore a previous contribution")
+
+    local restricted = setmetatable({}, { __index = function() error("read a restricted table") end })
+    env.canaccesstable = function(value) return value ~= restricted end
+    env.C_PlayerChoice.GetCurrentPlayerChoiceInfo = function() return { options = { restricted } } end
+    event("PLAYER_CHOICE_UPDATE")
+    env.C_PlayerChoice.GetCurrentPlayerChoiceInfo = function() return { options = { { widgetSetID = 869 } } } end
+    env.C_UIWidgetManager.GetAllWidgetsBySetID = function() return { restricted } end
+    env.C_UIWidgetManager.GetStatusBarWidgetVisualizationInfo = function() return restricted end
+    env.C_CurrencyInfo.GetCurrencyInfo = function() return restricted end
+    rewards[5182], rewards[5184] = restricted, { shownState = 1, itemInfo = restricted }
+    position, seeds = restricted, secret
+    event("PLAYER_CHOICE_UPDATE")
+    event("UPDATE_UI_WIDGET", restricted)
+    event("CURRENCY_DISPLAY_UPDATE", 2650, 5, -5)
+    equal(loot(), nil, "a restricted position cannot select a plot")
+    assert(loot(405303).dew and not loot(405303).seed, "a public delta remains usable when nested API data is restricted")
+    print("PawAtlas Dreamseed contributions passed: planting, bloom, reload, overlapping plots, cycles and secret values")
+end
+
+do
+    local catalog = withLocale({})
     for _, path in ipairs({ "Data/Rares.lua", "Data/JournalData.lua", "Data/ReferenceNames.lua", "Data/LootSources.lua" }) do
         assert(loadfile(path))("PawAtlas", catalog)
     end
     local handlers, messages, source, mouseover, tooltip = {}, {}, nil, nil, nil
+    local registered = {}
     local lootSlotsWithoutSource = 0
     local sceneTime, covenant, currentMap = now, 0, 2413
     local bagCount, bagReads, requests, boxSpell = 3, 0, 0, nil
-    local starterCount
+    local starterCount, starterReads = nil, 0
     local character = {}
     local account = { settings = {}, characters = { player = character } }
     local env = setmetatable({ MountAtlasAccountDB = account, MountAtlasDB = { lastAttempts = {} } }, { __index = _G })
     env._G, env.LOOT_ITEM_SELF = env, "You receive loot: %s."
+    env.LOOT_ITEM_PUSHED_SELF = "You receive item: %s."
     env.CreateFrame = function()
-        return { RegisterEvent = function() end, RegisterUnitEvent = function() end,
-            SetScript = function(_, _, callback) handlers[#handlers + 1] = callback end }
+        local events = {}
+        return { RegisterEvent = function(_, name) events[name] = true end,
+            RegisterUnitEvent = function() end, UnregisterEvent = function() end,
+            SetScript = function(_, _, callback)
+                handlers[#handlers + 1], registered[callback] = callback, events
+            end }
     end
     env.UnitGUID = function(unit) if unit == "mouseover" then return mouseover else return "player" end end
     env.C_MountJournal = { GetMountInfoByID = function() return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, false end }
@@ -1703,7 +1942,7 @@ do
     env.C_Item = {
         GetItemCount = function(id, bank)
             if id == 900001 and not bank then bagReads = bagReads + 1; return bagCount end
-            if id == 187282 and not bank then return starterCount end
+            if id == 187282 and not bank then starterReads = starterReads + 1; return starterCount end
         end,
         GetItemSpell = function(id) if id == 900001 then return "Container spell", boxSpell end end,
         RequestLoadItemDataByID = function() requests = requests + 1 end,
@@ -1718,9 +1957,9 @@ do
     local testAtlas = { mounts = {}, attemptStages = {}, killStatistics = {}, attemptSpells = catalog.attemptSpells,
         attemptNodeNames = catalog.attemptNodeNames, currentAttemptCharacter = function() return character end,
         addTranslations = function() end, usesKillAPI = function() return false end,
-        L = function(value) return value end, getLocale = function() return "ruRU" end }
+        L = catalog.L, getLocale = function() return "ruRU" end }
     local dreamseeds = { 1808, 1810, 1815, 1816, 1817, 1833, 1835 }
-    for _, id in ipairs({ 400, 656, 1389, 1395, 1426, 1493, 1585, 1617, 2159, 2749, unpack(dreamseeds) }) do
+    for _, id in ipairs({ 400, 656, 1389, 1395, 1426, 1434, 1493, 1585, 1617, 2159, 2749, unpack(dreamseeds) }) do
         if id ~= 1426 then testAtlas.mounts[#testAtlas.mounts + 1] = { id = id } end
         testAtlas.attemptStages[id] = catalog.attemptStages[id]
     end
@@ -1797,6 +2036,13 @@ do
     testAtlas.attemptStages[2749].item.required = 500
 
     -- Both figurines are encounters with a figurine, not Dormus kills.
+    do
+        local previous = testAtlas.currentAttemptCharacter
+        testAtlas.currentAttemptCharacter = function() error("untracked mouseover read the attempt history") end
+        mouseover = "Creature-0-1-2-3-12345-000000001"
+        event("UPDATE_MOUSEOVER_UNIT")
+        testAtlas.currentAttemptCharacter = previous
+    end
     for i, npc in ipairs({ 50410, 50409 }) do
         mouseover = "Creature-0-1-2-3-" .. npc .. "-000000001"
         event("UPDATE_MOUSEOVER_UNIT")
@@ -1924,9 +2170,89 @@ do
         currentMap = 1970
         collectNode("375363-000001")
         equal(testAtlas.rawStageAttempts("mount:1585"), 1, "Mawsworn Supply Chest by GUID alone")
+        lootSlotsWithoutSource = 1
+        event("LOOT_READY", true)
+        event("LOOT_OPENED", true, false)
+        source = "GameObject-0-1-2-3-375363-000002"
+        event("LOOT_SLOT_CLEARED", 1)
+        event("LOOT_SLOT_CHANGED", 1)
+        closeNode()
+        equal(testAtlas.rawStageAttempts("mount:1585"), 2, "a late object source does not require an opening cast")
+        source = { "GameObject-0-1-2-3-351948-000009", 1, "GameObject-0-1-2-3-351948-000010", 1,
+            "GameObject-0-1-2-3-375363-000003", 1, "GameObject-0-1-2-3-999999-000011", 1 }
+        event("LOOT_READY", true)
+        event("LOOT_READY", true)
+        flushLootChat()
+        equal(testAtlas.rawStageAttempts("mount:1389"), 16, "same-stage chests with distinct GUIDs are independent")
+        equal(testAtlas.rawStageAttempts("mount:1585"), 3, "a separate chest in the same slot retains its own attempt")
+        assert(not character.stageLootGUIDs["node:GameObject-0-1-2-3-999999-000011"], "unrelated objects were not counted")
+        collectNode("375363-000004")
+        equal(testAtlas.rawStageAttempts("mount:1585"), 4, "a second autoloot without an intervening close still counts")
+        openNamedNode("Mawsworn Supply Chest")
+        flushLootChat()
+        sceneTime = sceneTime + 9
+        source = "GameObject-0-1-2-3-375363-000005"
+        event("LOOT_READY", true)
+        flushLootChat()
+        equal(testAtlas.rawStageAttempts("mount:1585"), 6, "an expired named cast cannot absorb a different chest")
+        source = nil
+        env.IsFishingLoot = function() return true end
+        event("UNIT_SPELLCAST_CHANNEL_START", "player", "Cast-fishing", 7620)
+        event("LOOT_READY", true)
+        event("LOOT_OPENED", true, false)
+        closeNode()
+        equal(testAtlas.rawStageAttempts("item:187662"), 1, "an unclosed object autoloot cannot suppress a new fishing cast")
+        local refreshes = 0
+        testAtlas.queueAttemptRefresh = function(capture)
+            equal(capture, false, "fishing progress needs no new plan snapshot")
+            refreshes = refreshes + 1
+        end
+        event("UNIT_SPELLCAST_CHANNEL_START", "player", "Cast-first", 7620)
+        event("LOOT_READY", true)
+        event("UNIT_SPELLCAST_SUCCEEDED", "player", "Cast-first", 7620)
+        event("LOOT_READY", true)
+        equal(testAtlas.rawStageAttempts("item:187662"), 2, "a repeated cast and loot event cannot repeat a catch")
+        event("UNIT_SPELLCAST_CHANNEL_START", "player", "Cast-next", 7620)
+        event("LOOT_READY", false)
+        event("LOOT_OPENED", false, false)
+        closeNode()
+        equal(testAtlas.rawStageAttempts("item:187662"), 3, "the next catch counts without a previous LOOT_CLOSED")
+        equal(refreshes, 2, "each new catch still refreshes progress once")
+        testAtlas.queueAttemptRefresh = nil
+        event("UNIT_SPELLCAST_CHANNEL_START", "player", "Cast-unclosed", 7620)
+        event("LOOT_READY", true)
+        event("LOOT_READY", true)
+        flushLootChat()
+        local beforeZone = testAtlas.rawStageAttempts("item:255826")
+        sceneTime, currentMap, lootSlotsWithoutSource = sceneTime + 12, 2413, 1
+        source = "Creature-0-1-2-3-12345-000000004"
+        event("LOOT_SLOT_CHANGED", 1)
+        equal(testAtlas.rawStageAttempts("item:255826"), beforeZone, "the catch itself cannot become a zone attempt")
+        source = nil
+        env.IsFishingLoot = function() return false end
+        event("LOOT_READY", false)
+        event("LOOT_OPENED", false, false)
+        source = "Creature-0-1-2-3-12345-000000005"
+        event("LOOT_SLOT_CHANGED", 1)
+        event("LOOT_SLOT_CLEARED", 1)
+        closeNode()
+        equal(testAtlas.rawStageAttempts("item:255826"), beforeZone + 1, "an unclosed catch cannot hide the next late corpse")
+        currentMap = 1970
     end
 
     do
+        local plot
+        function testAtlas.dreamseedLoot(who, object)
+            assert(who == character)
+            if plot and (not plot.object or plot.object == object) then return plot end
+        end
+        function testAtlas.finishDreamseedLoot(who, consumed)
+            assert(who == character)
+            if consumed == plot then plot = nil end
+        end
+        local function contribute(seed, dew, object)
+            plot = { seed = seed, dew = dew, object = object, startedAt = sceneTime }
+        end
         local function seed(guid, large, winter, name, slots)
             collectNode(guid, name, slots)
             for _, id in ipairs(dreamseeds) do
@@ -1936,14 +2262,23 @@ do
         end
         currentMap = 2200
         local cache = "Dreamseed Cache"
+        seed("406139-000000", 0, 0)
+        seed(nil, 0, 0, cache)
+        contribute(true, true)
         seed("406139-000001", 1, 1)
+        assert(not plot, "the opening consumes both personal contributions once")
         seed("406139-000001", 1, 1)
+        contribute(nil, true)
         seed("406147-000002", 1, 2)
+        contribute(nil, true)
         seed("408107-000003", 1, 2)
+        assert(plot, "an unrelated source does not consume a contribution")
         seed("406147-000004", 1, 3, cache)
         seed("406147-000004", 1, 3, cache)
+        contribute(true, true)
         seed("408107-000005", 1, 3, cache)
         seed(nil, 1, 3, cache, 0)
+        assert(plot, "an empty opening does not consume a contribution")
         seed(nil, 2, 4, cache, 1)
 
         -- All six shared rewards must agree on exactly 17 of the 51 cache IDs.
@@ -1954,9 +2289,10 @@ do
         for _, object in ipairs(catalog.attemptStages[1808].reward.objects) do shared[object] = true end
         for i, object in ipairs(catalog.attemptStages[1815].reward.objects) do
             if shared[object] then large = large + 1 end
+            contribute(shared[object], true, object)
             seed(object .. "-000006", 2 + large, 4 + i)
         end
-        equal(large, 17, "all shared caches also grant the Winter Night Dreamsaber attempt")
+        equal(large, 17, "all shared caches can grant a Winter Night Dreamsaber attempt for dew")
         local before, after, timers = testAtlas.rawStageAttempts("mount:1808"), env.C_Timer.After, {}
         env.C_Timer.After = function(delay, callback)
             if delay == .1 then timers[#timers + 1] = callback else after(delay, callback) end
@@ -1965,6 +2301,7 @@ do
             sceneTime = sceneTime + .2
             while #timers > 0 do table.remove(timers, 1)() end
         end
+        contribute(true, true)
         openNamedNode(cache, 2)
         event("LOOT_OPENED", false, false)
         receiveNodeItem(209947, 102)
@@ -1976,12 +2313,14 @@ do
         equal(testAtlas.rawStageAttempts("mount:1808"), before + 1, "manual looting counts the cache once")
         equal(testAtlas.acquisitionAttempts("mount:1808").attempts, before + 1, "the personal award uses this opening")
 
+        contribute(nil, true)
         openNamedNode(cache)
         receiveNodeItem(209950, 103)
         source = "GameObject-0-1-2-3-406147-000011"
         event("LOOT_SLOT_CHANGED", 1)
         assert(not testAtlas.hasPendingNodeLoot(), "the exact small cache resolves the pending name")
         closeNode()
+        contribute(true, true)
         collectNode("406139-000012")
         flushReceipts()
         equal(testAtlas.captureMountAcquisition({ id = 1810 }), nil, "an incompatible receipt or a purchase cannot freeze a later roll")
@@ -1992,11 +2331,528 @@ do
             return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, id == 1810
         end
         local printed = #messages
+        contribute(true, true)
         collectNode("406139-000013")
         equal(#messages, printed + 6, "only uncollected shared rewards appear in chat")
         equal(testAtlas.rawStageAttempts("mount:1810"), before + 3, "the shared source retains its lifetime count")
         equal(testAtlas.acquisitionAttempts("mount:1810").attempts, before + 2, "the learned reward keeps the winning roll")
         env.C_MountJournal.GetMountInfoByID = journal
+        local credits = {}
+        function testAtlas.recordBrokerAttempt(ids) credits[#credits + 1] = ids end
+        local function checkRoll(seedCount, dewCount, scenario)
+            for _, id in ipairs(dreamseeds) do
+                local expected = id == 1815 and dewCount or seedCount
+                equal(testAtlas.rawStageAttempts("mount:" .. id), expected, scenario .. " raw " .. id)
+                equal(testAtlas.rewardAttemptProgress({ id = id }).attempts, expected, scenario .. " card " .. id)
+            end
+        end
+        local seeds, dew = testAtlas.rawStageAttempts("mount:1808"), testAtlas.rawStageAttempts("mount:1815")
+        local prefix = "GameObject-0-1-2-3-406139-"
+        local unread = prefix .. "000005"
+        printed = #messages
+        contribute(nil, true)
+        lootSlotsWithoutSource = 0
+        event("LOOT_READY", true)
+        event("LOOT_OPENED", true, false)
+        source = unread
+        event("LOOT_SLOT_CHANGED", 1)
+        event("LOOT_SLOT_CHANGED", 1)
+        event("LOOT_SLOT_CLEARED", 1)
+        event("LOOT_READY", true)
+        event("LOOT_OPENED", true, false)
+        closeNode()
+        dew = dew + 1
+        checkRoll(seeds, dew, "dew only, GUID first visible on a slot change")
+        assert(#credits == 1 and credits[1][1815] and not credits[1][1808], "only Winter was credited to the broker")
+        assert(#messages == printed + 1 and messages[#messages]:find(catalog.attemptStages[1815].reward.name, 1, true),
+            "only Winter has a chat message for dew")
+        assert(character.stageLootGUIDs["node:" .. unread] and not plot, "a credited GUID consumes the matching contribution")
+        collectNode("406139-000005")
+        checkRoll(seeds, dew, "same GUID with no new contribution")
+
+        -- No LOOT_CLOSED between the two chests. The first autoloot also
+        -- settles its chat before the next GUID appears.
+        printed = #messages
+        contribute(true, nil)
+        source = prefix .. "000016"
+        event("LOOT_READY", true)
+        event("LOOT_READY", true)
+        flushLootChat()
+        seeds = seeds + 1
+        checkRoll(seeds, dew, "purple seed only, ready-only autoloot")
+        assert(not plot and #messages == printed + 6, "six seed rolls, no Winter message")
+        assert(#credits == 2 and not credits[2][1815] and credits[2][1808], "broker excludes Winter without dew")
+        contribute(true, true)
+        source = prefix .. "000017"
+        event("LOOT_READY", true)
+        closeNode()
+        seeds, dew = seeds + 1, dew + 1
+        checkRoll(seeds, dew, "new GUID without a close counts both contributions")
+        assert(#credits == 3 and credits[3][1815] and credits[3][1810] and #messages == printed + 13,
+            "the second cache has a new broker credit and seven chat messages")
+        collectNode("406139-000017")
+        checkRoll(seeds, dew, "repeated second chest")
+        sceneTime = sceneTime + 181
+        contribute(nil, true)
+        collectNode("406139-000017")
+        dew = dew + 1
+        checkRoll(seeds, dew, "a proven new growth cycle may reuse the same GUID")
+        source = prefix .. "000018"
+        event("LOOT_READY", true)
+        assert(not character.stageLootGUIDs["node:" .. source], "no GUID reservation without an actual roll")
+        event("LOOT_OPENED", true, false)
+        contribute(true, true)
+        closeNode()
+        seeds, dew = seeds + 1, dew + 1
+        checkRoll(seeds, dew, "personal evidence arrives after the slots disappear")
+
+        contribute(true, nil)
+        source = prefix .. "000019"
+        event("LOOT_READY", true)
+        plot.dew = true
+        event("LOOT_OPENED", true, false)
+        event("LOOT_SLOT_CLEARED", 1)
+        closeNode()
+        seeds, dew = seeds + 1, dew + 1
+        checkRoll(seeds, dew, "a late second contribution adds only its own roll")
+        contribute(nil, true)
+        source = "GameObject-0-1-2-3-408107-000020"
+        event("LOOT_READY", true)
+        source = prefix .. "000020"
+        event("LOOT_SLOT_CLEARED", 1)
+        closeNode()
+        dew = dew + 1
+        checkRoll(seeds, dew, "a valid source can replace a foreign source on a cleared slot")
+
+        -- The actual reward slot belongs to the first chest. Its delayed
+        -- personal receipt must still name that roll after the second chest.
+        env.GetLootSlotLink = function() return "|Hitem:210058|h[reins]|h" end
+        source = prefix .. "000021"
+        event("LOOT_READY", true)
+        env.GetLootSlotLink = nil
+        closeNode()
+        equal(testAtlas.rawStageAttempts("mount:1816"), seeds + 1, "an identified pair of reins proves its own roll")
+        equal(testAtlas.rawStageAttempts("mount:1817"), seeds, "a drop cannot prove the other five rolls")
+        equal(testAtlas.acquisitionAttempts("mount:1816"), nil, "the item link alone cannot identify its recipient")
+        contribute(true, nil)
+        collectNode("406139-000022")
+        receiveNodeItem(210058, 106)
+        receiveNodeItem(210058, 106)
+        equal(testAtlas.acquisitionAttempts("mount:1816").attempts, seeds + 1, "a delayed receipt finds its own cache")
+        equal(testAtlas.rawStageAttempts("mount:1816"), seeds + 2, "the replay is not a third roll")
+        source = prefix .. "000023"
+        event("LOOT_READY", true)
+        event("CHAT_MSG_LOOT", "You receive item: |Hitem:210057|h[purchase]|h.", nil, nil, nil, nil, nil, nil, nil, nil, nil, 107)
+        closeNode()
+        equal(testAtlas.acquisitionAttempts("mount:1817"), nil, "a purchase cannot win an unconfirmed opening")
+        equal(testAtlas.rawStageAttempts("mount:1817"), seeds + 1, "a purchase cannot establish an attempt")
+        receiveNodeItem(210057, 108)
+        equal(testAtlas.acquisitionAttempts("mount:1817").attempts, seeds + 2, "a personal drop proves one missing roll")
+        equal(testAtlas.rawStageAttempts("mount:1815"), dew, "the personal drop cannot also imply dew")
+        source = prefix .. "000026"
+        event("LOOT_READY", false)
+        event("LOOT_OPENED", false, false)
+        source = nil
+        env.GetLootSlotLink = function() return "|Hitem:210769|h[reins]|h" end
+        event("LOOT_SLOT_CHANGED", 1)
+        env.GetLootSlotLink = nil
+        closeNode()
+        receiveNodeItem(210769, 109)
+        equal(testAtlas.acquisitionAttempts("mount:1833").attempts, seeds + 2, "a late link keeps its original source")
+        sceneTime = sceneTime + 4
+        lootSlotsWithoutSource = 1
+        event("LOOT_READY", false)
+        event("LOOT_OPENED", false, false)
+        receiveNodeItem(210775, 110)
+        flushReceipts()
+        source = prefix .. "000027"
+        event("LOOT_SLOT_CHANGED", 1)
+        closeNode()
+        equal(testAtlas.acquisitionAttempts("mount:1835").attempts, seeds + 2, "manual receipt before a late source without a cast")
+        contribute(nil, true)
+        source = prefix .. "000028"
+        event("LOOT_READY", true)
+        contribute(nil, true)
+        source = prefix .. "000029"
+        event("LOOT_READY", true)
+        closeNode()
+        dew = dew + 2
+        equal(testAtlas.rawStageAttempts("mount:1815"), dew, "back-to-back GUIDs before the first autoloot timer")
+        testAtlas.dreamseedPlants = catalog.dreamseedPlants
+        for i, elapsed in ipairs({ 9, 1 }) do
+            contribute(nil, true)
+            plot.id = 208443
+            openNamedNode(cache)
+            flushLootChat()
+            sceneTime = sceneTime + elapsed
+            contribute(nil, true, 406139)
+            plot.id = 208607
+            source = prefix .. "00003" .. i
+            event("LOOT_READY", true)
+            closeNode()
+            dew = dew + 2
+            equal(testAtlas.rawStageAttempts("mount:1815"), dew, "name-only autoloot and another plot after " .. elapsed .. "s")
+        end
+        do
+            local counts = {}
+            for _, id in ipairs(dreamseeds) do counts[id] = testAtlas.rawStageAttempts("mount:" .. id) end
+            local function check(delta, scenario)
+                for id, count in pairs(counts) do
+                    equal(testAtlas.rawStageAttempts("mount:" .. id), count + (id == 1815 and delta or 0), scenario)
+                end
+            end
+            contribute(nil, true)
+            openNamedNode(cache)
+            event("LOOT_READY", true)
+            assert(testAtlas.hasPendingNodeLoot(), "the named cache is waiting for its source or autoloot timer")
+            check(0, "before logout from a name-only cache")
+            event("PLAYER_LOGOUT")
+            check(1, "logout commits one confirmed name-only attempt")
+            assert(not plot, "logout consumes the credited contribution")
+            event("PLAYER_LOGOUT")
+            closeNode()
+            check(1, "repeated logout, close and timers do not re-credit the cache")
+
+            openNamedNode(cache)
+            event("PLAYER_LOGOUT")
+            closeNode()
+            check(1, "logout cannot credit a cache without a contribution or reward")
+
+            contribute(nil, true)
+            openNamedNode(cache)
+            testAtlas.resetAttemptStageSession()
+            event("PLAYER_LOGOUT")
+            closeNode()
+            check(1, "logout does not resurrect a cleared opening")
+            dew = dew + 1
+        end
+        testAtlas.recordBrokerAttempt = nil
+
+        local function showReins() return "|Hitem:210059|h[Winter Night Dreamsaber]|h" end
+        for i, pickup in ipairs({ "manual", "delayed manual", "autoloot" }) do
+            contribute(nil, true)
+            source = "GameObject-0-1-2-3-405303-00004" .. i
+            event("LOOT_READY", true)
+            sceneTime = sceneTime + .3
+            flushLootChat()
+            if pickup ~= "manual" then sceneTime = sceneTime + 7.7 end
+            env.GetLootSlotLink = showReins
+            event("LOOT_SLOT_CHANGED", 1)
+            local reserved = character.dreamseedRewards and character.dreamseedRewards[210059]
+            dew = dew + 1
+            equal(reserved and reserved.key, "node:" .. source, "the late link reserves the exact chest before LOOT_OPENED")
+            equal(reserved.attempts, dew, "the late link retains the original roll")
+            equal(testAtlas.acquisitionAttempts("mount:1815"), nil, "the delayed link is not a personal receipt")
+            if pickup ~= "autoloot" then
+                event("LOOT_OPENED", false, false)
+                equal(character.dreamseedRewards[210059], reserved, "a repeated slot does not renew the reservation")
+                sceneTime = sceneTime + 10
+            end
+            receiveNodeItem(210059, 120 + i)
+            closeNode()
+            env.GetLootSlotLink = nil
+            equal(testAtlas.rawStageAttempts("mount:1815"), dew, pickup .. " counts the cache once")
+            local award = testAtlas.acquisitionAttempts("mount:1815")
+            equal(award and award.attempts, dew, pickup .. " retains the original roll")
+            account.acquisitionAttempts["mount:1815"] = nil
+        end
+        for i, delay in ipairs({ 0, 900 }) do
+            contribute(nil, true)
+            local guid = "GameObject-0-1-2-3-405303-00005" .. i
+            source = guid
+            event("LOOT_READY", true)
+            flushLootChat()
+            if delay == 0 then closeNode() end
+            sceneTime = sceneTime + delay
+            source, env.GetLootSlotLink = guid, showReins
+            event("LOOT_OPENED", false, false)
+            closeNode()
+            env.GetLootSlotLink = nil
+            dew = dew + 1
+            equal(testAtlas.rawStageAttempts("mount:1815"), dew, "a closed or expired cache does not roll again")
+            equal(character.dreamseedRewards and character.dreamseedRewards[210059], nil,
+                "a link after close or expiry cannot reserve an earlier roll")
+        end
+
+        -- Exercise the real contribution handler and the actual object mapping.
+        env.C_PlayerChoice = { GetCurrentPlayerChoiceInfo = function() return { options = { { widgetSetID = 869 } } } end }
+        local itemCount = env.C_Item.GetItemCount
+        local remaining = 1
+        env.C_Item.GetItemCount = function(id, ...)
+            if id == 208047 then return remaining end
+            return itemCount(id, ...)
+        end
+        setfenv(assert(loadfile("Core/Dreamseed.lua")), env)("PawAtlas", testAtlas)
+        handlers[2](nil, "PLAYER_CHOICE_UPDATE")
+        handlers[2](nil, "CURRENCY_DISPLAY_UPDATE", 2650, 12, -5)
+        remaining = 0
+        handlers[2](nil, "BAG_UPDATE_DELAYED")
+        collectNode("406139-000024")
+        assert(testAtlas.dreamseedLoot(character, 405303), "a different plot leaves the real contribution intact")
+        collectNode("405303-000025")
+        equal(testAtlas.rawStageAttempts("mount:1808"), seeds + 2, "the actual seed spend reaches the corresponding cache")
+        equal(testAtlas.rawStageAttempts("mount:1815"), dew + 1, "the actual dew spend reaches the same cache")
+        assert(not testAtlas.dreamseedLoot(character, 405303), "the actual personal evidence is spent once")
+        local function reloadNodes()
+            sceneTime = sceneTime + 12
+            handlers, registered = {}, {}
+            setfenv(assert(loadfile("Core/AttemptStages.lua")), env)("PawAtlas", testAtlas)
+            setfenv(assert(loadfile("Core/Dreamseed.lua")), env)("PawAtlas", testAtlas)
+            testAtlas.initializeAttemptStages()
+            event("PLAYER_ENTERING_WORLD", false, true)
+        end
+        do
+            -- The first opening exposes the name but no GUID and the reins
+            -- stay in the chest. A later exact opening uses the first roll.
+            env.C_Map.GetPlayerMapPosition = function() return { x = .5924, y = .5876 } end
+            handlers[2](nil, "PLAYER_CHOICE_UPDATE")
+            handlers[2](nil, "CURRENCY_DISPLAY_UPDATE", 2650, 7, -5)
+            sceneTime = sceneTime + 181
+            local winner = testAtlas.rawStageAttempts("mount:1815") + 1
+            local home = "GameObject-0-1-2-3-405303-0000abc"
+            env.GetLootSlotLink = showReins
+            openNamedNode(cache)
+            event("LOOT_OPENED", false, false)
+            handlers[2](nil, "PLAYER_LEAVING_WORLD")
+            event("PLAYER_LOGOUT")
+            flushLootChat()
+            local saved = assert(character.dreamseedNamedRolls[208443])
+            equal(saved.items[210059].attempts, winner, "name-only logout saves the roll for its plot")
+            equal(saved.expires, sceneTime + 900, "its original deadline is retained")
+            assert(not saved.key and not testAtlas.dreamseedLoot(character, 405303), "the contribution is spent before a GUID is known")
+
+            reloadNodes()
+            collectNode("406139-0000abc")
+            equal(testAtlas.rawStageAttempts("mount:1815"), winner + 1, "an independently linked drop at a different plot counts")
+            assert(not saved.key, "another plot cannot adopt the saved roll")
+            env.GetLootSlotLink = nil
+            source = home
+            event("LOOT_READY", false)
+            flushLootChat()
+            equal(saved.key, "node:" .. home, "the matching plot can bind before the item link arrives")
+            reloadNodes()
+            source = home
+            event("LOOT_READY", false)
+            event("LOOT_OPENED", false, false)
+            receiveNodeItem(210059, 125)
+            equal(testAtlas.acquisitionAttempts("mount:1815"), nil, "even an early receipt waits for the exact link")
+            env.GetLootSlotLink = showReins
+            event("LOOT_SLOT_CHANGED", 1)
+            closeNode()
+            equal(testAtlas.acquisitionAttempts("mount:1815").attempts, winner, "reopen after a second reload uses the original roll")
+            assert(not saved.items[210059], "receipt spends the name-only reservation")
+            equal(testAtlas.rawStageAttempts("mount:1815"), winner + 1, "the same GUID cannot increment the roll")
+            account.acquisitionAttempts["mount:1815"], env.GetLootSlotLink = nil, nil
+
+            handlers[2](nil, "PLAYER_CHOICE_UPDATE")
+            handlers[2](nil, "CURRENCY_DISPLAY_UPDATE", 2650, 7, -5)
+            sceneTime = sceneTime + 181
+            collectNode("405303-0000abc")
+            equal(testAtlas.rawStageAttempts("mount:1815"), winner + 2, "a new contribution at the same plot and GUID rolls again")
+            dew = dew + 3
+
+            sceneTime = sceneTime + 1
+            handlers[2](nil, "PLAYER_CHOICE_UPDATE")
+            handlers[2](nil, "CURRENCY_DISPLAY_UPDATE", 2650, 7, -5)
+            sceneTime = sceneTime + 181
+            openNamedNode(cache)
+            closeNode()
+            local later = assert(character.dreamseedNamedRolls[208443])
+            env.GetLootSlotLink = showReins
+            collectNode("405303-0000abc")
+            assert(not later.key, "a link only seen after reopening cannot assign an older GUID")
+            env.GetLootSlotLink = nil
+            local intact = later.items
+            for _, invalid in ipairs({ {}, { [210059] = { attempts = 0, expires = later.expires } },
+                { [210059] = { attempts = 1, expires = sceneTime } } }) do
+                later.items = invalid
+                collectNode("405303-0000fee")
+                assert(not later.key and not character.stageLootGUIDs["node:GameObject-0-1-2-3-405303-0000fee"],
+                    "an unusable saved roll cannot lock a fresh cache")
+            end
+            later.items = intact
+            sceneTime = sceneTime + 901
+            collectNode("405303-0000def")
+            assert(not character.dreamseedNamedRolls, "the expired name-only reservation is pruned")
+            dew = dew + 1
+            equal(testAtlas.rawStageAttempts("mount:1815"), dew + 1, "expiry without new roll evidence does not increment")
+
+            handlers[2](nil, "PLAYER_CHOICE_UPDATE")
+            handlers[2](nil, "CURRENCY_DISPLAY_UPDATE", 2650, 7, -5)
+            sceneTime = sceneTime + 181
+            env.GetLootSlotLink = showReins
+            openNamedNode(cache)
+            event("LOOT_OPENED", false, false)
+            event("PLAYER_LOGOUT")
+            flushLootChat()
+            local fresh = assert(character.dreamseedNamedRolls[208443])
+            local freshRoll = fresh.items[210059]
+            local deadline = fresh.expires
+            dew = dew + 1
+            assert(freshRoll.shownAtOpen and not fresh.key, "visible reins identify the new name-only roll")
+            equal(freshRoll.attempts, dew + 1, "only one attempt for the new crop")
+            reloadNodes()
+            collectNode("406139-0000abc")
+            assert(not fresh.key, "identical reins from a different plot cannot claim the new roll")
+            equal(testAtlas.rawStageAttempts("mount:1815"), freshRoll.attempts, "the other plot's earlier GUID stays locked")
+
+            -- An existing exact reservation remains authoritative until the
+            -- old reward is actually received or expires.
+            local exact = { key = "node:" .. home, attempts = winner + 2, expires = sceneTime + 120 }
+            character.dreamseedRewards = character.dreamseedRewards or {}
+            character.dreamseedRewards[210059] = exact
+            reloadNodes()
+            source = home
+            event("LOOT_OPENED", false, false)
+            assert(not fresh.key and character.dreamseedRewards[210059] == exact, "old exact loot evidence blocks reassignment")
+            receiveNodeItem(210059, 126)
+            closeNode()
+            equal(testAtlas.acquisitionAttempts("mount:1815").attempts, exact.attempts, "the old reward still gets its own roll")
+            account.acquisitionAttempts["mount:1815"], env.GetLootSlotLink = nil, nil
+
+            local oldLock = character.stageLootGUIDs["node:" .. home]
+            for i, order in ipairs({ "before", "after", "close", "other", "mixed", "separate slots", "cleared", "stale slot" }) do
+                -- Replay the same save with both orders of chat and source link.
+                fresh.key, fresh.items[210059] = nil, freshRoll
+                character.stageLootGUIDs["node:" .. home] = oldLock
+                reloadNodes()
+                source, lootSlotsWithoutSource = nil, 0
+                event("LOOT_READY", false)
+                source = home
+                event("LOOT_READY", false)
+                local readSource, readSlots = env.GetLootSourceInfo, env.GetNumLootItems
+                if order == "mixed" then
+                    env.GetLootSourceInfo = function() return home, 1, "GameObject-0-1-2-3-406139-0000abc", 1 end
+                elseif order == "separate slots" then
+                    env.GetNumLootItems = function() return 2 end
+                    env.GetLootSourceInfo = function(slot)
+                        return slot == 1 and home or "GameObject-0-1-2-3-406139-0000abc", 1
+                    end
+                elseif order == "stale slot" then
+                    env.GetNumLootItems = function() return 2 end
+                    event("LOOT_OPENED", false, false)
+                    env.GetLootSourceInfo = function(slot) if slot == 1 then return home, 1 end end
+                end
+                event("LOOT_OPENED", false, false)
+                if order == "separate slots" then event("LOOT_SLOT_CHANGED", 1) end
+                env.GetLootSourceInfo, env.GetNumLootItems = readSource, readSlots
+                assert(not fresh.key, "an empty READY and a bare old GUID are insufficient")
+                if order ~= "after" then
+                    receiveNodeItem(210059, 126 + i)
+                    equal(testAtlas.acquisitionAttempts("mount:1815"), nil, "the early receipt without an exact link cannot award")
+                end
+                if order == "close" then
+                    closeNode()
+                    source = home
+                    event("LOOT_OPENED", false, false)
+                elseif order == "other" then
+                    source = "GameObject-0-1-2-3-406139-0000abc"
+                    event("LOOT_READY", false)
+                    source = home
+                end
+                env.GetLootSlotLink = showReins
+                if order == "stale slot" then
+                    source = nil
+                    event("LOOT_SLOT_CLEARED", 2)
+                    assert(not fresh.key, "a second window cannot inherit the first window's slot without a close event")
+                    source = home
+                end
+                if order == "cleared" then
+                    source = nil
+                    event("LOOT_SLOT_CLEARED", 1)
+                else
+                    event("LOOT_SLOT_CHANGED", 1)
+                end
+                equal(fresh.key, "node:" .. home, "the late exact link pairs identical reins with the reused GUID")
+                equal(fresh.expires, deadline, "pairing does not renew the time limit")
+                equal(testAtlas.rawStageAttempts("mount:1815"), freshRoll.attempts, "reuse never increments twice")
+                if order == "after" then receiveNodeItem(210059, 126 + i) end
+                closeNode()
+                local award = testAtlas.acquisitionAttempts("mount:1815")
+                equal(award and award.attempts, (order == "before" or order == "after" or order == "cleared") and freshRoll.attempts or nil,
+                    "the original roll requires a matching link and receipt in the same window, " .. order)
+                account.acquisitionAttempts["mount:1815"], env.GetLootSlotLink = nil, nil
+            end
+        end
+        -- A reload can save the character while the full-bag window is still open.
+        env.C_Map.GetPlayerMapPosition = function() return { x = .5924, y = .5876 } end
+        handlers[2](nil, "PLAYER_CHOICE_UPDATE")
+        handlers[2](nil, "CURRENCY_DISPLAY_UPDATE", 2650, 7, -5)
+        sceneTime = sceneTime + 181
+        local interrupted = "GameObject-0-1-2-3-405303-000032"
+        source, env.GetLootSlotLink = interrupted, showReins
+        event("LOOT_READY", false)
+        event("LOOT_OPENED", false, false)
+        flushLootChat()
+        handlers[2](nil, "PLAYER_LEAVING_WORLD")
+        if registered[handlers[1]].PLAYER_LOGOUT then event("PLAYER_LOGOUT") end
+        env.GetLootSlotLink = nil
+        reloadNodes()
+        openNamedNode(cache)
+        sceneTime = sceneTime + .3
+        flushLootChat()
+        source, env.GetLootSlotLink = interrupted, showReins
+        event("LOOT_OPENED", false, false)
+        dew = dew + 1
+        equal(testAtlas.rawStageAttempts("mount:1815"), dew + 1, "the name after reload cannot reuse a spent contribution")
+        equal(testAtlas.acquisitionAttempts("mount:1815"), nil, "reload with full bags cannot award the reins")
+        receiveNodeItem(210059, 124)
+        closeNode()
+        equal(testAtlas.acquisitionAttempts("mount:1815").attempts, dew + 1, "reload before close preserves the winning roll")
+        account.acquisitionAttempts["mount:1815"], env.GetLootSlotLink = nil, nil
+
+        -- No room in the bags. Close without taking the reins, make another
+        -- roll and reload the handler before returning to the same GUID.
+        handlers[2](nil, "PLAYER_CHOICE_UPDATE")
+        handlers[2](nil, "CURRENCY_DISPLAY_UPDATE", 2650, 7, -5)
+        openNamedNode(cache)
+        flushLootChat()
+        local winning = dew + 2
+        equal(testAtlas.rawStageAttempts("mount:1815"), winning, "name-only autoloot resolves before the GUID")
+        local fullBags = "GameObject-0-1-2-3-405303-000033"
+        env.GetLootSlotLink = showReins
+        source = fullBags
+        event("LOOT_OPENED", true, false)
+        closeNode()
+        env.GetLootSlotLink, env.C_Map.GetPlayerMapPosition = nil, nil
+        equal(testAtlas.rawStageAttempts("mount:1815"), winning, "the later GUID and visible reins reuse the named roll")
+        equal(testAtlas.acquisitionAttempts("mount:1815"), nil, "closing without taking the reins is not a win")
+        handlers[2](nil, "PLAYER_CHOICE_UPDATE")
+        handlers[2](nil, "CURRENCY_DISPLAY_UPDATE", 2650, 2, -5)
+        collectNode("405303-000034")
+        env.C_Item.GetItemCount, env.C_PlayerChoice = itemCount, nil
+        flushReceipts()
+        local saved = assert(character.dreamseedRewards[210059])
+        for i, order in ipairs({ "missing", "after", "before", "between" }) do
+            -- Replay the same pre-pickup save with different chat orders.
+            account.acquisitionAttempts["mount:1815"] = nil
+            character.dreamseedRewards[210059] = saved
+            reloadNodes()
+            printed = #messages
+            if order == "before" then receiveNodeItem(210059, 110 + i) end
+            source = fullBags
+            event("LOOT_READY", true)
+            if order == "between" or order == "missing" then receiveNodeItem(210059, 110 + i) end
+            if order == "between" then
+                sceneTime = sceneTime + .3
+                flushLootChat()
+            end
+            equal(testAtlas.acquisitionAttempts("mount:1815"), nil, "reopening still needs the actual reward slot")
+            if order ~= "missing" then env.GetLootSlotLink = showReins end
+            event("LOOT_OPENED", true, false)
+            if order == "after" then receiveNodeItem(210059, 110 + i) end
+            closeNode()
+            env.GetLootSlotLink = nil
+            equal(testAtlas.rawStageAttempts("mount:1815"), winning + 1, "reopening after a reload adds no attempt")
+            equal(#messages, printed, "reopening after a reload does not announce a second attempt")
+            if order == "missing" then
+                equal(testAtlas.acquisitionAttempts("mount:1815"), nil, "a receipt without the matching item slot cannot win a replay")
+                equal(character.dreamseedRewards[210059], saved, "the unresolved item remains available for another look")
+            else
+                equal(testAtlas.acquisitionAttempts("mount:1815").attempts, winning, "reopened reins retain their roll, chat " .. order)
+                assert(not character.dreamseedRewards[210059], "collection releases the temporary roll")
+            end
+        end
         env.C_Timer.After = after
         currentMap = 2413
     end
@@ -2367,13 +3223,14 @@ do
     end
     account.settings.chatMessages = false
     account.settings.mountCollectionMessageFormat = "{название} #{попытки}"
-    local function openCorpse(held, knownSource, readyOnly)
+    local function openCorpse(held, knownSource, readyOnly, noTarget)
         sequence = sequence + 1
         account.acquisitionAttempts = nil
         character.stageAttempts[key] = 5
         covenant, starterCount, lootable = 1, held, true
         cursorName, tooltip, lootSlotsWithoutSource = nil, nil, 1
         target = ("Creature-0-1-2-3-180032-%09d"):format(sequence)
+        if noTarget then target = nil end
         source = knownSource and target or nil
         event("LOOT_READY", true)
         if not readyOnly then event("LOOT_OPENED", true, false) end
@@ -2388,6 +3245,66 @@ do
         event("LOOT_CLOSED")
         flushLootChat()
     end
+    openCorpse(0, false, true)
+    starterCount = 1
+    receiveStarter()
+    source = "Creature-0-1-2-3-180032-000000994"
+    event("LOOT_SLOT_CHANGED", 1)
+    equal(testAtlas.rawStageAttempts(key), 6, "a late source supersedes the selected corpse without losing the bag snapshot")
+    equal(testAtlas.acquisitionAttempts(key).attempts, 6, "an early personal receipt belongs to the confirmed source")
+    closeCorpse(true)
+
+    local beforeReads = starterReads
+    openCorpse(0, false, true, true)
+    event("LOOT_READY", true)
+    equal(starterReads, beforeReads + 1, "an unresolved autoloot window samples each unique item only once")
+    starterCount = 1
+    receiveStarter()
+    source = "Creature-0-1-2-3-180032-000000996"
+    event("LOOT_SLOT_CLEARED", 1)
+    equal(testAtlas.rawStageAttempts(key), 6, "autoloot without a target uses the pre-receipt bag count")
+    equal(testAtlas.acquisitionAttempts(key).attempts, 6, "the late slot confirms the successful attempt without a target")
+    closeCorpse(true)
+
+    for i, noTarget in ipairs({ true, false }) do
+        openCorpse(0, false, true, noTarget)
+        starterCount = 1
+        receiveStarter()
+        source = "Creature-0-1-2-3-12345-00000097" .. i
+        event("LOOT_SLOT_CHANGED", 1)
+        source = "Creature-0-1-2-3-180032-00000098" .. i
+        event("LOOT_SLOT_CHANGED", 1)
+        closeCorpse(true)
+        equal(testAtlas.rawStageAttempts(key), 5, "an unrelated source discards the unresolved inventory snapshot")
+        equal(testAtlas.acquisitionAttempts(key), nil, "a different source cannot borrow the early personal receipt")
+    end
+
+    openCorpse(0)
+    source = target
+    event("LOOT_SLOT_CHANGED", 1)
+    closeCorpse(false)
+    sceneTime = sceneTime + 5
+    testAtlas.resetAttemptStageSession()
+    testAtlas.recordStageCreatureKill("Creature-0-1-2-3-180032-000000995", 180032)
+    equal(testAtlas.rawStageAttempts(key), 7, "the next death has its own number while the first corpse still holds loot")
+    event("LOOT_READY", false)
+    event("LOOT_OPENED", false, false)
+    starterCount = 1
+    receiveStarter()
+    closeCorpse(true)
+    equal(testAtlas.rawStageAttempts(key), 7, "reopening the first corpse after full bags cannot count twice")
+    equal(testAtlas.acquisitionAttempts(key).attempts, 6, "reopening after a session reset restores the exact original attempt")
+
+    account.statisticsGeneration, account.acquisitionAttempts = 1, nil
+    character.stageAttempts[key], starterCount, sequence = nil, 0, sequence + 1
+    testAtlas.resetAttemptStageSession()
+    event("LOOT_READY", true)
+    starterCount = 1
+    receiveStarter()
+    closeCorpse(true)
+    equal(testAtlas.rawStageAttempts(key), 0, "a statistics reset retains the corpse lock")
+    equal(testAtlas.acquisitionAttempts(key), nil, "a previous statistics generation cannot supply a successful roll")
+
     openCorpse(0)
     starterCount = 1
     receiveStarter()
@@ -2507,7 +3424,8 @@ do
         currentAttemptCharacter = function() return account.characters[character] end,
         mountByID = function(id) if id == mount.id then return mount end end,
         refreshBossLockouts = function() end, isWarbandCharacterHidden = function() return false end }
-    for _, path in ipairs({ "Data/JournalData.lua", "Data/LootSources.lua", "Core/WarbandPlan.lua", "Core/AttemptStages.lua" }) do
+    withLocale(probe)
+    for _, path in ipairs({ "Data/JournalData.lua", "Data/ReferenceNames.lua", "Data/LootSources.lua", "Core/WarbandPlan.lua", "Core/AttemptStages.lua" }) do
         setfenv(assert(loadfile(path)), env)("PawAtlas", probe)
     end
     equal(probe.attemptStages[mount.id].reward.lootQuestID, cacheQuest, "the stage uses the cache's own loot quest")
@@ -2943,7 +3861,7 @@ do
     itemReady = false
     local queued = #timers
     assert(not links.linkItem(123) and #timers == queued, "a closed chat does not queue a future insertion")
-    links.L = string.format
+    withLocale(links)
     active = editor()
     local message = "|Hspell:88750|h[Mount]|h · Попыток: 42"
     assert(links.shareMountAttempts({ id = 400 }, 42))
@@ -2974,7 +3892,89 @@ do
     print("PawAtlas chat links passed: focused chat drafts, WIM, native links and async context")
 end
 
-local function checkLocale(clientLocale)
+local function noRussian(text, where)
+    if type(text) == "string" then
+        assert(not text:find("[\208\209][\128-\191]"), where .. " shows unexpected Cyrillic: " .. text)
+    end
+end
+
+local function checkCatalogLocale(catalog, reference)
+    local function mapPlace(data, point)
+        local names = data.sourceUiMaps[point.map]
+        return names and point.place and point.englishPlace
+            and data.searchKey(point.place) == data.searchKey(names[1])
+            and data.searchKey(point.englishPlace) == data.searchKey(names[2])
+    end
+    local function points(rows, originals, path)
+        for index, point in ipairs(rows or {}) do
+            local where = path .. " point " .. index
+            -- A translated field falls back to English in both slots. Plain map
+            -- names must retain the reference pair for this specific UiMapID.
+            if mapPlace(reference, originals[index]) then
+                equal(point.map, originals[index].map, where .. " map ID")
+                assert(not point.placeKey and mapPlace(catalog, point), where .. " must use sourceUiMaps for its map")
+            end
+            noRussian(catalog.pointTargetLabel(point), where .. " target")
+            noRussian(catalog.sourcePlaceLabel(point.map, point.place, point.englishPlace, catalog.displayName), where .. " place")
+            noRussian(catalog.guideNpcName(point), where .. " NPC")
+            for field, english in pairs({ boss = "englishBoss", npcName = "englishNpcName", place = "englishPlace" }) do
+                local name = originals[index][field]
+                if name and name ~= point[field] and name ~= point[english] then
+                    equal(catalog.fieldAlias(point[field], point[english], point[field .. "Key"]), name,
+                        where .. " " .. field .. " search alias (use localizedPoint for ambiguous captions)")
+                end
+            end
+        end
+    end
+    local function sections(guide, original, mount, path)
+        points(guide.points, original.points, path)
+        for index, step in ipairs(guide.sections or {}) do
+            local where = path .. " step " .. index
+            assert(step.key, "Missing saved key for " .. where)
+            noRussian(catalog.mountGuideSectionTitle(step, guide.points), where .. " title")
+            noRussian(catalog.mountGuideSectionText(mount, step), where .. " text")
+            noRussian(step.hint, where .. " hint")
+        end
+        for _, field in ipairs({ "byFaction", "byCovenant" }) do
+            for key, variant in pairs(guide[field] or {}) do
+                sections(variant, original[field][key], mount, path .. " " .. key)
+            end
+        end
+    end
+    local function searchNames(data, mount)
+        local names = {}
+        data.forEachCatalogSearchReference(mount, function(_, _, ...)
+            for i = 1, select("#", ...) do names[select(i, ...)] = true end
+        end)
+        return names
+    end
+    for id, guide in pairs(catalog.mountGuides) do
+        local mount = { id = id, spell = guide.spell }
+        sections(guide, reference.mountGuides[id], mount, "mount " .. id)
+        -- Compare the per-mount index, including inflected captions embedded
+        -- in assembled guide links. A name from another mount is also a bug.
+        local expected, actual = searchNames(reference, mount), searchNames(catalog, mount)
+        for name in pairs(expected) do assert(actual[name], "Missing search name for " .. id .. ": " .. name) end
+        for name in pairs(actual) do
+            if not expected[name] then noRussian(name, "Unexpected search name for " .. id) end
+        end
+    end
+    for _, field in ipairs({ "navigationPoints", "questGiverWaypoints", "questInteractionWaypoints" }) do
+        for id, rows in pairs(catalog[field] or {}) do points(rows, reference[field][id], field .. " " .. id) end
+    end
+    for id, note in pairs(catalog.acquisitionNotes) do
+        points(note.points, reference.acquisitionNotes[id].points, "acquisition " .. id)
+        noRussian(note.text, "acquisition " .. id)
+    end
+end
+
+local function checkLocale(clientLocale, reference)
+    local dictionaries = {}
+    local function placeholders(value)
+        local list = {}
+        for spec in value:gsub("%%%%", ""):gmatch("%%[%d.]*[sdif]") do list[#list + 1] = spec end
+        return table.concat(list)
+    end
     local environment = setmetatable({
         GetLocale = function() return clientLocale end,
         geterrorhandler = function() return error end,
@@ -2989,29 +3989,364 @@ local function checkLocale(clientLocale)
         if path == "Core/Tracking.lua" then
             -- Another addon's registration changes AceLocale's shared write target.
             local library = environment.LibStub("AceLocale-3.0")
-            library:NewLocale("OtherAddon", "enUS", true)["Попыток: %s"] = "Other: %s"
+            library:NewLocale("OtherAddon", "enUS", true)["UI_ATTEMPT_COUNT"] = "Other: %s"
         end
         if path == "Libs/LibStub/LibStub.lua" or path == "Libs/AceLocale-3.0/AceLocale-3.0.lua"
-            or path == "Core/Locale.lua" or path == "Core/Tracking.lua" or path:match("^Locales/enUS_.+%.lua$") then
+            or path == "Core/Locale.lua" or path == "Core/Tracking.lua" or path:match("^Locales/.+%.lua$") then
             setfenv(assert(loadfile(path)), environment)("PawAtlas", localizedAtlas)
+            if path == "Core/Locale.lua" and clientLocale == "enUS" then
+                local register = localizedAtlas.addTranslations
+                function localizedAtlas.addTranslations(locale, values)
+                    local entries = dictionaries[locale] or {}
+                    dictionaries[locale] = entries
+                    for key, text in pairs(values) do
+                        assert(key:match("^[A-Z][A-Z_0-9]*$"), "Invalid translation key " .. key)
+                        assert(not entries[key], "Duplicate translation " .. locale .. " " .. key)
+                        if locale == "enUS" then noRussian(text, "English fallback " .. key) end
+                        entries[key] = placeholders(text)
+                    end
+                    register(locale, values)
+                end
+            end
         end
     end
     local russian = clientLocale == "ruRU"
     local L = localizedAtlas.L
     equal(localizedAtlas.getLocale(), russian and "ruRU" or "enUS", clientLocale .. " selected locale")
-    equal(L("Условие"), russian and "Условие" or "Requirements", clientLocale .. " requirements label")
-    equal(L("Попыток: %s", 3), russian and "Попыток: 3" or "Attempts: 3", clientLocale .. " late format string")
-    equal(L("(%d/%s попыток)", 24, "100"), russian and "(24/100 попыток)" or "(24/100 attempts)", clientLocale .. " tooltip attempts")
+    equal(L("UI_REQUIREMENT"), russian and "Условие" or "Requirements", clientLocale .. " requirements label")
+    equal(L("UI_ATTEMPT_COUNT", 3), russian and "Попыток: 3" or "Attempts: 3", clientLocale .. " late format string")
+    equal(L("SETTINGS_ATTEMPTS_COUNT", 24, "100"), russian and "(24/100 попыток)" or "(24/100 attempts)", clientLocale .. " tooltip attempts")
+    equal(L(localizedAtlas.labelKey("Арена")), russian and "Арена" or "Arena", clientLocale .. " arena label")
+    equal(L(localizedAtlas.labelKey("Награда журнала путешественника")),
+        russian and "Награда журнала путешественника" or "Traveler's Log reward", clientLocale .. " traveler's log label")
+
+    if clientLocale == "enUS" then
+        for key, format in pairs(dictionaries.enUS) do
+            equal(dictionaries.ruRU[key], format, "ruRU " .. key)
+        end
+        for locale, entries in pairs(dictionaries) do
+            for key, format in pairs(entries) do equal(dictionaries.enUS[key], format, locale .. " " .. key) end
+        end
+    elseif clientLocale == "xxXX" then
+        localizedAtlas.addTranslations("xxXX", {
+            UI_PLANNER = "Planer", CATALOG_TITLE_GETTING_STARTED = "Einstieg",
+            UI_VENDOR = "Händler", SOURCE_COST = "Kosten", UI_LOCATION = "Ort", UI_ACHIEVEMENT = "Erfolg",
+            UI_ALLIANCE = "Allianz", SOURCE_QUEST_LABEL = "Aufgabe",
+            SOURCE_FACTION = "Fraktion", SOURCE_RENOWN = "Ruhm", SOURCE_COVENANT = "Pakt", SOURCE_KYRIAN = "Kyrianer",
+            SOURCE_MIDNIGHT_RATING = "Wertung 3600", SOURCE_MIDNIGHT_SADDLE = "Bis zum Saisonende.",
+            CATALOG_SALE_NOTE_UNTIL_END_OF_MIDNIGHT = "Bis zum Ende von Midnight.",
+            UI_OTHER_SOURCES = "Andere Quellen", GUIDE_SECRET_PAGE_9 = "Seite 9",
+            GUIDE_PLACE_GLIMMEROGG_RACETRACK = "Rennstrecke", GUIDE_LEGION_CLASS_BAN_LU = "Ban-Lu (Phase)",
+            GUIDE_NPC_206864_ROASTED_RAM = "Gasthaus", GUIDE_EXPLORATION_DARKWAY = "Dunkelweg",
+            GUIDE_EXPLORATION_ENTRANCE = "Eingang · %s", GUIDE_RECENT_GLOWING_MOTH = "Leuchtmotte %d",
+            GUIDE_LEGACY_FILL_BUCKET = "Wasser holen", GUIDE_LEGACY_FILL_BUCKET_2 = "Wasser holen",
+            GUIDE_LEGACY_MOLTEN_FLOW = "Lavastrom",
+            OBJECT_355041 = "Mondtruhe", OBJECT_239828 = "Dimensionsspalt",
+            HUNT_REAL_FIGURINE = "Echte Kamelfigur",
+        })
+        equal(localizedAtlas.getLocale(), "xxXX", "partial client locale")
+        equal(L("UI_PLANNER"), "Planer", "translated UI")
+        equal(localizedAtlas.localizedField("CATALOG_TITLE_GETTING_STARTED"), "Einstieg", "translated guide")
+        equal(localizedAtlas.localeText("enUS", "CATALOG_TITLE_GETTING_STARTED"), "Getting started", "English title")
+        equal(L("UI_ATTEMPT_COUNT", 7), "Attempts: 7", "partial locale uses English fallback")
+    end
+    if russian or clientLocale == "xxXX" then
+        local modules = { JournalIndex = true, SearchReferences = true, CatalogSearch = true, AttemptStages = true,
+            Sources = true, SourceDetails = true, VendorSources = true, EventReminders = true,
+            TreeReputations = true, CollectionTree = true, HuntTargets = true }
+        environment.CreateFrame = function() return setmetatable({ events = {} }, { __index = frame }) end
+        for _, path in ipairs(tocPaths) do
+            if path:match("^Data/") or modules[path:match("^Core/(%w+)%.lua$")] then
+                setfenv(assert(loadfile(path)), environment)("PawAtlas", localizedAtlas)
+            end
+        end
+    end
+    if clientLocale == "xxXX" then
+        checkCatalogLocale(localizedAtlas, reference)
+        local portal = localizedAtlas.huntTarget(239828)
+        equal(localizedAtlas.huntTargetName(portal), "Dimensionsspalt", "localized hunt object")
+        for _, name in ipairs({ "Dimensionsspalt", "Грань Реальности", "Edge of Reality" }) do
+            equal(localizedAtlas.findHuntTargets(name)[1], portal, "hunt object alias " .. name)
+        end
+        equal(localizedAtlas.findHuntTargets("Echte Kamelfigur")[1], localizedAtlas.huntTarget(50409),
+            "localized hunt label is searchable before opening the list")
+        local objects = localizedAtlas.sourceGuideText({ id = 1397 },
+            "{object:355041} {object:194618} {object:355041:bei der Truhe}")
+        assert(objects:find("|Hpawatlasobject:355041|h[Mondtruhe]|h", 1, true))
+        assert(objects:find("|Hpawatlasobject:194618|h[Lance Rack]|h", 1, true))
+        assert(objects:find("|Hpawatlasobject:355041|h[bei der Truhe]|h", 1, true))
+        for id, guide in pairs(localizedAtlas.mountGuides) do
+            for _, step in ipairs(guide.sections) do
+                equal(step.text, step.englishText, "guide fallback for mount " .. id)
+                equal(step.hint, step.englishHint, "guide hint fallback for mount " .. id)
+            end
+        end
+        for id, offer in pairs(localizedAtlas.reviewedVendorOffers) do
+            noRussian(offer.condition, "vendor condition " .. id)
+            if offer.englishCondition then
+                local condition = offer.englishCondition:gsub("^Achievement: |Hachievement:", "Erfolg: |Hachievement:")
+                equal(offer.condition, condition, "vendor fallback for mount " .. id)
+            end
+        end
+        for id, detail in pairs(localizedAtlas.journalSourceDetails) do
+            noRussian(detail.source, "journal source " .. id)
+            if detail.englishSource then equal(detail.source, detail.englishSource, "journal fallback for mount " .. id) end
+        end
+
+        local warWolf = { id = 1776, spell = 414316, journalSourceRaw = "Horde\nHändler: Warden Krizzik\nZone: Tyrhold Reservoir"
+            .. "\n\nAllianz\nItem: Gift of the White War Wolf" }
+        local blocks = assert(localizedAtlas.factionSources(warWolf))
+        equal(#blocks, 2, "translated standalone faction headings delimit both routes")
+        equal(blocks[2].faction, "Alliance", "translated gift faction")
+        environment.UnitFactionGroup = function() return "Horde" end
+        equal(localizedAtlas.sourcePageIndex({ { condition = "Allianz" }, { condition = "Horde" } }, 0),
+            2, "translated condition cannot hide the player's faction page")
+        environment.UnitFactionGroup = nil
+        local choices = localizedAtlas.mountSourceChoices(warWolf)
+        equal(#choices, 3, "the faction gift retains both other routes")
+        for i, method in ipairs({ "purchase", "gift", "loot" }) do
+            equal(choices[i].classification.key, method, "faction route " .. i)
+        end
+        local lovebird = { id = 431, spell = 102350, journalSourceRaw = "World Event: Love is in the Air\n\n"
+            .. "Händler: Lovely Merchant (Allianz)\nZone: Stormwind City\nKosten: 270|Hitem:49927|h[Love Token]|h\n\n"
+            .. "Händler: Lovely Merchant (Horde)\nZone: Orgrimmar\nKosten: 270|Hitem:49927|h[Love Token]|h" }
+        local sellers = assert(localizedAtlas.vendorSources(lovebird))
+        equal(#sellers, 2, "both faction sellers")
+        equal(sellers[1].faction, "Alliance", "translated vendor suffix")
+        equal(sellers[1].npc, 211812, "translated vendor NPC")
+        equal(sellers[1].map, 37, "translated vendor map")
+        equal(sellers[2].faction, "Horde", "untranslated vendor suffix")
+
+        local features = "Covenant Feature: The Ember Court\nPakt: Venthyr\n\n"
+            .. "Covenant Feature: Queen's Conservatory\nPakt: Night Fae\n\n"
+            .. "Covenant Feature: Path of Ascension\nPakt: Kyrianer\n\nCovenant Feature: Abomination Factory\nPakt: Necrolord"
+        for _, id in ipairs({ 1376, 1392, 1408, 1413 }) do
+            local mount = { id = id, spell = localizedAtlas.covenantVariantSources[id].spell,
+                kind = "Торговец", journalSourceRaw = features }
+            local pages = localizedAtlas.mountSourceChoices(mount)
+            equal(#pages, 4, "translated covenant pages for " .. id)
+            for index, covenant in ipairs({ 2, 3, 1, 4 }) do
+                equal(pages[index].covenantVariant, covenant, "translated covenant order for " .. id)
+                noRussian(pages[index].view.journalSourceRaw, "covenant source " .. id)
+            end
+            mount.journalSourceRaw = features .. "\nRenown: 60"
+            equal(localizedAtlas.covenantVariantChoices(mount), nil, "extra native requirement must be retained")
+        end
+
+        environment.C_QuestLog = { GetTitleForQuestID = function(id)
+            if id == 72512 then return "Ein leises Flüstern" end
+        end }
+        local quest = localizedAtlas.decorateSource({ id = 1545, spell = 395644, journalSourceRaw = "Aufgabe: Ein leises Flüstern" })
+        assert(quest:find("|Hquest:72512", 1, true) and quest:find("Ruhm: 25", 1, true),
+            "translated journal quest keeps its link and renown requirement")
+        environment.C_QuestLog = nil
+
+        local offers = localizedAtlas.reviewedVendorOffers
+        environment.GetBuildInfo = function() return nil, nil, nil, 120107 end
+        environment.C_MountJournal = {
+            GetMountInfoByID = function(id)
+                if id == 92008 then return "Mount", 92008, 1, nil, nil, 1, nil, false, nil, nil, false end
+                return "Mount " .. id, offers[id].spell, 1, nil, nil, 3, nil, false, nil, nil, false
+            end,
+            GetMountInfoExtraByID = function(id)
+                if id == 92008 then return nil, nil, "Drop: Rare\n\nHorde\nAchievement: One\n\nAllianz\nErfolg: Two" end
+                return nil, nil, offers[id].native[2]
+            end,
+        }
+        local alternatives = assert(localizedAtlas.resolveJournalMount(92008)).achievementSteps
+        equal(alternatives[1].faction, "Horde", "fallback achievement faction")
+        equal(alternatives[2].faction, "Alliance", "translated heading replaces the previous faction")
+        local composite = localizedAtlas.mountSourceChoices({
+            id = 92009, spell = 92009, kind = "Добыча", hasQuest = true,
+            journalSourceRaw = "Drop: Rare\nAufgabe: Beispiel",
+        })
+        assert(composite[1].requirementText and composite[1].requirementText:find("Beispiel", 1, true),
+            "a translated quest requirement stays attached to the drop")
+        local purchase = assert(localizedAtlas.resolveJournalMount(488))
+        equal(purchase.boss, offers[488].merchants[1].englishName, "translated vendor heading sets the target")
+        local merchants = assert(localizedAtlas.vendorSources(purchase))
+        equal(#merchants, 2, "translated vendor headings keep both merchants")
+        for index, vendor in ipairs(merchants) do
+            equal(vendor.place, offers[488].merchants[index].englishPlace, "translated vendor location")
+            assert(vendor.conditions:find("Kosten: 100", 1, true), "translated shared vendor price")
+            local reward = localizedAtlas.sourceGuaranteedReward(purchase, { vendor = vendor })
+            equal(reward and reward.method, "purchase", "translated price preserves the guaranteed purchase")
+        end
+        -- Exact journal text identifies a reviewed offer even when UI headings are translated.
+        assert(next(localizedAtlas.vendorTokenOffers))
+        for id, offer in pairs(localizedAtlas.vendorTokenOffers) do
+            local mount = { id = id, spell = offer.spell }
+            local rule = localizedAtlas.vendorTokenRules[offer.rule]
+            assert(offer.journalSource ~= offer.englishJournalSource, "both journal locales retained for " .. id)
+            for _, raw in ipairs({ offer.journalSource, offer.englishJournalSource }) do
+                mount.journalSourceRaw = raw
+                local text, reviewed = localizedAtlas.vendorTokenSource(mount)
+                equal(reviewed, offer, "native journal offer " .. id)
+                assert(text:find("Händler: " .. rule.englishVendor, 1, true) and text:find("Kosten: " .. rule.amount, 1, true)
+                    and text:find("Erfolg: |Hachievement:" .. rule.achievement .. "|h", 1, true)
+                    and text:find("Wertung 3600\nBis zum Saisonende.", 1, true), "translated token offer " .. id)
+            end
+            mount.journalSourceRaw = offer.englishJournalSource .. " changed"
+            equal(localizedAtlas.vendorTokenSource(mount), nil, "changed journal source rejected for " .. id)
+        end
+        local dirigible = assert(localizedAtlas.resolveJournalMount(2144))
+        local limited = assert(localizedAtlas.resolveJournalMount(3137))
+        local seller = assert(localizedAtlas.vendorSources(limited))[1]
+        equal(seller.saleNote, "Bis zum Ende von Midnight.", "translated sale deadline")
+        assert(seller.conditions:find(seller.saleNote, 1, true), "sale deadline is kept in vendor conditions")
+        localizedAtlas.mounts, localizedAtlas.collection = { dirigible }, { byID = { [2144] = false } }
+        local ready = localizedAtlas.collectionTreeData()[1]
+        equal(ready.total, 1, "translated currency price keeps the available purchase")
+        assert(ready.groups[1].mounts[1].price:find("|Hcurrency:2815|h|T", 1, true), "translated price keeps its icon")
+        local renown = localizedAtlas.appendMajorRenown("", { faction = { id = 1, englishName = "Test" }, level = 5 })
+        equal(localizedAtlas.treeReputationName({ id = 0, journalSource = renown }), "Test", "translated tree faction")
+        equal(localizedAtlas.appendMajorRenown(renown), renown, "translated renown is not appended twice")
+        environment.C_Covenants = { GetActiveCovenantID = function() return 1 end }
+        environment.C_CovenantSanctumUI = { GetRenownLevel = function() return 10 end }
+        local pakt = localizedAtlas.covenantRenownSource(1, 5)
+        equal(pakt, "Pakt: Kyrianer\nRuhm: 5", "translated covenant fields")
+        local decorated = localizedAtlas.decorateSource({ id = 0, journalSourceRaw = pakt })
+        assert(decorated:find("UI_Sigil_Kyrian", 1, true) and decorated:find("Current renown: 10", 1, true),
+            "translated covenant preserves its icon and native renown")
+        local routes = localizedAtlas.achievementRouteChoices({ id = 1282, spell = 305182, kind = "Достижение" })
+        for index, id in ipairs({ 13994, 41929 }) do
+            local source = localizedAtlas.decorateSource(routes[index].view)
+            assert(source:find("Erfolg:", 1, true) and source:find("|Hachievement:" .. id .. "|", 1, true),
+                "translated achievement heading keeps the route link")
+            assert(not localizedAtlas.rewardChanceEligible(routes[index].view), "translated achievement has no random drop chance")
+        end
+
+        local guides = localizedAtlas.mountGuides
+        equal(localizedAtlas.sourcePlaceLabel(550, "Крепость Бурь · Око", nil, localizedAtlas.displayName),
+            "Tempest Keep · The Eye", "raid and wing use the English fallback")
+        local function checkStableTitles(loaded)
+            for _, id in ipairs({ 621, 644 }) do
+                local guide = guides[id]
+                for index = 4, 9 do
+                    local step = guide.sections[index]
+                    local point = guide.points[step.point]
+                    equal(localizedAtlas.mountGuideSectionTitle(step, guide.points),
+                        loaded and "NPC " .. point.npc or point.englishNpcName, "stable target " .. id .. " step " .. index)
+                end
+            end
+        end
+        checkStableTitles(false)
+        local delve = guides[2773].points
+        equal(localizedAtlas.pointTargetLabel(delve[1]), "Eingang · Dunkelweg", "formatted delve entrance")
+        equal(localizedAtlas.sourcePlaceLabel(delve[2].map, delve[2].place, delve[2].englishPlace),
+            "Dunkelweg", "authored floor name without native map data")
+        equal(localizedAtlas.catalogPointIndex(delve, localizedAtlas.searchQuery("Катакомбы тьмы · вход")), 1,
+            "formatted entrance keeps its Russian alias")
+        equal(localizedAtlas.pointTargetLabel(guides[2161].points[2]), "Leuchtmotte 1", "numbered guide point")
+        local race = guides[1729].points[4]
+        equal(localizedAtlas.sourcePlaceLabel(race.map, race.place, race.englishPlace), "Rennstrecke", "authored place")
+        local function place(point)
+            return localizedAtlas.sourcePlaceLabel(point.map, point.place, point.englishPlace, localizedAtlas.displayName)
+        end
+        local nazjatar, maps = guides[1260].points[1], {}
+        local oceanus, maw = guides[802].sections[9], guides[1504].collection.groups[3]
+        environment.C_Map = { GetMapInfo = function(id) return { mapID = id, name = maps[id] } end }
+        equal(nazjatar.map, 1355, "Nazjatar map ID")
+        equal(place(nazjatar), "Nazjatar", "English map fallback while the client has no name")
+        equal(oceanus.key, "oceanus", "map titles keep their saved step keys")
+        equal(maw.key, "collection:maw", "map titles keep their collection group keys")
+        equal(localizedAtlas.mountGuideSectionTitle(oceanus), "Oceanus Cove", "cold section map title")
+        equal(localizedAtlas.mountGuideSectionTitle(maw), "The Maw", "cold collection map title")
+        maps[1355], maps[2525], maps[338] = "Name aus dem Spiel", "Instanz", "Gebiet"
+        maps[632], maps[1543] = "Meeresbucht", "Schlund"
+        equal(place(nazjatar), maps[1355], "map fallback yields to the client")
+        equal(place(delve[2]), maps[2525], "translated floor fallback yields to the client")
+        equal(place(guides[413].points[6]), "Lavastrom", "an authored subzone keeps its own name")
+        equal(localizedAtlas.mountGuideSectionTitle(oceanus), maps[632], "native section map title")
+        equal(localizedAtlas.mountGuideSectionTitle(maw), maps[1543], "native collection map title")
+        local phased, tavern, npc = guides[864].points[1], guides[1813].points[1], guides[1612].points[1]
+        equal(localizedAtlas.pointTargetLabel(npc), npc.englishNpcName, "cold NPC falls back to English")
+        environment.C_TooltipInfo = { GetHyperlink = function(link)
+            local id = assert(link:match("Creature%-0%-0%-0%-0%-(%d+)"))
+            return { lines = { { leftText = "NPC " .. id } } }
+        end }
+        checkStableTitles(true)
+        equal(localizedAtlas.pointTargetLabel(phased), "Ban-Lu (Phase)", "phased target takes priority")
+        equal(localizedAtlas.guideNpcName(phased), "Ban-Lu (Phase)", "phased guide NPC takes priority")
+        equal(localizedAtlas.pointTargetLabel(tavern), "Gasthaus", "authored tavern takes priority")
+        equal(localizedAtlas.pointTargetLabel(npc), "NPC 188623", "ordinary NPC uses the client name")
+        equal(localizedAtlas.mountClassName({ id = 864 }), "Monk", "cold class falls back to English")
+        environment.C_CreatureInfo = { GetClassInfo = function(id)
+            equal(id, 10, "monk class ID")
+            return { className = "Mönch" }
+        end }
+        equal(localizedAtlas.mountClassName({ id = 864 }), "Mönch", "native class on a partial locale")
+
+        for _, text in ipairs({ "Другие источники", "Other sources", "Andere Quellen" }) do
+            equal(localizedAtlas.searchQuery(text).expansion, "Other", "expansion alias " .. text)
+        end
+        local worm = { id = 947, spell = guides[947].spell, key = "", name = "Riddler's Mind-Worm" }
+        localizedAtlas.mounts = { worm }
+        local indexed = {}
+        for _, id in ipairs({ 55, 838, 1634, 2181, 1414, 1834, 802, 1504, 1943, 1397 }) do
+            indexed[id] = { id = id, spell = guides[id].spell, key = "", name = "Mount " .. id }
+            table.insert(localizedAtlas.mounts, indexed[id])
+        end
+        environment.C_Timer = { After = function(_, callback) callback() end }
+        localizedAtlas.setCatalogSearchActive(localizedAtlas.searchQuery("Страница 9"))
+        for _, name in ipairs({ "Mondtruhe", "Cache of the Moon", "Тайник луны", "object:355041" }) do
+            assert(localizedAtlas.matchesMountSearch(indexed[1397], localizedAtlas.searchQuery(name)), "object search " .. name)
+        end
+        environment.C_Map = nil
+        for _, name in ipairs({ "Кратер Ун’Горо", "Кратер Ун'Горо", "Un’Goro Crater", "Un'Goro Crater" }) do
+            local query = localizedAtlas.searchQuery(name)
+            assert(localizedAtlas.matchesMountSearch(indexed[1943], query), "catalog map alias " .. name)
+            equal(localizedAtlas.catalogPointIndex(guides[1943].points, query), 10, "waypoint map alias " .. name)
+        end
+        for id, map in pairs({ [802] = 632, [1504] = 1543 }) do
+            local names = localizedAtlas.sourceUiMaps[map]
+            for _, name in ipairs({ names[1], names[2], maps[map], "zone:" .. map }) do
+                assert(localizedAtlas.matchesMountSearch(indexed[id], localizedAtlas.searchQuery(name)), "map search " .. name)
+            end
+        end
+        assert(localizedAtlas.matchesMountSearch(indexed[55], localizedAtlas.searchQuery("Зимних Ключах")),
+            "inflected zone caption in Russian guide links")
+        for _, test in ipairs({
+            { 838, 11, "Затонувший корабль", "Shipwreck", 1634 },
+            { 1634, 3, "Место кораблекрушения", "Shipwreck", 2181 },
+            { 2181, 25, "Обломки судна", "Shipwreck", 1634 },
+            { 1414, 16, "Набрать воду", "Wasser holen", 1834 },
+            { 1834, 3, "Набрать воды", "Wasser holen", 1414 },
+        }) do
+            local id, index, name, caption, other = unpack(test)
+            local query = localizedAtlas.searchQuery(name)
+            equal(localizedAtlas.pointTargetLabel(guides[id].points[index]), caption, "caption for " .. name)
+            equal(localizedAtlas.catalogPointIndex(guides[id].points, query), index, "waypoint for " .. name)
+            assert(localizedAtlas.matchesMountSearch(indexed[id], query), "catalog match for " .. name)
+            assert(not localizedAtlas.catalogPointIndex(guides[other].points, query), "unexpected waypoint for " .. name)
+        end
+        -- Free text may legitimately find words in different labels ("Набрать
+        -- воду" and "Пустое ведро для воды"). A specific wreck must stay scoped.
+        assert(not localizedAtlas.matchesMountSearch(indexed[1634], localizedAtlas.searchQuery("Обломки судна")))
+        assert(not localizedAtlas.matchesMountSearch(indexed[838], localizedAtlas.searchQuery("Место кораблекрушения")))
+        assert(not localizedAtlas.matchesMountSearch(indexed[1834], localizedAtlas.searchQuery("Набрать воду")))
+        for _, pair in ipairs({ { "Страница 9", 1 }, { "Page 9", 1 }, { "Seite 9", 1 }, { "Страница 78", 2 } }) do
+            local query = localizedAtlas.searchQuery(pair[1])
+            assert(localizedAtlas.matchesMountSearch(worm, query), "catalog alias " .. pair[1])
+            equal(localizedAtlas.catalogPointIndex(guides[947].points, query), pair[2], "waypoint alias " .. pair[1])
+        end
+        for _, text in ipairs({ "9", "#9", "item:9", "Страница 7", "Seite 655" }) do
+            assert(not localizedAtlas.matchesMountSearch(worm, localizedAtlas.searchQuery(text)), "unrelated number " .. text)
+        end
+        assert(localizedAtlas.matchesMountSearch(worm, localizedAtlas.searchQuery("947")), "bare mount ID still matches")
+    end
 
     local dynamic = "|Hitem:999999|h[Already localized]|h"
     equal(L(dynamic), dynamic, clientLocale .. " dynamic text remains unchanged")
     local library = environment.LibStub("AceLocale-3.0")
     equal(rawget(library:GetLocale("PawAtlas"), dynamic), nil, clientLocale .. " dynamic text is not cached")
-    equal(library:GetLocale("OtherAddon")["Попыток: %s"], "Other: %s", clientLocale .. " other addon dictionary")
+    equal(library:GetLocale("OtherAddon")["UI_ATTEMPT_COUNT"], "Other: %s", clientLocale .. " other addon dictionary")
+    return localizedAtlas
 end
 
-for _, locale in ipairs({ "ruRU", "enUS", "deDE" }) do checkLocale(locale) end
-print("PawAtlas locales passed: ruRU, enUS and English fallback")
+checkLocale("enUS")
+checkLocale("xxXX", checkLocale("ruRU"))
+print("PawAtlas locales passed: ruRU, enUS, partial translations, source routes and catalog aliases")
 
 -- Exercise the real tooltip callbacks across native clear/reuse cycles.
 do
@@ -3026,7 +4361,7 @@ do
     local mount = { id = 1437 }
     local activePlan, owned = 1, { [1] = true, [2] = true, [3] = true }
     local goals = { [1] = { [5] = true }, [2] = { [4] = true } }
-    local seasonalCatalog = { questMountRewards = {} }
+    local seasonalCatalog = withLocale({ questMountRewards = {} })
     assert(loadfile("Data/JournalData.lua"))("PawAtlas", seasonalCatalog)
     assert(loadfile("Data/QuestSources.lua"))("PawAtlas", seasonalCatalog)
     local tooltipAtlas = {
@@ -3069,6 +4404,7 @@ do
         },
     }, { __index = _G })
     environment._G = environment
+    withLocale(tooltipAtlas)
     tooltipAtlas.lootByNPC[77] = {}
     for id = 1, 6 do
         tooltipAtlas.lootByNPC[77][id] = { id = id }
@@ -3251,6 +4587,7 @@ do
         guaranteedRewards = { [1] = { item = 703, reagent = { item = 700, useItem = 704 } },
             [4] = { item = 707 } },
     }
+    withLocale(sourceAtlas)
     for _, path in ipairs({ "Core/AttemptStages.lua", "UI/Theme.lua", "UI/GameTooltips.lua" }) do
         setfenv(assert(loadfile(path)), environment)("PawAtlas", sourceAtlas)
     end
@@ -3361,7 +4698,7 @@ do
     local pendingIslandMap, salvageCount = nil, 2
     local giftCount = 0
     local corpse, npcItemReady
-    local bossCredits = {}
+    local bossCredits, brokerAwards = {}, {}
     local time = 0
     local settings = { rewardToast = false, chatMessages = false }
     local character = { stageAttempts = { ["mount:2"] = 5, ["mount:3"] = 8, ["mount:7"] = 60 } }
@@ -3388,7 +4725,7 @@ do
     end }
     env.C_MountJournal = {
         GetMountFromItem = function(item)
-            if item > 1000 and item <= 1009 then return item - 1000 end
+            if item > 1000 and item <= 1011 then return item - 1000 end
             if item == 186657 then return 1501 end
             if item == 223315 then return 2192 end
             return islandItems[item]
@@ -3415,6 +4752,9 @@ do
         currentAttemptCharacter = function() return character end,
         isCharacterSuppressed = function() return false end,
         pendingIslandExpeditionMap = function() return pendingIslandMap end,
+        recordBrokerAward = function(id, record)
+            brokerAwards[#brokerAwards + 1] = { id = id, record = record }
+        end,
         recordBrokerAttempt = function(mounts)
             for id in pairs(mounts) do
                 if id == 8201 or id == 8202 then bossCredits[id] = (bossCredits[id] or 0) + 1 end
@@ -3424,14 +4764,18 @@ do
         attemptStages = {
             [2] = { reward = { key = "mount:2", item = 1002, method = "ENCOUNTER", encounters = { 100 } } },
             [3] = { reward = { key = "mount:3", item = 1003, method = "ENCOUNTER", encounters = { 101 } } },
+            [6] = { reward = { key = "mount:6", item = 1006, method = "ENCOUNTER", encounters = { 106 }, rate = 20 } },
             [7] = { reward = { key = "mount:7", item = 1007, method = "ENCOUNTER", encounters = { 102 } } },
             [9] = { reward = { key = "mount:9", item = 1009, method = "ENCOUNTER", encounters = { 109 } } },
+            [10] = { reward = { key = "mount:10", item = 1010, method = "ENCOUNTER", encounters = { 110 }, rate = 20 } },
+            [11] = { reward = { key = "mount:11", item = 1011, method = "ENCOUNTER", encounters = { 111 }, rate = 1 } },
             [8201] = { reward = { key = "mount:8201", name = "Dungeon reins", method = "ENCOUNTER", encounters = { 8201 } } },
             [8202] = { reward = { key = "mount:8202", item = 8202, method = "NPC", npcs = { 8202 } } },
         },
     }
-    local catalog = {}
-    for _, path in ipairs({ "Data/JournalData.lua", "Data/LootSources.lua" }) do
+    withLocale(notifications)
+    local catalog = withLocale({})
+    for _, path in ipairs({ "Data/JournalData.lua", "Data/ReferenceNames.lua", "Data/LootSources.lua" }) do
         assert(loadfile(path))("PawAtlas", catalog)
     end
     for _, id in ipairs({ 16, 1313, 537, 538, 539, 540, 1501, 2119, 2192, 2786 }) do notifications.attemptStages[id] = catalog.attemptStages[id] end
@@ -3543,6 +4887,7 @@ do
         equal(notifications.acquisitionAttempts("mount:2"), nil, "an unawarded roll cannot freeze a successful attempt")
         equal((account.mountLootNotifications or {})[2], nil, "losing a roll does not reserve the personal loot toast")
         equal(#chat, 0, "the player gets no collection message before a personal award")
+        equal(#brokerAwards, 0, "login, learning and a loot slot do not establish a winning roll")
         env.GetNumLootItems, env.GetLootSlotLink = slots, nil
         notifications.completePlanTarget = nil
     end
@@ -3551,6 +4896,7 @@ do
     event("ENCOUNTER_END", 100, "First encounter", 16, 20, 1)
     advance(.22)
     equal(chat[1], "PawAtlas: Маунт 2 получен! Попытка №6.", "personal loot reports the settled attempt before learning")
+    equal(brokerAwards[1].record, notifications.acquisitionAttempts("mount:2"), "the broker receives the exact win before learning")
     assert(account.acquisitionAttempts["mount:2"].chatAnnounced, "the announcement follows the saved award across reloads")
     mounted[2] = true
     event("NEW_MOUNT_ADDED", 2)
@@ -3564,6 +4910,7 @@ do
     event("NEW_MOUNT_ADDED", 8)
     advance(.3)
     equal(#chat, 1, "a journal addition alone must not announce even if an older receipt exists")
+    equal(#brokerAwards, 1, "a duplicate learn or old confirmed receipt cannot replay a win")
 
     loaded[3], mounted[3] = true, true
     event("NEW_MOUNT_ADDED", 3)
@@ -3575,6 +4922,7 @@ do
     equal(#chat, 1, "ordinary loot already in flight blocks the collection message")
     advance(.3)
     equal(chat[2], "PawAtlas: Маунт 3 получен! Попытка №9.", "collection before loot gets the final attempt for its mount ID")
+    equal(brokerAwards[2].id, 3, "the receipt can settle after NEW_MOUNT_ADDED")
     equal(rewardSounds, beforeReward + 1, "disabling sound also works with hidden toasts")
 
     event("NEW_MOUNT_ADDED", 4)
@@ -3595,9 +4943,23 @@ do
     settings.mountCollectionChat, settings.chatMessages = false, true
     loaded[6], mounted[6] = true, true
     event("NEW_MOUNT_ADDED", 6)
+    event("ENCOUNTER_END", 106, "Silent encounter", 16, 20, 1)
+    event("CHAT_MSG_LOOT", "You receive loot: |Hitem:1006|h[Silent reins]|h.")
     advance(.3)
     equal(#chat, 2, "acquisition opt-out works independently of attempt chat")
+    equal(brokerAwards[3].id, 6, "a real award reaches the broker with collection chat and toasts off")
     equal(settings.mountCollectionChat, false, "explicit opt-out is preserved")
+    settings.chatMessages = false
+    loaded[10], mounted[10], loaded[11], mounted[11] = true, false, true, false
+    event("ENCOUNTER_END", 110, "Old encounter", 16, 20, 1)
+    advance(21)
+    event("CHAT_MSG_LOOT", "You receive loot: |Hitem:1010|h[Unmatched reins]|h.")
+    event("ENCOUNTER_END", 111, "Guaranteed encounter", 16, 20, 1)
+    event("CHAT_MSG_LOOT", "You receive loot: |Hitem:1011|h[Guaranteed reins]|h.")
+    advance(.3)
+    assert(notifications.acquisitionAttempts("mount:10").confirmedLoot and notifications.acquisitionAttempts("mount:11").confirmedLoot)
+    equal(#brokerAwards, 3, "an old total and a guaranteed award do not claim a broker win")
+    settings.chatMessages = true
     settings.mountCollectionChat, settings.mountCollectionMessageFormat = nil, nil
     loaded[7], mounted[7] = true, true
     event("CHAT_MSG_LOOT", "You receive item: |Hitem:1007|h[Purchased mount item]|h.")
@@ -3605,6 +4967,7 @@ do
     advance(.3)
     equal(notifications.acquisitionAttempts("mount:7").attempts, 60, "ordinary toast history remains compatible")
     equal(#chat, 2, "purchased teaching item leaves the collection announcement to Blizzard")
+    equal(#brokerAwards, 3, "a purchase cannot win an old attempt")
     for _, id in ipairs({ 1313, 538, 539, 540 }) do
         loaded[id], mounted[id] = true, false
     end
@@ -3697,6 +5060,7 @@ do
     advance(.5)
     equal(#chat, 6, "rapid learning keeps the single item receipt without duplicating Blizzard")
     equal(chat[6], zenet .. " #— (—)", "an uncounted egg never borrows mount attempts")
+    equal(#brokerAwards, 3, "prerequisites and materials are not mount wins")
     print("PawAtlas collection chat passed: login, both loot orders, delayed data, deduplication, template and opt-out")
 
     settings.chatMessageFormat = "{mount} #{attempts}"
@@ -3722,6 +5086,7 @@ do
     event("NEW_MOUNT_ADDED", 1176)
     advance(.3)
     equal(notifications.acquisitionAttempts("mount:1176").attempts, 2, "completion-before-loot freezes the same combined counter")
+    equal(brokerAwards[#brokerAwards].record, notifications.acquisitionAttempts("mount:1176"), "island awards keep the frozen total")
     assert(chat[8]:find("Маунт 1176 #2", 1, true))
 
     settings.chatMessages = true
@@ -3844,6 +5209,7 @@ do
     event("NEW_MOUNT_ADDED", 2192)
     advance(.5)
     equal(#chat, 15, "learning Beledar's Spawn keeps the single loot announcement")
+    equal(brokerAwards[#brokerAwards].record.attempts, 16, "the broker keeps the winning NPC roll after learning")
     print("PawAtlas staged boss chat passed: ownership and item retry, independent totals, event deduplication and opt-out")
 
     local rewardToast, tooltipOwner, openID, openFilter
@@ -3890,7 +5256,11 @@ do
     }
     notifications.ui.place = function(region) return region end
     notifications.ui.rewardFrame = noop
-    notifications.ui.text = createWidget
+    notifications.ui.text = function()
+        local label = createWidget()
+        function label:SetText(value) widget.SetText(self, notifications.L(value)) end
+        return label
+    end
     notifications.ui.itemIcon = function() return createWidget(), nil, createWidget() end
     notifications.ui.muted = { .6, .6, .6 }
     notifications.openMountCard = function(id, _, filter)
@@ -4104,7 +5474,9 @@ do
         encounter()
         receipt(message, 90001)
         equal(notifications.acquisitionAttempts("mount:9"), imported, "do not discard history before settlement")
+        assert(brokerAwards[#brokerAwards].id ~= 9, "an imported success cannot be presented as a fresh drop")
         award(6, 1)
+        equal(brokerAwards[#brokerAwards].record.attempts, 6, "a new personal win supersedes imported history")
         event("TRADE_CLOSED")
         event("BAG_UPDATE_DELAYED")
         receipt(message, 90001)
@@ -4176,6 +5548,7 @@ do
         advance(.5)
         equal(#chat, before + 1, "push, personal toast, regular loot and learning settle one roll")
         equal(notifications.acquisitionAttempts("mount:634").attempts, 21, "the winning attempt stays frozen")
+        equal(brokerAwards[#brokerAwards].record, notifications.acquisitionAttempts("mount:634"), "delayed statistics identify the successful roll")
 
         loaded[533], mounted[533] = true, false
         local reins = "|Hitem:" .. catalog.attemptStages[533].reward.item .. "|h[Reins]|h"
@@ -4561,7 +5934,7 @@ do
 end
 
 do
-    local catalog = {}
+    local catalog = withLocale({})
     for _, path in ipairs({ "Data/Rares.lua", "Data/JournalData.lua", "Data/ReferenceNames.lua", "Data/LootSources.lua" }) do
         assert(loadfile(path))("PawAtlas", catalog)
     end
@@ -4955,7 +6328,7 @@ do
 end
 
 do
-    local catalog = { addTranslations = function() end }
+    local catalog = withLocale({ addTranslations = function() end })
     assert(loadfile("Data/JournalData.lua"))("PawAtlas", catalog)
     local character = { stageAttempts = { ["mount:1776"] = 2, ["mount:1781"] = 4 } }
     local previousAward = { attempts = 4, item = 206678, confirmedLoot = true }
@@ -5204,6 +6577,8 @@ do
         assert(chat[index] and chat[index]:find("#" .. attempts .. " [—]", 1, true), chat[index] or "missing Rift chat line")
     end
     probe.withImportedRiftAttempts = function(mount, raw) return raw + (mount.id == 1776 and 25 or 0) end
+    local brokerAwards = {}
+    probe.recordBrokerAward = function(id, record) brokerAwards[id] = record end
 
     local settings = account.settings
     settings.chatMessages, settings.chatMessageFormat = true, "{mount} #{attempts} [{probability}]"
@@ -5242,6 +6617,7 @@ do
     chatCount(3, 5)
     equal(award(1777).attempts, 4, "the successful finale stores the route count")
     equal(award(1777).totalAttempts, 5, "the successful finale stores the overall count for chat and toast")
+    equal(brokerAwards[1777], award(1777), "a confirmed finale with an unknown rate tells the broker its overall win")
 
     faction = "Horde"
     enter(0, false)
@@ -5256,6 +6632,7 @@ do
     chatCount(4, 39)
     equal(award(1776).attempts, 7, "the successful box stores the route count")
     equal(award(1776).totalAttempts, 39, "the successful box stores the merged history for chat and toast")
+    equal(brokerAwards[1776], award(1776), "the broker gets the box's overall count including imported attempts")
 
     enter(2634, false)
     finish(60692)
@@ -5320,7 +6697,10 @@ do
             SetScript = function(_, _, handler) callback = handler end }
     end
     env.UnitGUID = function(unit) if unit == "player" then return "player" end end
-    env.GetLootSourceInfo = function() if lootSource then return lootSource, 1 end end
+    env.GetLootSourceInfo = function()
+        if type(lootSource) == "table" then return unpack(lootSource) end
+        if lootSource then return lootSource, 1 end
+    end
     env.GetNumLootItems = function() return 1 end
     env.GetLootSlotLink = function() return itemLink end
     env.IsFishingLoot = function() return nativeFishing == true end
@@ -5336,7 +6716,8 @@ do
         usesKillAPI = function() return false end }
     setfenv(assert(loadfile("Core/AttemptStages.lua")), env)("PawAtlas", probe)
     probe.initializeAttemptStages()
-    local function event(name, ...) callback(nil, name, ...) end
+    local stageCallback = callback
+    local function event(name, ...) stageCallback(nil, name, ...) end
     local function receipt(template)
         lineID = lineID + 1
         event("CHAT_MSG_LOOT", template:format(link(46109)), nil, nil, nil, nil, nil, nil, nil, nil, nil, lineID)
@@ -5400,13 +6781,104 @@ do
     award = assert(probe.acquisitionAttempts(fishingKey))
     equal(award.attempts, 8, "a late fishing receipt uses only the fishing counter")
     equal(award.routeKey, fishingKey, "the fishing success retains the pool source")
+    withLocale(probe)
     setfenv(assert(loadfile("UI/ExpeditionTracker.lua")), env)("PawAtlas", probe)
     local combined = probe.planTargetSummary(turtle)
     assert(combined.attempts == 11 and combined.perAttempt == nil and combined.cumulative == nil,
         "a manual target shows both histories without mixing their drop rates")
     local fishing, garrison = probe.planTargetSummary(turtle, fishingKey), probe.planTargetSummary(turtle, garrisonKey)
-    assert(fishing.attempts == 8 and fishing.perAttempt == .0001 and fishing.sourceLabel == "Рыбалка")
-    assert(garrison.attempts == 3 and garrison.perAttempt == nil and garrison.sourceLabel == "Гарнизон")
+    assert(fishing.attempts == 8 and fishing.perAttempt == .0001 and probe.L(fishing.sourceLabel) == "Рыбалка")
+    assert(garrison.attempts == 3 and garrison.perAttempt == nil and probe.L(garrison.sourceLabel) == "Гарнизон")
+
+    local clock = env.GetTime()
+    env.GetTime, env.GetServerTime = function() return clock end, function() return clock end
+    local function expectAward(number, key)
+        local saved = assert(probe.acquisitionAttempts(fishingKey), "missing personal Sea Turtle roll")
+        equal(saved.attempts, number, "the exact source retains its original attempt")
+        equal(saved.routeKey, key, "the exact item slot selects the confirmed route")
+    end
+    local first, second = "Creature-0-1-2-3-81171-", "Creature-0-1-2-3-85715-"
+    nativeFishing = false
+    for i, changed in ipairs({ "LOOT_SLOT_CHANGED", "LOOT_SLOT_CLEARED" }) do
+        account.acquisitionAttempts, lootSource, itemLink = {}, nil, nil
+        event("LOOT_READY", true)
+        if i == 1 then receipt(env.LOOT_ITEM_SELF) end
+        lootSource, itemLink = first .. "00000001" .. i, link(46109)
+        event(changed, 1)
+        event(changed, 1)
+        if i == 2 then receipt(env.LOOT_ITEM_SELF) end
+        equal(count(garrisonKey), 3 + i, "late cavedweller autoloot counts before any window or close")
+        equal(count(ridingKey), 3 + i, "the same late corpse advances Riding Turtle once")
+        expectAward(3 + i, garrisonKey)
+        event("LOOT_CLOSED")
+    end
+
+    account.acquisitionAttempts, lootSource, itemLink = {}, first .. "000000013", link(100)
+    event("LOOT_READY", true)
+    lootSource, itemLink = second .. "000000014", link(46109)
+    event("LOOT_SLOT_CHANGED", 1)
+    receipt(env.LOOT_ITEM_SELF)
+    equal(count(garrisonKey), 7, "two different cavedwellers supply independent attempts")
+    expectAward(7, garrisonKey)
+    event("LOOT_CLOSED")
+
+    account.acquisitionAttempts, lootSource, itemLink = {}, first .. "000000015", nil
+    event("LOOT_READY", true)
+    lootSource, itemLink = nil, link(46109)
+    event("LOOT_SLOT_CLEARED", 1)
+    receipt(env.LOOT_ITEM_SELF)
+    expectAward(8, garrisonKey)
+    event("LOOT_CLOSED")
+
+    account.acquisitionAttempts = {}
+    lootSource = { first .. "000000016", 1, second .. "000000017", 1 }
+    event("LOOT_READY", true)
+    receipt(env.LOOT_ITEM_SELF)
+    event("LOOT_CLOSED")
+    equal(count(garrisonKey), 10, "two sources in one slot can still grant two attempts")
+    equal(probe.acquisitionAttempts(fishingKey), nil, "a shared slot cannot identify the winning corpse")
+
+    lootSource = first .. "000000018"
+    event("LOOT_READY", true)
+    lootSource = second .. "000000019"
+    event("LOOT_SLOT_CHANGED", 1)
+    receipt(env.LOOT_ITEM_SELF)
+    event("LOOT_CLOSED")
+    equal(probe.acquisitionAttempts(fishingKey), nil, "two matching item sources cannot select a winning corpse")
+
+    lootSource = first .. "000000020"
+    event("LOOT_READY", true)
+    event("LOOT_CLOSED")
+    local original = count(garrisonKey)
+    lootSource, itemLink = second .. "000000021", link(100)
+    event("LOOT_READY", true)
+    event("LOOT_CLOSED")
+    clock = clock + 5
+    probe.resetAttemptStageSession()
+    lootSource, itemLink = first .. "000000020", link(46109)
+    event("LOOT_READY", true)
+    receipt(env.LOOT_ITEM_SELF)
+    equal(count(garrisonKey), original + 1, "reopening after full bags does not grant another roll")
+    expectAward(original, garrisonKey)
+    event("LOOT_CLOSED")
+
+    account.acquisitionAttempts, lootSource, itemLink = {}, nil, nil
+    event("LOOT_READY", true)
+    receipt(env.LOOT_ITEM_SELF)
+    clock = clock + 5
+    lootSource, itemLink = first .. "000000022", link(46109)
+    event("LOOT_SLOT_CHANGED", 1)
+    event("LOOT_CLOSED")
+    equal(probe.acquisitionAttempts(fishingKey), nil, "an expired personal receipt cannot be assigned to later autoloot")
+
+    lootSource, itemLink, nativeFishing = nil, nil, true
+    event("UNIT_SPELLCAST_CHANNEL_START", "player", "Cast-late-pool", 131474)
+    event("LOOT_READY", true)
+    itemLink = link(46109)
+    event("LOOT_SLOT_CHANGED", 1)
+    receipt(env.LOOT_ITEM_SELF)
+    event("LOOT_CLOSED")
+    expectAward(9, fishingKey)
     print("PawAtlas Sea Turtle passed: distinct sources, both cavedwellers, corpse deduplication and confirmed route receipts")
 end
 
@@ -5418,13 +6890,18 @@ do
         [5] = { id = 5, name = "Tracked reward", indexed = true },
         [6] = { id = 6, name = "Same event reward", indexed = true },
     }
+    local rift = { [1777] = true, [1778] = true, [1779] = true, [1781] = true, [1782] = true, [1783] = true }
+    for id in pairs(rift) do catalog[id] = { id = id, name = "Rift " .. id, indexed = true } end
+    local owned, awards, clock = { [3] = true, [1777] = true }, {}, 1000
     local display, brokerFrame, popup, bossSource, bossSnapshot, journalRetry
     local active, cold, journalAttempts = "personal", true, 0
     local timers = {}
     local env = setmetatable({
         MountAtlasAccountDB = { settings = saved },
+        GetServerTime = function() return clock end,
         C_MountJournal = { GetMountInfoByID = function(id)
-            return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, id == 3
+            if owned[id] == "unknown" then return end
+            return nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, owned[id] == true
         end },
         LibStub = function()
             return { NewDataObject = function(_, _, data) display = data; return data end }
@@ -5433,7 +6910,12 @@ do
             brokerFrame = setmetatable({ events = {} }, { __index = frame })
             return brokerFrame
         end,
-        UIParent = { CreateFontString = function() return { Hide = function() end } end },
+        UIParent = {
+            GetWidth = function() return 1280 end, GetEffectiveScale = function() return 1 end,
+            CreateFontString = function()
+                return { Hide = function() end, SetText = function() end, GetStringWidth = function() return 180 end }
+            end,
+        },
         GameTooltip = { IsOwned = function() return false end },
         C_Timer = { After = function(_, callback) timers[#timers + 1] = callback end,
             NewTimer = function(_, callback)
@@ -5457,16 +6939,18 @@ do
             return { id = id, name = base.name, planRoute = route }
         end,
         refreshPlanSnapshot = function() bossSnapshot = bossSource ~= nil end,
-        createExpeditionWindow = function()
+        createExpeditionWindow = function(_, selectTarget)
             local function noop() end
-            popup = { events = {}, SetFrameStrata = noop, ClearAllPoints = noop, SetPoint = noop,
+            popup = { events = {}, selectTarget = selectTarget, SetFrameStrata = noop, ClearAllPoints = noop, SetPoint = noop,
                 setResizeFromTop = noop, GetName = function() return "TestBroker" end,
                 HookScript = function(self, event, callback) self[event] = callback end,
                 SetScript = function(self, event, callback) self[event] = callback end,
                 Hide = function(self) self.shown = false; self:OnHide() end,
                 IsMouseOver = function(self) return self.hover end,
                 IsShown = function(self) return self.shown end, Show = function(self) self.shown = true end,
-                refresh = function(self, _, mounts) self.checked = mounts[1].indexed and bossSnapshot end }
+                refresh = function(self, profileID, mounts)
+                    self.profileID, self.checked = profileID, mounts[1].indexed and bossSnapshot
+                end }
             return setmetatable(popup, { __index = frame })
         end,
         eventSourceForMount = function() end,
@@ -5474,6 +6958,7 @@ do
         updateExpeditionAutoHeight = function() end,
         isPlanned = function(mount, id) return planned[id][1].id == mount.id end,
         mountByID = function(id) return catalog[id] end,
+        acquisitionAttempts = function(key) return awards[key] end,
         resolveJournalMount = function(id)
             if id == 1 then return bossSource end
             equal(id, 4, "resolve only the credited journal-only mount")
@@ -5487,14 +6972,25 @@ do
         planTargetSummary = function(mount, stage)
             if mount.id == 312 then return { attempts = stage == "mount:312" and 7 or 10 } end
             if mount.id == 2 then return { collected = 2, required = 5 } end
-            if mount.id == 3 then return { attempts = 9, cumulative = .25 } end
+            if mount.id == 3 or mount.id == 6 then return { attempts = 9, cumulative = .25 } end
             if mount.id == 4 and mount.indexed then return { attempts = 0 } end
         end,
     }
     probe.ui.mint = { 0, 1, 0 }
+    probe.ui.gold, probe.ui.muted = { .92, .76, .44 }, { .635, .694, .737 }
+    probe.sourceInlineLinks = function(text) return text end
+    local function tooltipRows()
+        local rows = {}
+        display.OnTooltipShow({
+            GetEffectiveScale = env.UIParent.GetEffectiveScale,
+            AddLine = function(_, text, r) rows[#rows + 1] = { text = text, red = r } end,
+        })
+        return rows
+    end
     probe.ui.probabilityColor = function() return probe.ui.paper end
     probe.ui.probabilityText = function(value) return ("%g %%"):format(value * 100) end
     local function login()
+        withLocale(probe)
         setfenv(assert(loadfile("UI/Broker.lua")), env)("PawAtlas", probe)
         brokerFrame.onEvent(brokerFrame, "PLAYER_ENTERING_WORLD")
         refresh()
@@ -5502,6 +6998,7 @@ do
 
     login()
     equal(display.text, "PawAtlas", "plan and legacy profile targets do not imply the latest event")
+    equal(tooltipRows()[3].text, probe.L("UI_CHOOSE_TARGET_HINT"), "no mode or spacer without a target")
     local owner = { GetTop = function() end, GetBottom = function() end, GetLeft = function() end,
         IsMouseOver = function(self) return self.hover end }
     probe.openBrokerTargetMenu(owner)
@@ -5537,9 +7034,10 @@ do
     refresh()
     equal(saved.brokerLastMountID, 5, "a shared credit selects by mount ID")
     equal(display.text, "PawAtlas", "a target without stats uses the neutral label")
+    probe.recordBrokerAttempt(5)
     probe.recordBrokerAttempt(6)
     probe.recordBrokerAttempt(3)
-    equal(saved.brokerLastMountID, 3, "same-frame credits are saved in event order before redraw")
+    equal(saved.brokerLastMountID, 6, "same-frame credits keep the last missing mount before redraw")
     refresh()
     equal(display.text, "Попытки: 9  25 %", "the bar shows attempts and chance without the mount name")
     active = "shared"
@@ -5580,7 +7078,7 @@ do
     equal(display.text, "Попытки: 2", "the bar shows the anniversary attempt")
     login()
     equal(display.text, "Попытки: 2", "the seasonal source survives reload")
-    probe.recordBrokerAttempt(3)
+    probe.recordBrokerAttempt(5)
     refresh()
     equal(saved.brokerLastAnniversaryNPC, nil, "the next ordinary attempt clears the seasonal source")
     catalog[312] = { id = 312, indexed = true, name = "Sea Turtle" }
@@ -5590,14 +7088,164 @@ do
     login()
     equal(display.text, "Попытки: 7", "the credited stage survives reload")
     planned.shared[1] = catalog[312]
-    saved.brokerTargetMode, saved.brokerMountID = "manual", 312
     probe.queuePlanBrokerRefresh()
     refresh()
+    probe.openBrokerTargetMenu(owner)
+    popup:selectTarget(catalog[312])
+    refresh()
     equal(display.text, "Попытки: 10", "manual selection uses the mount's combined count")
-    probe.recordBrokerAttempt(3)
+    local manual = tooltipRows()
+    equal(manual[3].text, "Sea Turtle", "the mode follows the name")
+    equal(manual[4].text:match("|t (.+)$"), "Цель закреплена", "pinning shows manual mode")
+    equal(manual[4].red, probe.ui.gold[1], "the pinned mode is gold")
+    equal(manual[6].text, "Попытки: 10", "the existing summary follows the spacer")
+    popup:selectTarget(catalog[312])
+    refresh()
+    local automatic = tooltipRows()
+    equal(automatic[3].text, manual[3].text, "the last credit can be the pinned mount itself")
+    equal(automatic[4].text:match("|t (.+)$"), "Последняя попытка", "selecting again restores automatic mode")
+    equal(automatic[4].red, probe.ui.muted[1], "the automatic mode is muted")
+    equal(automatic[6].text, "Попытки: 7", "unpinning restores the credited stage")
+    equal(#automatic, #manual, "switching modes does not append another label")
+    probe.recordBrokerAttempt({ [3] = true, [6] = true }, "ACHIEVEMENT_EARNED")
     refresh()
     equal(saved.brokerLastAttemptStage, nil, "an unrelated credit clears the saved stage")
-    print("PawAtlas Broker passed: global credit, event order, reload, cold journal and manual override")
+    equal(tooltipRows()[6].text, probe.L("UI_ACHIEVEMENT"), "the condition follows the missing reward")
+
+    planned.shared[1] = catalog[1782]
+    probe.queuePlanBrokerRefresh()
+    probe.recordBrokerAttempt(rift)
+    refresh()
+    equal(saved.brokerLastMountID, 1778, "skip the owned Alliance gryphon without preferring the planned reward")
+    owned[1778] = "unknown"
+    probe.recordBrokerAttempt(rift)
+    refresh()
+    equal(saved.brokerLastMountID, 1779, "a missing mount takes precedence over a cold journal row")
+    planned.shared[1] = catalog[312]
+    probe.queuePlanBrokerRefresh()
+    for id in pairs(rift) do owned[id] = true end
+    probe.recordBrokerAttempt({ [312] = "mount:312" })
+    probe.onCardAttempt = function(ids) cardCredits = ids end
+    probe.recordBrokerAttempt(rift)
+    refresh()
+    equal(cardCredits, rift, "the card receives the complete batch even if every reward is owned")
+    equal(display.text, "Попытки: 7", "an all-owned batch preserves the previous stage")
+
+    owned[1777] = "unknown"
+    probe.recordBrokerAttempt(1777)
+    refresh()
+    equal(saved.brokerLastMountID, 312, "an unknown candidate keeps the last confirmed target")
+    owned[1777] = true
+    assert(journalRetry, "the existing retry also checks ownership")()
+    refresh()
+    equal(display.text, "Попытки: 7", "a late owned result cannot erase the previous stage")
+    for id in pairs(rift) do owned[id] = "unknown" end
+    probe.recordBrokerAttempt(rift)
+    refresh()
+    equal(display.text, "Попытки: 7", "the whole cold batch waits without displacing the current target")
+    owned[1777], owned[1778] = true, false
+    brokerFrame.onEvent(brokerFrame, "MOUNT_JOURNAL_SEARCH_UPDATED")
+    refresh()
+    equal(saved.brokerLastMountID, 1778, "resolving a cold batch considers more than the lowest ID")
+    owned[1778] = "unknown"
+    probe.recordBrokerAttempt(rift)
+    refresh()
+    probe.recordBrokerAttempt({ [312] = "mount:312" })
+    refresh()
+    for id in pairs(rift) do owned[id] = true end
+    owned[1778] = false
+    probe.queuePlanBrokerRefresh()
+    refresh()
+    equal(display.text, "Попытки: 7", "a late journal response cannot override a newer credit")
+
+    owned[1777] = "unknown"
+    awards["mount:1777"] = { confirmedLoot = true, attempts = 8, time = clock }
+    probe.recordBrokerAward(1777, awards["mount:1777"])
+    probe.recordBrokerAttempt(1777)
+    refresh()
+    equal(display.text, "Попытки: 7", "unknown ownership alone cannot confirm a win")
+    owned[1777] = true
+    brokerFrame.onEvent(brokerFrame, "MOUNT_JOURNAL_SEARCH_UPDATED")
+    refresh()
+    equal(display.text, "Попытки: 7", "a repeat drop stays hidden after the journal confirms ownership")
+    assert(not journalRetry and not brokerFrame.events.MOUNT_JOURNAL_SEARCH_UPDATED)
+    owned[1778] = "unknown"
+    awards["mount:1778"] = { confirmedLoot = true, attempts = 15, time = clock }
+    probe.recordBrokerAward(1778, awards["mount:1778"])
+    probe.recordBrokerAttempt(1778)
+    refresh()
+    owned[1778] = false
+    brokerFrame.onEvent(brokerFrame, "MOUNT_JOURNAL_SEARCH_UPDATED")
+    refresh()
+    equal(display.text, "Получен с 15-й попытки", "a late missing result confirms the award before learning")
+
+    popup:selectTarget(catalog[312])
+    brokerFrame.onEvent(brokerFrame, "NEW_MOUNT_ADDED", 1782)
+    refresh()
+    clock = clock + 1
+    local won = { confirmedLoot = true, source = "riftFinal", attempts = 14, totalAttempts = 16, time = clock }
+    awards["mount:1782"] = won
+    probe.recordBrokerAward(1782, won)
+    cardCredits = nil
+    probe.recordBrokerAttempt(rift)
+    refresh()
+    equal(cardCredits, rift, "a winning batch also reaches the open card")
+    equal(display.text, "Попытки: 10", "a manual pin still takes precedence over the new award")
+    popup:selectTarget(catalog[312])
+    refresh()
+    equal(display.text, "Получен с 16-й попытки", "unpinning restores the winning total even after a shared credit")
+    local awarded = tooltipRows()
+    equal(awarded[3].text, "Rift 1782", "the awarded mount can already be learned")
+    equal(awarded[6].text, display.text, "the tooltip shows the same award instead of ordinary statistics")
+    equal(awarded[7].text, " ", "no chance follows a winning attempt")
+    login()
+    equal(display.text, "Получен с 16-й попытки", "the last confirmed win survives reload")
+    owned[1782] = false
+    login()
+    equal(display.text, "Получен с 16-й попытки", "a confirmed award also survives reload before learning")
+    probe.recordBrokerAttempt({ [1777] = "mount:1777", [1778] = "mount:1778" })
+    refresh()
+    equal(saved.brokerLastAttemptStage, "mount:1778", "a later credit selects the missing reward's own stage")
+    equal(tooltipRows()[3].text, "Rift 1778", "an earlier win cannot override the next credit")
+
+    awards["mount:3"] = { confirmedLoot = true, attempts = 9, time = clock }
+    saved.brokerLastMountID, saved.brokerLastAttemptStage = 3, nil
+    login()
+    equal(display.text, "PawAtlas", "old ownership and a historical receipt do not imply a new win")
+    equal(saved.brokerLastMountID, 3, "hiding an old collected target preserves its saved history")
+    brokerFrame.onEvent(brokerFrame, "NEW_MOUNT_ADDED", 3)
+    refresh()
+    clock = clock + 3600
+    awards["mount:3"] = { confirmedLoot = true, attempts = 10, time = clock }
+    probe.recordBrokerAward(3, awards["mount:3"])
+    probe.recordBrokerAttempt(3)
+    refresh()
+    equal(display.text, "PawAtlas", "an old learn event cannot authorize a repeat drop")
+    probe.recordBrokerAttempt(6)
+    owned[6] = true
+    awards["mount:6"] = { confirmedLoot = true, attempts = 9, time = clock }
+    probe.recordBrokerAward(6, awards["mount:6"])
+    brokerFrame.onEvent(brokerFrame, "NEW_MOUNT_ADDED", 6)
+    refresh()
+    equal(display.text, "Получен с 9-й попытки", "a delayed learn event confirms the winning roll after ownership flipped")
+    awards["mount:6"] = nil
+    probe.queuePlanBrokerStatsRefresh()
+    refresh()
+    equal(display.text, "PawAtlas", "clearing history also clears the winning display")
+    equal(saved.brokerLastCondition, nil, "another receipt cannot revive the cleared award")
+    brokerFrame.onEvent(brokerFrame, "NEW_MOUNT_ADDED", 5)
+    owned[5] = true
+    refresh()
+    awards["mount:5"] = { confirmedLoot = true, attempts = 12, time = clock + 10 }
+    probe.recordBrokerAward(5, awards["mount:5"], clock)
+    refresh()
+    equal(display.text, "Получен с 12-й попытки", "a delayed count uses the time of the personal receipt")
+    owned[1777] = "unknown"
+    probe.recordBrokerAttempt(1777)
+    refresh()
+    login()
+    equal(display.text, "Получен с 12-й попытки", "reload keeps the last confirmed result during an unresolved credit")
+    print("PawAtlas Broker passed: missing rewards, event order, wins, reload, cold journal and manual override")
 end
 
 do
@@ -5651,7 +7299,8 @@ do
         end,
         getLocale = function() return "ruRU" end,
         recordImportedAttempt = function() error("anniversary attempts cannot debit Rarity imports") end }
-    for _, file in ipairs({ "Data/JournalData.lua", "Data/LootSources.lua", "Data/QuestSources.lua",
+    withLocale(probe)
+    for _, file in ipairs({ "Data/JournalData.lua", "Data/ReferenceNames.lua", "Data/LootSources.lua", "Data/QuestSources.lua",
         "Core/Tracking.lua", "Core/AttemptStages.lua" }) do
         setfenv(assert(loadfile(file)), env)("PawAtlas", probe)
     end
@@ -5806,10 +7455,9 @@ do
     personal[57651] = true
     local references = { getLocale = GetLocale }
     assert(loadfile("Core/SourceDetails.lua"))("PawAtlas", references)
-    local english, translations, lines
+    local english, lines
     local probe = {
-        addTranslations = function(_, entries) translations = entries end,
-        L = function(key, ...) return string.format(english and translations[key] or key, ...) end,
+        getLocale = function() return english and "enUS" or "ruRU" end,
         questAcquisitionChains = { [1639] = yasha },
         questMountRewards = { { quests = { { id = shared }, { id = repeatable } } } },
         forEachMountGuideReference = references.forEachMountGuideReference,
@@ -5866,7 +7514,8 @@ do
     local function event(name, ...)
         if listener.events[name] then listener.onEvent(listener, name, ...) end
     end
-    for _, path in ipairs({ "Locales/enUS_UI.lua", "UI/Theme.lua", "UI/MountGuide.lua" }) do
+    withLocale(probe)
+    for _, path in ipairs({ "UI/Theme.lua", "UI/MountGuide.lua" }) do
         setfenv(assert(loadfile(path)), env)("PawAtlas", probe)
     end
     local function markText(section, personalMark)

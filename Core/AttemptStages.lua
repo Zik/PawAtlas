@@ -3,17 +3,17 @@ local events = CreateFrame("Frame")
 local stages, bags, pendingUses, itemSpells = {}, {}, {}, {}
 local changedBag, recheckAllBags
 local unconfirmedBags = {}
-local stagesByMethod, npcStages, specialSpells = {}, {}, {}
+local stagesByMethod, npcStages, specialSpells, mouseoverStages = {}, {}, {}, {}
 local encounterStages, useStages, mapVisits, gossipStages, archaeologyRaces = {}, {}, {}, {}, {}
-local objectNodes = {}
+local objectNodes, nodes = {}, { dreamseeds = {}, linked = {}, rewardWindow = 900 }
 local lootQuests = {}
 local courser = {}
 local timeRifts = { container = 207583, byInstance = {}, byItem = {}, receiptWindow = 3 }
 local unresolvedItemSpells = {}
-local acquisitionItems, collectionReceipts, prerequisiteOwners = {}, {}, {}
+local acquisitionItems, collectionReceipts, prerequisiteOwners, uniqueNPCItems = {}, {}, {}, {}
 local mountsByID = {}
 local interactions, archaeology, visits, gossipOpen = {}, {}, {}, {}
-local ready, lootCounted, itemLootUntil, enteredWorld = false, false, 0, false
+local ready, countedCatch, itemLootUntil, enteredWorld = false, nil, 0, false
 local itemLootOpen, itemLootSettled = false, false
 local cast, lastNode, openingHover, notificationGuard
 local creatureLoot
@@ -25,6 +25,7 @@ local lootChat, lootChatOpen = {}, false
 local queueLootChat
 local pendingAcquisitions = {}
 local pendingMountDrops = {}
+local recentMountRolls, lootReceiptWindow = {}, 20
 local statisticRolls, bonusRolls = {}, {}
 local statisticReceiptWindow = 21 -- Includes Tracking's final statistic retry at 20s.
 local lastLootPrune, lastCollectionPrune = 0, 0
@@ -38,13 +39,6 @@ for _, definitions in pairs(atlas.attemptStages or {}) do
         atlas.killStatistics[definition.key] = definition.statisticId
     end
 end
-
-atlas.addTranslations("enUS", {
-    ["PawAtlas: {название} — попытка {попытки} · вероятность за попытки: {вероятность}"] =
-        "PawAtlas: {mount} — attempt {attempts} · probability across attempts: {probability}",
-    ["PawAtlas: {название} — попытка {попытки}"] = "PawAtlas: {mount} — attempt {attempts}",
-    ["<0,01%"] = "<0.01%",
-})
 
 local function readable(v)
     return not (issecretvalue and issecretvalue(v))
@@ -570,10 +564,10 @@ function atlas.rewardChanceEligible(mount, vendorRoute)
     local direct = false
     for line in (source .. "\n"):gmatch("(.-)\n") do
         local label = line:match("^%s*([^:]+):")
-        label = label and label:match("^%s*(.-)%s*$")
+        label = atlas.sourceHeading(label and label:match("^%s*(.-)%s*$"))
         if label == "Источник" or label == "Добыча" or label == "Drop" or label == "Source"
             or label == "Сокровище" or label == "Treasure" then return true end
-        local bare = line:match("^%s*(.-)%s*$")
+        local bare = atlas.sourceHeading(line:match("^%s*(.-)%s*$"))
         local profession = label == "Профессия" or label == "Profession" or bare == "Профессия" or bare == "Profession"
         if (directRewardLabels[label] or directRewardLabels[bare] or bare == "Паладин" or bare == "Paladin")
             and not (profession and randomProfession) then direct = true end
@@ -692,21 +686,37 @@ function atlas.captureMountAcquisition(mount)
     return atlas.acquisitionAttempts(key)
 end
 
-local function rememberLootAcquisition(key, attempts, item, time, confirmed, island, source, totalAttempts, route)
+local function brokerAward(id, key, record, receipt)
+    local reward = acquisitionReward(record.routeKey or key)
+    if not reward or reward.item ~= record.item or reward.method == "COLLECTION"
+        or reward.rate == 1 or reward.raidLoot or (atlas.guaranteedRewards and atlas.guaranteedRewards[id])
+        or record.source == "rarity" or record ~= atlas.acquisitionAttempts(key) then return end
+    -- Ordinary loot can fall back to a lifetime total. Only a recent credit can
+    -- identify its roll. Paired chests, statistics and routed rewards already do.
+    if receipt.waitForLootCount and not receipt.bossReward and (recentMountRolls[id] or 0) <= now()
+        and not (record.islandProgress and (recentMountRolls.island or 0) > now()) then return end
+    local owners = prerequisiteOwners[record.item]
+    if not (owners and owners[id] ~= nil) and atlas.mountDropID(record.item) == id then
+        atlas.recordBrokerAward(id, record, receipt.brokerReceiptTime)
+    end
+end
+
+local function rememberLootAcquisition(key, attempts, receipt, confirmed, island, source, totalAttempts, route)
+    local item = receipt.item
     local id = tonumber(key:match("^mount:(%d+)$"))
     local drop = id and pendingMountDrops[id]
     if confirmed and drop and drop.waitForJournal and drop.item == item then
         -- Hold the exact roll, not a later live count, until ownership is readable.
         drop.settle = function()
-            rememberLootAcquisition(key, attempts, item, time, confirmed, island, source, totalAttempts, route)
+            rememberLootAcquisition(key, attempts, receipt, confirmed, island, source, totalAttempts, route)
         end
         return
     end
     local previous = id and atlas.acquisitionAttempts(key)
-    local record = atlas.rememberAcquisition(key, attempts, item, time, confirmed, island, source, totalAttempts, route)
-    if id and confirmed and record and record ~= previous and record.confirmedLoot and record.item == item
-        and atlas.announceMountLootAward then
-        atlas.announceMountLootAward(id, item)
+    local record = atlas.rememberAcquisition(key, attempts, item, receipt.time, confirmed, island, source, totalAttempts, route)
+    if id and confirmed and record and record ~= previous and record.confirmedLoot and record.item == item then
+        if atlas.recordBrokerAward then brokerAward(id, key, record, receipt) end
+        if atlas.announceMountLootAward then atlas.announceMountLootAward(id, item) end
     end
     return record
 end
@@ -720,7 +730,7 @@ local function rememberReceivedAcquisition(key, attempts, pending)
         attempts, cumulative, perAttempt = atlas.islandExpeditionProgress({ id = id })
         islandProgress = { cumulative = cumulative, perAttempt = perAttempt }
     end
-    rememberLootAcquisition(key, attempts, pending.item, pending.time, pending.confirmedLoot, islandProgress)
+    rememberLootAcquisition(key, attempts, pending, pending.confirmedLoot, islandProgress)
 end
 
 -- The loot window can precede ENCOUNTER_END. A personal receipt belongs
@@ -754,13 +764,15 @@ local function settleNPCItemReceipt(key, loot)
             if otherKey ~= key and other.confirmedSource == loot.confirmedSource then return end
         end
         local receipts = npcItemLoot.routeReceipts
-        loot.receipt = receipts and receipts[loot.confirmedSource]
+        local receipt = receipts and receipts[loot.confirmedSource]
+        if receipt and not lootChatOpen and receipt.expires <= now() then return end
+        loot.receipt = receipt
     end
     if loot.receipt and loot.attempts and not loot.ambiguous then
         local reward, id = acquisitionReward(key)
         if reward and reward.requiresLootSource then
             local receipt = loot.receipt
-            rememberLootAcquisition("mount:" .. id, loot.attempts, receipt.item, receipt.time, true, nil, nil, nil, key)
+            rememberLootAcquisition("mount:" .. id, loot.attempts, receipt, true, nil, nil, nil, key)
             return
         end
         rememberReceivedAcquisition(key, loot.attempts, loot.receipt)
@@ -768,6 +780,7 @@ local function settleNPCItemReceipt(key, loot)
 end
 
 function atlas.settleIslandExpeditionAcquisitions(map)
+    recentMountRolls.island = now() + lootReceiptWindow
     for key, pending in pairs(pendingAcquisitions) do
         if pending.islandMap == map then
             if pending.expires > now() then rememberReceivedAcquisition(key, nil, pending) end
@@ -838,7 +851,7 @@ local function waitingForContainer(key, awaitBagUpdate)
 end
 
 function atlas.hasPendingNodeLoot()
-    return cast ~= nil and cast.pendingNodes ~= nil and not cast.lootHasSource and not lootCounted
+    return cast ~= nil and cast.pendingNodes ~= nil and not cast.lootHasSource and not cast.countedNodes
 end
 
 function atlas.mountLootAttemptsPending(id)
@@ -1045,6 +1058,17 @@ local function onPersonalLootToast(item)
     end
 end
 
+local function settleNodeReceipt(key, loot)
+    if loot.saved then
+        if not loot.linked or loot.saved.expires <= serverTime() then return end
+        local rewards = loot.namedRolls or loot.opening.character.dreamseedRewards
+        if type(rewards) == "table" and rewards[loot.receipt.item] == loot.saved then rewards[loot.receipt.item] = nil end
+        loot.saved = nil
+    end
+    if loot.opening and not loot.attempts then nodes.credit(loot.opening)
+    else settleNPCItemReceipt(key, loot) end
+end
+
 local function onItemReceived(message, lineID)
     if not readable(message) or type(message) ~= "string" then return end
     local selfPrefix = false
@@ -1092,19 +1116,25 @@ local function onItemReceived(message, lineID)
         elseif owner.node then
             -- Manual looting can leave the window open long past the generic
             -- receipt timer. Keep this receipt with its own opening instead.
-            local reserved = cast and cast.pendingNodes and cast.pendingNodes[owner.node]
-            local recent = not (npcItemLoot.closed and cast) and npcItemLoot.expires and npcItemLoot.expires > now()
-            local loot = reserved or (lootChatOpen or recent) and npcItemLoot.items[key]
-            if firstReceipt and quantity and not loot and not itemLootOpen and not lootCounted
-                and not (cast and cast.lootHasSource) then
+            local reserved = atlas.hasPendingNodeLoot() and cast.pendingNodes[owner.node]
+            local loot
+            if owner.node.dreamseed then
+                loot = nodes.receipt(owner.node, reserved)
+            else
+                local recent = not (npcItemLoot.closed and cast) and npcItemLoot.expires and npcItemLoot.expires > now()
+                loot = reserved or (lootChatOpen or recent) and npcItemLoot.items[key]
+            end
+            if firstReceipt and quantity and not loot and not itemLootOpen and not countedCatch and not next(interactions)
+                and not (nodes.hasSource and (lootChatOpen or nodes.sourceUntil > now()))
+                and not (owner.node.dreamseed and nodes.recent and nodes.recent.expires > now()) then
                 -- Autoloot chat can precede the first loot event by a frame.
-                loot = { expires = now() + .1 }
+                loot = { expires = now() + .1, manual = lootChatOpen }
                 npcItemLoot.earlyNodes = npcItemLoot.earlyNodes or {}
                 npcItemLoot.earlyNodes[owner.node] = loot
             end
-            if firstReceipt and quantity and loot and not loot.receipt then
+            if quantity and loot and not loot.receipt and (firstReceipt or loot.linked and receipt) then
                 loot.receipt = { item = item, time = serverTime(), confirmedLoot = true }
-                settleNPCItemReceipt(key, loot)
+                settleNodeReceipt(key, loot)
             end
         elseif owner.requiresLootSource then
             if firstReceipt and quantity and not itemLootOpen and (lootChatOpen or npcItemLoot.expires and npcItemLoot.expires > now()) then
@@ -1116,7 +1146,7 @@ local function onItemReceived(message, lineID)
             end
         elseif owner.npcUnique then
             npcReceipts = npcReceipts or {}
-            local loot = npcItemLoot.items[key]
+            local loot = npcItemLoot.items[key] or npcItemLoot.unresolved and npcItemLoot.unresolved[key]
             if firstReceipt and quantity and loot and not loot.receipt and not loot.ambiguous
                 and (lootChatOpen or npcItemLoot.expires > now()) then
                 loot.receipt = { item = item, time = serverTime(), confirmedLoot = true }
@@ -1126,16 +1156,17 @@ local function onItemReceived(message, lineID)
         elseif not owner.required and not waiting and not pendingAcquisitions[key] then
             -- Inventory and collection events can run before the delayed count.
             pendingAcquisitions[key] = { item = item, waitForLootCount = true,
+                brokerReceiptTime = quantity and id and serverTime() or nil,
                 bossReward = quantity and id and atlas.pendingBossReward and atlas.pendingBossReward(id),
                 islandMap = quantity ~= nil and island and itemLootUntil <= now()
                     and atlas.pendingIslandExpeditionMap and atlas.pendingIslandExpeditionMap() or nil,
-                confirmedLoot = quantity ~= nil, expires = now() + 20 }
+                confirmedLoot = quantity ~= nil, expires = now() + lootReceiptWindow }
         elseif (owner.required or waiting) and (pendingMountDrops[id] or not atlas.acquisitionAttempts(key)) then
             local count = owner.mount and atlas.kills(owner.mount) or total(key)
             if number(count) and (count > 0 or waiting) then
                 pendingAcquisitions[key] = { item = item, required = owner.required, attempts = count,
                     minimumAttempts = waiting and count + 1 or nil,
-                    confirmedLoot = quantity ~= nil, time = serverTime(), expires = now() + 20 }
+                    confirmedLoot = quantity ~= nil, time = serverTime(), expires = now() + lootReceiptWindow }
             end
         end
     end
@@ -1170,11 +1201,11 @@ local function onItemReceived(message, lineID)
 end
 
 function atlas.defaultChatMessageFormat()
-    return atlas.L("PawAtlas: {название} — попытка {попытки} · вероятность за попытки: {вероятность}")
+    return atlas.L("CHAT_ATTEMPT_WITH_PROBABILITY")
 end
 
 function atlas.defaultMountCollectionMessageFormat()
-    return atlas.L("PawAtlas: {название} получен! Попытка №{попытки}.")
+    return atlas.L("SETTINGS_COLLECTED_WITH_ATTEMPTS")
 end
 
 local function attemptItemTexture(item)
@@ -1196,7 +1227,7 @@ end
 local function chatProbability(cumulative, perAttempt)
     local probabilityText = "—"
     if number(cumulative) then
-        if cumulative > 0 and cumulative < .00005 then probabilityText = atlas.L("<0,01%")
+        if cumulative > 0 and cumulative < .00005 then probabilityText = atlas.L("CHAT_PROBABILITY_BELOW_THRESHOLD")
         elseif cumulative >= .99995 and (cumulative < 1 or (number(perAttempt) and perAttempt < 1)) then probabilityText = "<100%"
         else
             probabilityText = string.format("%.2f", cumulative * 100)
@@ -1218,7 +1249,7 @@ function atlas.formatAttemptMessage(name, attempts, cumulative, perAttempt, item
     local template = templateOverride ~= nil and templateOverride or (settings and settings.chatMessageFormat)
     local default = atlas.defaultChatMessageFormat()
     if type(template) ~= "string" or template == "" then template = default end
-    if not number(cumulative) and template == default then template = atlas.L("PawAtlas: {название} — попытка {попытки}") end
+    if not number(cumulative) and template == default then template = atlas.L("CHAT_ATTEMPT") end
     local itemName, count = attemptItemIcon(attemptItemTexture(item)) .. tostring(name or "—"), tostring(attempts or 0)
     return fillChatTokens(template, itemName, count, chatProbability(cumulative, perAttempt))
 end
@@ -1229,7 +1260,7 @@ function atlas.formatMountCollectionMessage(name, attempts, cumulative, perAttem
     local default = atlas.defaultMountCollectionMessageFormat()
     if type(template) ~= "string" or not template:find("%S") then template = default end
     local known = number(attempts) and attempts >= 1 and attempts == math.floor(attempts)
-    if not known and template == default then template = atlas.L("PawAtlas: {название} получен!") end
+    if not known and template == default then template = atlas.L("SETTINGS_COLLECTED_MESSAGE") end
     return fillChatTokens(template, tostring(name or "—"), known and tostring(attempts) or "—",
         chatProbability(cumulative, perAttempt))
 end
@@ -1445,6 +1476,7 @@ local function mountAttemptMessage(mount, savedAttempts)
 end
 
 function atlas.notifyMountAttempt(mount, fromCreatureLoot)
+    recentMountRolls[mount.id] = now() + lootReceiptWindow
     if notificationGuard or not attemptChatEnabled() or uncollected(mount.id) == false then return end
     -- The attempt is already saved. Keep its total while journal data loads.
     local deliver = mountAttemptMessage(mount)
@@ -1544,11 +1576,12 @@ local function cooldownAvailable(character, definition)
     return false
 end
 
-local function nodeLootRecord(variant)
-    local reserved = cast and cast.pendingNodes and cast.pendingNodes[variant]
+local function nodeLootRecord(variant, pending)
+    local reserved = pending and pending[variant]
     if reserved then return reserved end
     local early = npcItemLoot.earlyNodes and npcItemLoot.earlyNodes[variant]
-    return early and early.expires > now() and early or {}
+    if early then npcItemLoot.earlyNodes[variant] = nil end
+    return early and (early.manual and lootChatOpen or early.expires > now()) and early or {}
 end
 
 local function increment(entry, variant, amount, credited, character, fromLoot, loot, silent, covered)
@@ -1579,6 +1612,7 @@ local function increment(entry, variant, amount, credited, character, fromLoot, 
         end
     end
     if definition.cooldownSeconds then character.stageCooldowns[definition.key] = serverTime() + definition.cooldownSeconds end
+    if id then recentMountRolls[id] = now() + lootReceiptWindow end
     if credited or atlas.recordBrokerAttempt then
         local targets = credited or {}
         for mountID in pairs(entry.mountIDs) do
@@ -1593,9 +1627,9 @@ local function increment(entry, variant, amount, credited, character, fromLoot, 
         if not credited then atlas.recordBrokerAttempt(targets) end
     end
     local count = rift and atlas.rawStageAttempts(definition.key) or total(definition.key)
-    if fromLoot and variant.deferNodeName then
+    if fromLoot and variant.deferNodeName and not variant.dreamseed then
         -- Reuse the loot window's successful total for chat arriving after close.
-        loot = nodeLootRecord(variant)
+        loot = loot or nodeLootRecord(variant)
         npcItemLoot.items[definition.key] = loot
         npcItemLoot.expires = now() + npcLootReceiptWindow
     end
@@ -1659,6 +1693,8 @@ local function apply(method, match, amount, id, character, fromLoot, lootGUID, a
     local candidates = stagesByMethod[method]
     if method == "NPC" then candidates = npcStages[id]
     elseif method == "ENCOUNTER" then candidates = encounterStages[id]
+    elseif method == "MOUSEOVER" then candidates, method = mouseoverStages[id], "SPECIAL"
+    elseif method == "SPECIAL" and id then candidates = objectNodes[id]
     elseif method == "USE" then candidates = useStages[id] end
     if not candidates then return false end
     local npc = method == "NPC" and id or nil
@@ -1667,7 +1703,9 @@ local function apply(method, match, amount, id, character, fromLoot, lootGUID, a
         local loot = lootGUID and npcItemLoot.items[entry.definition.key]
         if loot and (loot.guid ~= lootGUID or loot.ambiguous) then loot = nil end
         for _, variant in ipairs(entry.variants) do
-            if (variant.method or entry.definition.method) == method and match(variant, entry.definition) then
+            local matched = (variant.method or entry.definition.method) == method and match(variant, entry.definition)
+            if matched then
+                if variant.deferNodeName and type(matched) == "table" then loot = matched end
                 local locks, available = opportunityLocks(entry, npc)
                 local watch = lootQuests[variant.lootQuestID]
                 if available and watch and watch.pendingLock then
@@ -1692,7 +1730,8 @@ local function apply(method, match, amount, id, character, fromLoot, lootGUID, a
     saveOpportunityLocks(pendingLocks)
     if changed then
         if not batchCredits and atlas.recordBrokerAttempt then atlas.recordBrokerAttempt(credited) end
-        refreshAttempts(true)
+        -- A catch changes progress, but has no daily or weekly opportunity.
+        refreshAttempts(method ~= "FISHING" or next(pendingLocks) ~= nil)
     end
     return changed
 end
@@ -1819,6 +1858,7 @@ local function buildStages()
                         npcUnique = role == "item" and definition.method == "NPC" and definition.unique,
                         requiresLootSource = definition.requiresLootSource,
                         required = role == "item" and definition.required and definition.required > 1 and definition.required or nil }
+                    if owners[definition.key].npcUnique then uniqueNPCItems[definition.key] = definition.item end
                 end
             end
             if definition and definition.key and not existing then
@@ -1855,7 +1895,11 @@ local function buildStages()
                         local spell = tonumber(value == true and index or value)
                         if spell then specialSpells[spell] = true end
                     end
-                    for _, id in ipairs(variant.objects or {}) do objectNodes[id] = true end
+                    indexEntries(objectNodes, variant.objects, key, entry)
+                    if variant.event == "MOUSEOVER" then indexEntries(mouseoverStages, variant.npcs, key, entry) end
+                    if variant.dreamseed then
+                        for _, id in ipairs(variant.objects) do nodes.dreamseeds[id] = true end
+                    end
                 end
             end
         end
@@ -1865,7 +1909,7 @@ local function buildStages()
     if reins then
         stages[reins.key] = { definition = reins, variants = { reins }, mountIDs = reins.mounts }
         loadItems[reins.item] = true
-        if reins.keystoneChest then objectNodes[reins.keystoneChest.objectID] = true end
+        if reins.keystoneChest then objectNodes[reins.keystoneChest.objectID] = {} end
     end
     for item in pairs(useStages) do
         loadItems[item], unresolvedItemSpells[item] = true, true
@@ -1916,7 +1960,7 @@ local function settleRiftReceipt(context, id)
     local key = "mount:" .. id
     if (pendingMountDrops[id] or not atlas.acquisitionAttempts(key))
         and (receipt.expires >= now() or (attempt.source == "riftBox" and itemLootOpen)) then
-        attempt.awarded = rememberLootAcquisition(key, attempt.count, receipt.item, receipt.time, true, nil,
+        attempt.awarded = rememberLootAcquisition(key, attempt.count, receipt, true, nil,
             attempt.source, attempt.total) ~= nil
     end
 end
@@ -2028,8 +2072,16 @@ function timeRifts.receive(item, confirmed)
     settleRiftReceipt(context, id)
 end
 
+function nodes.reset()
+    nodes.current, nodes.recent, nodes.linked = nil, nil, {}
+    nodes.slotCount, nodes.hasSource, nodes.slots = nil, nil, nil
+    nodes.pendingReuse = nil
+end
+
 local function beginBlockedInteraction(kind)
     settleLootChat()
+    nodes.finish()
+    nodes.reset()
     interactions[kind] = true
     openingHover = nil
     if creatureLoot then creatureLoot = false end
@@ -2254,24 +2306,50 @@ local function openingStartName(requireWorldObject)
     return nodeName()
 end
 
-local function lootSources(slots)
+local function lootSources(slots, changedSlot)
     local creatures, objects, knownObject, hasSource = {}, {}, false, false
-    local routedItems
-    local riftLoot = timeRifts.visit and slots > 0 and { items = {}, expires = now() + timeRifts.receiptWindow }
-    if not courser.lootSlots and slots > 0 and courser.savedCompletion(atlas.quantumCourser, serverTime()) then
+    local routedItems, exactSource
+    local riftLoot = not changedSlot and timeRifts.visit and slots > 0 and { items = {}, expires = now() + timeRifts.receiptWindow }
+    if not changedSlot and not courser.lootSlots and slots > 0 and courser.savedCompletion(atlas.quantumCourser, serverTime()) then
         courser.lootSlots = {}
     end
-    for slot = 1, slots do
-        local sources = GetLootSourceInfo and { GetLootSourceInfo(slot) } or {}
+    for slot = changedSlot or 1, changedSlot or slots do
+        local sources
+        if changedSlot then
+            -- A cleared slot can already have disappeared from the client.
+            sources = { pcall(GetLootSourceInfo, slot) }
+            if not table.remove(sources, 1) then sources = {} end
+        else
+            sources = GetLootSourceInfo and { GetLootSourceInfo(slot) } or {}
+        end
         local link = riftLoot and safe(GetLootSlotLink, slot)
+        local pending = npcItemLoot.slots and npcItemLoot.slots[slot]
+        if changedSlot and pending and readable(sources[1]) and not sources[1] then
+            -- A cleared slot may retain only the link. Reuse its single source
+            -- only while waiting for this exact reward in the same window.
+            link = safe(GetLootSlotLink, slot)
+            if type(link) == "string" and tonumber(link:match("item:(%d+)")) == pending.item then
+                sources = pending.sources
+            end
+        end
+        -- An unidentified slot can belong to a second source. Do not assign
+        -- chat to the only visible GUID until the window is unambiguous.
+        if not readable(sources[1]) or not sources[1] or sources[1] == "" then exactSource = false end
+        if not readable(sources[1]) or sources[1] or not changedSlot and not lootChatOpen then
+            if nodes.slots then nodes.slots[slot] = nil end
+            if pending then npcItemLoot.slots[slot] = nil end
+        end
         local item = readable(link) and type(link) == "string" and tonumber(link:match("item:(%d+)"))
         local route = item and timeRiftSource(timeRifts.byItem[item])
         for i = 1, #sources, 2 do
             local guid = sources[i]
             if not readable(guid) then
                 hasSource = true
+                exactSource = false
             elseif type(guid) == "string" and guid ~= "" then
                 hasSource = true
+                if exactSource == nil then exactSource = guid
+                elseif exactSource ~= guid then exactSource = false end
                 local kind, id = guid:match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
                 id = tonumber(id)
                 if kind == "Creature" or kind == "Vehicle" then
@@ -2285,6 +2363,9 @@ local function lootSources(slots)
                                 routedItems = routedItems or {}
                                 routedItems[guid] = routedItems[guid] or {}
                                 routedItems[guid][item] = true
+                            elseif not item then
+                                npcItemLoot.slots = npcItemLoot.slots or {}
+                                npcItemLoot.slots[slot] = { sources = sources, item = entry.definition.item }
                             end
                         end
                     end
@@ -2292,10 +2373,21 @@ local function lootSources(slots)
                     local key = "node:" .. guid
                     objects[key] = id
                     if objectNodes[id] then knownObject = true end
+                    if nodes.dreamseeds[id] and #sources == 2 then
+                        nodes.slots = nodes.slots or {}
+                        nodes.slots[slot] = key
+                        link = link or safe(GetLootSlotLink, slot)
+                        item = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+                        if item and acquisitionItems[item] then
+                            routedItems = routedItems or {}
+                            routedItems[key] = routedItems[key] or {}
+                            routedItems[key][item] = true
+                        end
+                    end
                 end
             end
         end
-        if courser.lootSlots then
+        if not changedSlot and courser.lootSlots then
             local key, item = courser.observeSlot(slot, sources)
             if key then
                 local reins = atlas.quantumCourser
@@ -2308,36 +2400,58 @@ local function lootSources(slots)
         end
     end
     if riftLoot then timeRifts.worldLoot = riftLoot end
-    return creatures, objects, knownObject, hasSource, routedItems
+    return creatures, objects, knownObject, hasSource, routedItems, exactSource
 end
 
 local function trackNPCItemLoot(guid, npc, snapshot, confirmedItems)
     local entries = npcStages[npc]
     if not entries then return end
+    local tracked
     for key, entry in pairs(entries) do
         local item = entry.definition.item
         local owner = acquisitionItems[item] and acquisitionItems[item][key]
         if owner and (owner.npcUnique or owner.requiresLootSource) then
+            tracked = true
+            local confirmed = owner.requiresLootSource and confirmedItems and confirmedItems[item]
             local previous = npcItemLoot.items[key]
             if not previous then
-                npcItemLoot.items[key] = { guid = guid, heldBeforeLoot = snapshot and (itemCount(item) or false) }
+                previous = npcItemLoot.unresolved and npcItemLoot.unresolved[key] or {}
+                if snapshot then
+                    -- A selected corpse only narrows the pre-loot bag snapshot.
+                    -- The first actual source consumes or discards it.
+                    previous.heldBeforeLoot = itemCount(item) or false
+                    npcItemLoot.unresolved = npcItemLoot.unresolved or {}
+                    npcItemLoot.unresolved[key] = previous
+                else
+                    previous.guid = guid
+                    npcItemLoot.items[key] = previous
+                end
                 -- Autoloot can report LOOT_READY without a subsequent window.
                 npcItemLoot.expires = now() + npcLootReceiptWindow
             elseif previous.guid ~= guid then
-                previous.ambiguous = true
+                if confirmed and not previous.confirmedSource then
+                    previous = { guid = guid }
+                    npcItemLoot.items[key] = previous
+                elseif confirmed or not owner.requiresLootSource then
+                    previous.ambiguous = true
+                end
             end
-            if owner.requiresLootSource and confirmedItems and confirmedItems[item] then
-                npcItemLoot.items[key].confirmedSource = item
-                if not lootChatOpen then settleNPCItemReceipt(key, npcItemLoot.items[key]) end
-            end
+            if confirmed then previous.confirmedSource = item end
         end
     end
+    return tracked
 end
 
 local function prepareNPCItemLoot()
     if npcItemLoot.closed or (not lootChatOpen and npcItemLoot.expires and npcItemLoot.expires <= now()) then
         creatureLoot, npcItemLoot = nil, { items = {}, earlyNodes = npcItemLoot.earlyNodes }
     end
+end
+
+local function closeNPCItemLoot()
+    if npcItemLoot.closed then return end
+    for key, loot in pairs(npcItemLoot.items) do settleNPCItemReceipt(key, loot) end
+    npcItemLoot.closed, npcItemLoot.expires = true, now() + npcLootReceiptWindow
 end
 
 local function observeCreatureLoot(slots, hasSource, worldLootOpened, nativeFishing, autoloot)
@@ -2364,6 +2478,16 @@ local function observeCreatureLoot(slots, hasSource, worldLootOpened, nativeFish
     local guid = unit == "mouseover" and mouseover or target
     local npc = type(guid) == "string" and (guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
         or guid:match("^Vehicle%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+    if not npc and autoloot and not npcItemLoot.expires and next(uniqueNPCItems) then
+        -- With neither target nor source, a personal item may reach the bags
+        -- before the exact slot GUID. Sample only unique NPC rewards, once.
+        local unresolved = {}
+        for key, item in pairs(uniqueNPCItems) do
+            local held = itemCount(item)
+            if held then unresolved[key] = { heldBeforeLoot = held } end
+        end
+        npcItemLoot.unresolved = unresolved
+    end
     local classification = npc and safe(UnitClassification, unit)
     if not npc or type(classification) ~= "string" or classification == "minus"
         or safe(UnitIsDead, unit) ~= true or safe(UnitCanAttack, "player", unit) ~= true
@@ -2392,11 +2516,49 @@ local function pruneStageLoot(character, time)
     for guid, expires in pairs(character.stageLootGUIDs) do
         if not number(expires) or expires <= time then character.stageLootGUIDs[guid] = nil end
     end
+    local rewards = character.dreamseedRewards
+    if type(rewards) == "table" then
+        for item, reward in pairs(rewards) do
+            if type(reward) ~= "table" or not number(reward.expires) or reward.expires <= time then rewards[item] = nil end
+        end
+        if not next(rewards) then character.dreamseedRewards = nil end
+    end
+    local named = character.dreamseedNamedRolls
+    if type(named) == "table" then
+        for id, roll in pairs(named) do
+            if type(roll) ~= "table" or not number(roll.expires) or roll.expires <= time then named[id] = nil end
+        end
+        if not next(named) then character.dreamseedNamedRolls = nil end
+    end
     local kills = character.stageCreatureKills
     if type(kills) ~= "table" then return end
     for guid, kill in pairs(kills) do
         if type(kill) ~= "table" or not number(kill.expires) or kill.expires <= time then kills[guid] = nil end
     end
+end
+
+local function saveCreatureAttempts(character, guid, npc, time, applied, fromLoot)
+    for key in pairs(applied) do
+        local item = npcStages[npc][key].definition.item
+        local loot = fromLoot and npcItemLoot.items[key]
+        if fromLoot and not loot then
+            -- Ordinary loot already has a GUID lock. Only rewards that wait
+            -- for a personal receipt need their individual attempt numbers.
+            applied[key] = nil
+        elseif acquisitionItems[item] and acquisitionItems[item][key] then
+            applied[key] = loot and loot.guid == guid and loot.attempts or total(key)
+        end
+    end
+    if not next(applied) then return end
+    local kills = character.stageCreatureKills
+    if type(kills) ~= "table" then kills = {}; character.stageCreatureKills = kills end
+    local generation = MountAtlasAccountDB.statisticsGeneration
+    local prior = kills[guid]
+    if type(prior) == "table" and number(prior.expires) and prior.expires > time
+        and type(prior.entries) == "table" and prior.generation == generation then
+        for key, value in pairs(prior.entries) do applied[key] = value end
+    end
+    kills[guid] = { expires = time + 86400, entries = applied, generation = generation }
 end
 
 function atlas.recordStageCreatureKill(guid, npc, allowMount)
@@ -2418,41 +2580,41 @@ function atlas.recordStageCreatureKill(guid, npc, allowMount)
         end
         return false
     end, nil, npc, character, false, nil, applied)
-    if not changed then return end
-    if type(kills) ~= "table" then kills = {}; character.stageCreatureKills = kills end
-    for key in pairs(applied) do
-        local item = npcStages[npc][key].definition.item
-        if acquisitionItems[item] and acquisitionItems[item][key] then applied[key] = total(key) end
-    end
-    kills[guid] = { expires = time + 86400, entries = applied, generation = MountAtlasAccountDB.statisticsGeneration }
+    if changed then saveCreatureAttempts(character, guid, npc, time, applied) end
 end
 
-local function recordStageCreatureLoot(creatures, character, time)
-    local target = next(creatures) and safe(UnitGUID, "target")
-    local mouseover = next(creatures) and safe(UnitGUID, "mouseover")
-    local credited = {}
-    for guid, npc in pairs(creatures) do trackNPCItemLoot(guid, npc) end
+local function recordStageCreatureLoot(creatures, character, time, routedItems)
+    local target, mouseover = safe(UnitGUID, "target"), safe(UnitGUID, "mouseover")
+    local credited, tracked = {}, false
+    for guid, npc in pairs(creatures) do
+        tracked = trackNPCItemLoot(guid, npc, nil, routedItems and routedItems[guid]) or tracked
+    end
+    npcItemLoot.unresolved = nil
+    local kills = character.stageCreatureKills
     for guid, npc in pairs(creatures) do
         local expires = character.stageLootGUIDs[guid]
+        local kill = type(kills) == "table" and kills[guid]
+        local entries = type(kill) == "table" and number(kill.expires) and kill.expires > time
+            and type(kill.entries) == "table" and kill.entries
+        -- Reopening after full bags or a reload can confirm the original
+        -- successful roll, but must never increment the same corpse twice.
+        if tracked and entries and kill.generation == MountAtlasAccountDB.statisticsGeneration then
+            for key, attempts in pairs(entries) do
+                local loot = npcItemLoot.items[key]
+                if number(attempts) and loot and loot.guid == guid and not loot.ambiguous then
+                    loot.attempts = attempts
+                    if not lootChatOpen then settleNPCItemReceipt(key, loot) end
+                end
+            end
+        end
         if not number(expires) or expires <= time then
             local unit = target == guid and "target" or mouseover == guid and "mouseover"
             if not unit or (safe(UnitClassification, unit) ~= "minus" and safe(UnitIsDead, unit) ~= false) then
-                local kills = character.stageCreatureKills
-                local kill = type(kills) == "table" and kills[guid]
-                local entries = type(kill) == "table" and number(kill.expires) and kill.expires > time
-                    and type(kill.entries) == "table" and kill.entries
-                if entries and kill.generation == MountAtlasAccountDB.statisticsGeneration then
-                    for key, attempts in pairs(entries) do
-                        local loot = npcItemLoot.items[key]
-                        if number(attempts) and loot and loot.guid == guid and not loot.ambiguous then
-                            loot.attempts = attempts
-                            if not lootChatOpen then settleNPCItemReceipt(key, loot) end
-                        end
-                    end
-                end
+                local applied = tracked and npcStages[npc] and {}
                 local changed = apply("NPC", function(v, definition)
                     return (not entries or not entries[definition.key]) and contains(v.npcs, npc)
-                end, nil, npc, character, true, guid, nil, credited)
+                end, nil, npc, character, true, guid, applied, credited)
+                if changed and applied then saveCreatureAttempts(character, guid, npc, time, applied, true) end
                 local zoneChanged = apply("ZONE", function() return true end, nil, nil, character, true, nil, nil, credited)
                 if changed or zoneChanged then character.stageLootGUIDs[guid] = time + 86400 end
             end
@@ -2479,66 +2641,454 @@ local function finishCreatureLoot()
     if character then recordStageCreatureLoot({ [loot.guid] = loot.npc }, character, serverTime()) end
 end
 
-local function onNodeLoot(character, objects, knownObject, time, worldLootOpened, hasSlots, hasSource)
-    local gathering = cast and cast.expires > now() and cast.kind ~= "Fishing"
-    -- A loot window can outlive the cast. Late source evidence still wins.
-    if cast and cast.pendingNodes and hasSource then cast.lootHasSource = true end
-    if not gathering and not knownObject then return false end
+-- A Dreamseed opening can expose its source, personal contribution and
+-- successful item in different events. Keep the roll for each eligible item.
+function nodes.receipt(variant, reserved)
+    if itemLootOpen or blocked() then return end
+    local linked = nodes.linked[variant]
+    if linked and not linked.receipt and (not linked.opening.expires or linked.opening.expires > now()
+        or linked.receiptUntil and linked.receiptUntil > now()) then
+        if linked.opening.reopened and linked.saved and linked.saved.expires <= serverTime() then return end
+        return linked
+    end
+    if reserved then return reserved end
+    local waiting = nodes.pendingReuse
+    if waiting and lootChatOpen and nodes.validRoll(waiting.items[variant], serverTime())
+        and waiting.character == record() then
+        local receipt = waiting.records[variant] or {}
+        waiting.records[variant] = receipt
+        return receipt
+    end
+    local opening = nodes.current or nodes.recent
+    if opening and not opening.ambiguous and (not opening.expires or opening.expires > now()) then
+        return opening.records[variant]
+    end
+end
 
+function nodes.credit(opening)
+    local character = record()
+    if not character or character ~= opening.character or blocked() or itemLootOpen then return end
+    if not opening.reopened and not opening.expires and atlas.dreamseedLoot then
+        local plot = atlas.dreamseedLoot(character, opening.id)
+        if plot and not opening.plot then opening.plot = plot end
+    end
+    local changed = apply("SPECIAL", function(v)
+        local loot = opening.records[v]
+        if not loot then return false end
+        local contributed = opening.plot and opening.plot[v.dreamseed]
+        if contributed then opening.contributed = true end
+        -- A confirmed drop proves only its own roll if the UI never supplied
+        -- this character's contribution. A link alone never awards the mount.
+        if not loot.attempts and (contributed or loot.linked or loot.receipt) then return loot end
+    end, nil, opening.id, character, true, nil, opening.applied)
+    if changed and opening.key then character.stageLootGUIDs[opening.key] = serverTime() + 86400 end
+    if opening.key then
+        -- Full bags can leave these reins in a chest across a reload. Only a
+        -- visible item paired with one exact source can reserve a winning roll.
+        for v, loot in pairs(opening.records) do
+            if loot.linked and loot.attempts and not loot.receipt and not loot.saved then
+                if type(character.dreamseedRewards) ~= "table" then character.dreamseedRewards = {} end
+                loot.saved = { key = opening.key, attempts = loot.attempts, expires = serverTime() + nodes.rewardWindow }
+                character.dreamseedRewards[v.item] = loot.saved
+            end
+        end
+    end
+end
+
+function nodes.finish(retry)
+    nodes.pendingReuse = nil
+    local opening = nodes.current
+    if not opening then return end
+    if retry then nodes.credit(opening) end
+    if opening.contributed and next(opening.applied) and atlas.finishDreamseedLoot then
+        if not opening.key then nodes.saveNamedRoll(opening) end
+        atlas.finishDreamseedLoot(opening.character, opening.plot)
+    end
+    opening.expires = now() + npcLootReceiptWindow
+    nodes.current, nodes.recent = nil, opening
+end
+
+function nodes.saveNamedRoll(opening)
+    local plot = opening.plot
+    if not plot or not number(plot.id) or not number(plot.startedAt) then return end
+    local character, time = opening.character, serverTime()
+    local expires, items = time + nodes.rewardWindow, {}
+    for variant, loot in pairs(opening.records) do
+        if number(loot.attempts) and not loot.receipt then
+            items[variant.item] = { attempts = loot.attempts, expires = expires, shownAtOpen = loot.shownAtOpen }
+        end
+    end
+    if not next(items) then return end
+    if type(character.dreamseedNamedRolls) ~= "table" then character.dreamseedNamedRolls = {} end
+    character.dreamseedNamedRolls[plot.id] = {
+        items = items, startedAt = plot.startedAt, expires = expires, seed = plot.seed,
+    }
+end
+
+function nodes.validRoll(roll, time)
+    return type(roll) == "table" and number(roll.attempts) and roll.attempts > 0 and roll.attempts % 1 == 0
+        and number(roll.expires) and roll.expires > time
+end
+
+local function reusedCropItems(character, key, id, items, named, time)
+    local exact = character.dreamseedRewards
+    local eligible, matched
+    for _, entry in pairs(objectNodes[id]) do
+        local item = entry.definition.item
+        local old = type(exact) == "table" and exact[item]
+        if nodes.validRoll(old, time) and old.key == key then return end
+        local roll = named.items[item]
+        if nodes.validRoll(roll, time) and roll.shownAtOpen == true then
+            eligible = eligible or {}
+            eligible[entry.definition] = roll
+            if items and items[item] then matched = true end
+        end
+    end
+    return eligible, matched
+end
+
+function nodes.bindNamedRoll(character, key, id, items)
+    local byPlot = character.dreamseedNamedRolls
+    if type(byPlot) ~= "table" or not atlas.dreamseedPlotID then return end
+    local plotID = atlas.dreamseedPlotID(id)
+    local named, time = byPlot[plotID], serverTime()
+    if type(named) ~= "table" or not number(named.startedAt) or not number(named.expires)
+        or named.expires <= time or type(named.items) ~= "table" then return end
+    local plot = atlas.dreamseedLoot(character, id)
+    if plot and plot.startedAt > named.startedAt then byPlot[plotID] = nil; return end
+    if named.key and named.key ~= key or not atlas.dreamseedPlotID(id, named.seed) then return end
+    local previous = character.stageLootGUIDs[key]
+    local reused = number(previous) and previous > time and previous - 86400 < named.startedAt
+    -- A GUID from an older crop can only be reused if the new, already
+    -- credited crop showed these reins before it had a source GUID.
+    if reused then
+        local eligible, matched = reusedCropItems(character, key, id, items, named, time)
+        if not matched then return nil, nil, eligible end
+    end
+    -- Empty or damaged saved data must never put a fresh GUID on cooldown.
+    local usable = false
+    for _, entry in pairs(objectNodes[id]) do
+        if nodes.validRoll(named.items[entry.definition.item], time) then usable = true; break end
+    end
+    if not usable then return end
+    -- Bind once to this crop's exact GUID. Keep the saved rolls through empty
+    -- slots and reloads until each reward arrives with matching source evidence.
+    named.key = key
+    local expires = named.expires - nodes.rewardWindow + 86400
+    if not number(previous) or previous < expires then character.stageLootGUIDs[key] = expires end
+    return named.items, reused
+end
+
+function nodes.linkItems(opening, items)
+    if not items then return end
+    for v, loot in pairs(opening.records) do
+        if items[v.item] then
+            -- Autoloot chat can follow a delayed slot update without LOOT_OPENED.
+            if opening.expires and not loot.linked then loot.receiptUntil = now() + npcLootReceiptWindow end
+            loot.linked, nodes.linked[v] = true, loot
+            -- An early autoloot receipt can precede the second look at the
+            -- same chest. Its saved total is already final, so never increment.
+            if loot.saved and loot.receipt then settleNodeReceipt(v.key, loot) end
+        end
+    end
+end
+
+function nodes.open(character, key, id, pending, items, ambiguous, alias, exactSource)
+    local namedRolls, reused, eligible
+    if key and not ambiguous then namedRolls, reused, eligible = nodes.bindNamedRoll(character, key, id, items) end
+    local waiting = nodes.pendingReuse
+    if waiting and (waiting.key ~= key or waiting.character ~= character) then waiting = nil end
+    if eligible and lootChatOpen and exactSource == key:sub(6) then
+        waiting = waiting or { key = key, id = id, character = character, items = eligible, records = {} }
+        for variant, roll in pairs(waiting.items) do
+            if eligible[variant] ~= roll then waiting.records[variant] = nil end
+        end
+        waiting.items, nodes.pendingReuse = eligible, waiting
+    else
+        nodes.pendingReuse = nil
+    end
+    local opening = nodes.current
+    local named = alias and (opening or nodes.recent)
+    if named and not named.key and named.applied == alias then
+        -- The autoloot timer already counted this named opening. Transfer its
+        -- actual totals when a later event reveals the GUID and the item.
+        opening = named
+        opening.key, opening.id = key, id
+        for v in pairs(opening.records) do
+            if not objectNodes[id][v.key] then opening.records[v] = nil end
+        end
+    elseif reused and opening and opening.key == key then
+        nodes.finish()
+        opening = nil
+    end
+    local expires = key and character and character.stageLootGUIDs[key]
+    local reopened
+    if (not opening or opening.key ~= key) and number(expires) and expires > serverTime() then
+        -- A plot may reuse the same object GUID in its next growth cycle.
+        local plot = atlas.dreamseedLoot and atlas.dreamseedLoot(character, id)
+        reopened = not plot or not number(plot.startedAt) or plot.startedAt <= expires - 86400
+        -- READY can settle before the item link or the manual loot window
+        -- appears. The same unclosed GUID still owns its original totals.
+        local recent = nodes.recent
+        if reopened and not reused and not ambiguous and recent and recent.key == key and recent.character == character
+            and recent.linkUntil and recent.linkUntil > serverTime() then opening = recent end
+    end
+    if opening and opening.key == key then
+        if opening.expires and lootChatOpen then
+            nodes.current, nodes.recent, opening.expires = opening, nil, nil
+        end
+    else
+        local rewards = character and character.dreamseedRewards
+        if reopened and type(rewards) ~= "table" and not namedRolls then return end
+        local time = serverTime()
+        local records, linkUntil = {}, time + nodes.rewardWindow
+        if id then
+            for _, entry in pairs(objectNodes[id]) do
+                local v = entry.definition
+                local saved = type(rewards) == "table" and rewards[v.item]
+                if reopened then
+                    local known = nodes.validRoll(saved, time) and saved.key == key
+                    local named = not known and namedRolls and namedRolls[v.item]
+                    local reservation = known and saved or named
+                    if known or nodes.validRoll(named, time) then
+                        -- An early receipt in this window only belongs to the
+                        -- new crop after an exact matching slot confirms it.
+                        local receipt = reused and waiting and named and waiting.items[v] == named and waiting.records[v]
+                        local loot = receipt or not ambiguous and nodeLootRecord(v, pending) or {}
+                        loot.attempts, loot.saved = reservation.attempts, reservation
+                        loot.namedRolls = named and namedRolls or nil
+                        linkUntil = math.min(linkUntil, reservation.expires)
+                        records[v] = loot
+                    end
+                else
+                    if type(saved) == "table" and saved.key == key then rewards[v.item] = nil end
+                    records[v] = not ambiguous and nodeLootRecord(v, pending) or {}
+                end
+            end
+        else
+            records = pending
+        end
+        if not next(records) then return end
+        if opening then nodes.finish() end
+        opening = { key = key, id = id, character = character, records = records, applied = {},
+            ambiguous = ambiguous, reopened = reopened }
+        nodes.current, nodes.recent = opening, nil
+        for _, loot in pairs(opening.records) do loot.opening = opening end
+        if not lootChatOpen then
+            C_Timer.After(.2, function()
+                if nodes.current == opening and not lootChatOpen then
+                    if opening.key and not opening.ambiguous then opening.linkUntil = linkUntil end
+                    nodes.finish(true)
+                end
+            end)
+        end
+    end
+    nodes.linkItems(opening, items)
+    nodes.credit(opening)
+    return opening.applied, opening.plot and opening.plot.id
+end
+
+local function finishNodeLoot()
+    if itemLootOpen or blocked() or not atlas.hasPendingNodeLoot()
+        or not cast.finished or not (cast.namedAtStart or cast.lootOpened) then return end
+    -- No source arrived in this loot window. Apply the confirmed name once,
+    -- with the same eligibility checks and shared opportunity locks as an ID.
+    local pending = cast.pendingNodes
+    cast.pendingNodes = nil
+    local first = next(pending)
+    if first and first.dreamseed then
+        cast.countedNodes, cast.nodePlotID = nodes.open(record(), nil, nil, pending)
+    else
+        local applied = {}
+        if apply("SPECIAL", function(v) return pending[v] and nodeMatches(v.nodes, cast.node) and pending[v] end,
+            nil, nil, nil, true, nil, applied) then cast.countedNodes = applied end
+    end
+end
+
+local function visibleNamedItems()
+    local items, slots = {}, safe(GetNumLootItems)
+    for slot = 1, number(slots) and slots or 0 do
+        local link = safe(GetLootSlotLink, slot)
+        local item = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+        if item then items[item] = true end
+    end
+    return items
+end
+
+local function onNodeLoot(character, objects, time, worldLootOpened, hasSlots, hasSource, routedItems, exactSource)
+    local gathering = cast and cast.expires > now() and cast.kind ~= "Fishing"
     local opening = gathering and isOpening(cast.kind)
-    local seen = character.stageLootGUIDs
     if opening then
         cast.lootOpened = cast.lootOpened or worldLootOpened
         cast.lootHasSlots = cast.lootHasSlots or hasSlots
-        cast.lootHasSource = cast.lootHasSource or hasSource or next(objects) ~= nil
     end
-    -- A name confirmed at START also works with autoloot at LOOT_READY.
-    -- A dispatch or earlier hover name needs explicit world loot.
-    local pendingName = opening and cast.lootHasSlots and not cast.lootHasSource and cast.node
-    local namedOpening = pendingName and cast.finished and (cast.namedAtStart or cast.lootOpened)
-    if namedOpening and atlas.recordBossRewardLoot then
-        atlas.recordBossRewardLoot(character, objects, {}, time, cast.node)
-    end
-    -- Save the loot check while slots are readable, even if the opening
-    -- finishes later. Several chests with different rewards share one name.
-    if not lootCounted and (knownObject or pendingName) then
-        lootCounted = apply("SPECIAL", function(v)
-            if not v.nodes then return false end
-            if knownObject then
-                -- A loot source ID identifies the chest even when its tooltip
-                -- or opening-cast event is missing.
-                for key, id in pairs(objects) do
-                    if contains(v.objects, id) and (not number(seen[key]) or seen[key] <= time) then
-                        return (cast and cast.pendingNodes and cast.pendingNodes[v]) or lootMatches(v)
+    if hasSource then
+        local waiting = nodes.pendingReuse
+        if waiting and exactSource ~= waiting.key:sub(6) then nodes.pendingReuse = nil end
+        -- A loot window can outlive the cast. Late source evidence still wins.
+        local sameOpening = cast and (opening or cast.lootOpened and lootChatOpen)
+        local pending, alias = sameOpening and cast.pendingNodes, sameOpening and cast.countedNodes
+        local plant = alias and atlas.dreamseedPlants and atlas.dreamseedPlants[cast.nodePlotID]
+        if cast then cast.lootHasSource, cast.pendingNodes, cast.countedNodes = true, nil, nil end
+        nodes.hasSource, nodes.sourceUntil = next(objects) and "object" or true, now() + .2
+        local seen, dreamseeds = character.stageLootGUIDs, 0
+        for _, id in pairs(objects) do if nodes.dreamseeds[id] then dreamseeds = dreamseeds + 1 end end
+        if dreamseeds == 0 then nodes.finish(); nodes.recent = nil end
+        for key, id in pairs(objects) do
+            local entries = objectNodes[id]
+            if entries then
+                -- Only the matching GUID can inherit an attempt already counted
+                -- by name. Other objects in the same window are independent.
+                local matchedAlias
+                if alias and (not plant or contains(plant.objects, id)) then
+                    for stage in pairs(alias) do
+                        if entries[stage] then
+                            seen[key], matchedAlias, alias = time + 86400, alias, nil
+                            break
+                        end
                     end
                 end
-                return false
+                if nodes.dreamseeds[id] then
+                    nodes.open(character, key, id, dreamseeds == 1 and pending, routedItems and routedItems[key],
+                        dreamseeds > 1, matchedAlias, exactSource)
+                elseif not number(seen[key]) or seen[key] <= time then
+                    if apply("SPECIAL", function(v)
+                        if not v.nodes or not contains(v.objects, id) then return false end
+                        return (pending and pending[v]) or lootMatches(v)
+                    end, nil, id, character, true) then seen[key] = time + 86400 end
+                end
             end
-            if not namedOpening and not v.deferNodeName then return false end
-            if not nodeMatches(v.nodes, pendingName) or not lootMatches(v) then return false end
+        end
+        npcItemLoot.earlyNodes = nil
+    elseif opening and cast.lootHasSlots and not cast.lootHasSource and not cast.countedNodes and cast.node then
+        -- A name confirmed at START also works with autoloot at LOOT_READY.
+        -- A dispatch or earlier hover name needs explicit world loot.
+        local namedOpening = cast.finished and (cast.namedAtStart or cast.lootOpened)
+        if namedOpening and atlas.recordBossRewardLoot then
+            atlas.recordBossRewardLoot(character, objects, {}, time, cast.node)
+        end
+        local applied, shown = {}, nil
+        if apply("SPECIAL", function(v)
+            if not v.nodes or (not namedOpening and not v.deferNodeName) then return false end
+            if not nodeMatches(v.nodes, cast.node) or not lootMatches(v) then return false end
             if not v.deferNodeName then return true end
             cast.pendingNodes = cast.pendingNodes or {}
-            cast.pendingNodes[v] = nodeLootRecord(v)
-            return false
-        end, nil, nil, character, true)
-    end
-    -- A node already counted by name can gain its GUID in LOOT_OPENED.
-    if lootCounted then
-        for key in pairs(objects) do
-            if not number(seen[key]) or seen[key] <= time then seen[key] = time + 86400 end
+            local loot = nodeLootRecord(v, cast.pendingNodes)
+            if namedOpening and v.dreamseed then
+                shown = shown or visibleNamedItems()
+                if shown[v.item] then loot.shownAtOpen = true end
+            end
+            cast.pendingNodes[v] = loot
+        end, nil, nil, character, true, nil, applied) then cast.countedNodes = applied end
+        if namedOpening and cast.pendingNodes and not lootChatOpen and not cast.settling then
+            local previous = cast
+            previous.settling = true
+            C_Timer.After(.2, function()
+                if cast == previous and not lootChatOpen then finishNodeLoot() end
+            end)
         end
     end
     return gathering -- Skinning/mining/opening is not another NPC or zone kill.
 end
 
-local function finishNodeLoot()
-    if lootCounted or itemLootOpen or blocked() or not cast or not cast.pendingNodes or cast.lootHasSource
-        or not cast.finished or not (cast.namedAtStart or cast.lootOpened) then return end
-    -- No source arrived in this loot window. Apply the confirmed name once,
-    -- with the same eligibility checks and shared opportunity locks as an ID.
-    apply("SPECIAL", function(v)
-        return cast.pendingNodes[v] and nodeMatches(v.nodes, cast.node)
-    end, nil, nil, nil, true)
+local function recordWorldLoot(creatures, objects, routedItems, worldLootOpened, hasSlots, hasSource, exactSource, late)
+    local character = record()
+    if not character then return end
+    local time = serverTime()
+    pruneStageLoot(character, time)
+    if not late and next(objects) and atlas.quantumCourser and atlas.quantumCourser.keystoneChest then
+        for guid, object in pairs(objects) do
+            if object == atlas.quantumCourser.keystoneChest.objectID then courser.openChest(character, guid, time, routedItems and routedItems[guid]) end
+        end
+    end
+    if atlas.recordBossRewardLoot then atlas.recordBossRewardLoot(character, objects, creatures, time) end
+    if hasSource and not next(creatures) then npcItemLoot.unresolved = nil end
+    if onNodeLoot(character, objects, time, worldLootOpened, hasSlots, hasSource, routedItems, exactSource) then return end
+    if not next(creatures) then return end
+    -- Tracking already handles READY/OPENED. A GUID first visible on a slot
+    -- event must reach both the ordinary kill counter and the stage counters.
+    if late then
+        if not atlas.shouldCountCreatureLoot() then return end
+        if atlas.recordCreatureLoot then
+            for guid in pairs(creatures) do atlas.recordCreatureLoot(guid) end
+        end
+    end
+    recordStageCreatureLoot(creatures, character, time, routedItems)
+end
+
+local function observeFishingItems(slots, changedSlot)
+    for key, entry in pairs(stagesByMethod.FISHING or {}) do
+        local definition = entry.definition
+        if definition.requiresLootSource then
+            local loot = npcItemLoot.items[key]
+            if not loot and not countedCatch then
+                loot = { guid = true }
+                npcItemLoot.items[key] = loot
+                npcItemLoot.expires = now() + npcLootReceiptWindow
+            end
+            if loot then
+                for slot = changedSlot or 1, changedSlot or slots do
+                    local link = safe(GetLootSlotLink, slot)
+                    local item = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+                    if item == definition.item then
+                        loot.confirmedSource = item
+                        if not lootChatOpen then settleNPCItemReceipt(key, loot) end
+                        break
+                    end
+                end
+            end
+        end
+    end
+end
+
+function nodes.slotChanged(slot, cleared)
+    if not number(slot) or slot < 1 or blocked() or itemLootOpen then return end
+    -- Fishing clears slotCount. A later non-fishing window can supply a new
+    -- slot before the previous catch receives LOOT_CLOSED.
+    if not nodes.slotCount then
+        if countedCatch and slot <= countedCatch.slots and safe(IsFishingLoot) == true then
+            local creatures, _, knownObject = lootSources(countedCatch.slots, slot)
+            if not next(creatures) and not knownObject then observeFishingItems(countedCatch.slots, slot) end
+        end
+        return
+    end
+    if countedCatch and safe(IsFishingLoot) ~= false then return end
+    if slot > nodes.slotCount then
+        local available = safe(GetNumLootItems)
+        if not number(available) or slot > available then return end
+        nodes.slotCount = available
+    end
+    prepareNPCItemLoot()
+    local creatures, objects, _, hasSource, items, exactSource = lootSources(nodes.slotCount, slot)
+    local key = nodes.slots and nodes.slots[slot]
+    if cleared and nodes.slots then nodes.slots[slot] = nil end
+    if cleared and npcItemLoot.slots then npcItemLoot.slots[slot] = nil end
+    if not hasSource then
+        -- The item link can become readable after the slot loses its GUID.
+        if not key then return end
+        local link = safe(GetLootSlotLink, slot)
+        local item = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+        if not item then return end
+        local waiting = nodes.pendingReuse
+        if waiting and waiting.key == key and lootChatOpen and waiting.character == record() then
+            for variant, roll in pairs(waiting.items) do
+                if variant.item == item and nodes.validRoll(roll, serverTime()) then
+                    nodes.open(waiting.character, key, waiting.id, nil, { [item] = true }, false, nil, key:sub(6))
+                    return
+                end
+            end
+        end
+        local opening = nodes.current or nodes.recent
+        if not opening or key ~= opening.key or opening.expires and opening.expires <= now() then return end
+        nodes.linkItems(opening, { [item] = true })
+        nodes.credit(opening)
+        return
+    end
+    if creatureLoot then creatureLoot.rejected = true end
+    -- One changed slot cannot establish that the whole loot window has a
+    -- single source. Only a full scan may start waiting for an early receipt.
+    if not nodes.pendingReuse or exactSource ~= nodes.pendingReuse.key:sub(6) then exactSource = nil end
+    recordWorldLoot(creatures, objects, items, nil, true, true, exactSource, true)
 end
 
 local function onLoot(worldLootOpened, autoloot)
@@ -2546,63 +3096,43 @@ local function onLoot(worldLootOpened, autoloot)
     local slots = safe(GetNumLootItems)
     if not number(slots) then
         creatureLoot = false
+        nodes.slotCount = 0
         return
     end
-    local creatures, objects, knownObject, hasSource, routedItems = lootSources(slots)
+    local creatures, objects, knownObject, hasSource, routedItems, exactSource = lootSources(slots)
     local nativeFishing = safe(IsFishingLoot)
     observeCreatureLoot(slots, hasSource, worldLootOpened, nativeFishing, autoloot)
     -- Never use a stale fishing cast to reinterpret a known loot source.
     local fallbackFishing = nativeFishing == nil and cast and cast.kind == "Fishing" and cast.expires > now()
         and not next(creatures) and not knownObject
     if nativeFishing or fallbackFishing then
-        if not next(creatures) then
-            for key, entry in pairs(stagesByMethod.FISHING or {}) do
-                local definition = entry.definition
-                if definition.requiresLootSource then
-                    local loot = npcItemLoot.items[key]
-                    if not loot and not lootCounted then
-                        loot = { guid = true }
-                        npcItemLoot.items[key] = loot
-                        npcItemLoot.expires = now() + npcLootReceiptWindow
-                    end
-                    for slot = 1, loot and slots or 0 do
-                        local link = safe(GetLootSlotLink, slot)
-                        local item = readable(link) and type(link) == "string" and tonumber(link:match("item:(%d+)"))
-                        if item == definition.item then
-                            loot.confirmedSource = item
-                            if not lootChatOpen then settleNPCItemReceipt(key, loot) end
-                            break
-                        end
-                    end
-                end
-            end
-        end
-        if not lootCounted then
-            lootCounted = true
+        if nodes.current or nodes.hasSource == "object" and (lootChatOpen or nodes.sourceUntil > now())
+            or cast and cast.expires > now() and (cast.countedNodes or cast.pendingNodes) then return end
+        nodes.slotCount = nil
+        if not next(creatures) then observeFishingItems(slots) end
+        if not countedCatch then
+            countedCatch = cast and cast.kind == "Fishing" and cast or {}
+            countedCatch.slots = slots
             local pool = cast and cast.pool
             apply("FISHING", function(v) return not v.requiresPool or pool == true end, nil, nil, nil, true, true)
             cast = nil
+        else
+            countedCatch.slots = math.max(countedCatch.slots, slots)
         end
         return
     end
+    if countedCatch and knownObject then
+        if lootChatOpen then return end
+        countedCatch = nil
+    end
 
-    if routedItems then
-        for guid, items in pairs(routedItems) do
-            if creatures[guid] then trackNPCItemLoot(guid, creatures[guid], nil, items) end
-        end
+    -- Personal autoloot chat can precede both the GUID and the item link.
+    -- A receipt alone still cannot select a route or an attempt.
+    if autoloot and slots > 0 and not hasSource and not npcItemLoot.expires then
+        npcItemLoot.expires = now() + npcLootReceiptWindow
     end
-    local character = record()
-    if not character then return end
-    local time = serverTime()
-    pruneStageLoot(character, time)
-    if next(objects) and atlas.quantumCourser and atlas.quantumCourser.keystoneChest then
-        for guid, object in pairs(objects) do
-            if object == atlas.quantumCourser.keystoneChest.objectID then courser.openChest(character, guid, time, routedItems and routedItems[guid]) end
-        end
-    end
-    if atlas.recordBossRewardLoot then atlas.recordBossRewardLoot(character, objects, creatures, time) end
-    if onNodeLoot(character, objects, knownObject, time, worldLootOpened, slots > 0, hasSource) then return end
-    recordStageCreatureLoot(creatures, character, time)
+    nodes.slotCount = math.max(nodes.slotCount or 0, slots)
+    recordWorldLoot(creatures, objects, routedItems, worldLootOpened, slots > 0, hasSource, exactSource)
 end
 
 local function onEncounter(encounter, difficulty)
@@ -2862,6 +3392,7 @@ local function onGossip()
     local text = C_GossipInfo and safe(C_GossipInfo.GetText)
     local guid = safe(UnitGUID, "npc")
     local npc = type(guid) == "string" and tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+    if npc and atlas.observeHuntFind then atlas.observeHuntFind(npc, guid, "npc") end
     for key, entry in pairs(gossipStages) do
         local definition = entry.definition
         local phrase = definition.gossipText
@@ -2877,13 +3408,14 @@ local function onMouseover()
     local guid = safe(UnitGUID, "mouseover")
     if type(guid) ~= "string" then return end
     local npc = tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
-    if not npc then return end
+    if npc and atlas.observeHuntFind then atlas.observeHuntFind(npc, guid, "mouseover") end
+    if not mouseoverStages[npc] then return end
     local character = record()
     if not character then return end
     local key = "mouseover:" .. guid
     local expires = character.stageLootGUIDs[key]
     if number(expires) and expires > serverTime() then return end
-    local changed = apply("SPECIAL", function(v) return v.event == "MOUSEOVER" and contains(v.npcs, npc) end)
+    local changed = apply("MOUSEOVER", function(v) return v.event == "MOUSEOVER" and contains(v.npcs, npc) end, nil, npc, character)
     if changed then character.stageLootGUIDs[key] = serverTime() + 86400 end
 end
 
@@ -2891,10 +3423,10 @@ local function readableCastGUID(guid)
     return readable(guid) and type(guid) == "string" and guid ~= ""
 end
 
-local function sameCast(guid, castBarID)
-    if not cast then return false end
-    if cast.guid and readableCastGUID(guid) then return cast.guid == guid end
-    return cast.barID ~= nil and readable(castBarID) and cast.barID == castBarID
+local function sameCast(previous, guid, castBarID)
+    if not previous then return false end
+    if previous.guid and readableCastGUID(guid) then return previous.guid == guid end
+    return previous.barID ~= nil and readable(castBarID) and previous.barID == castBarID
 end
 
 local function onCast(unit, guid, spell, phase, target, castBarID)
@@ -2908,11 +3440,12 @@ local function onCast(unit, guid, spell, phase, target, castBarID)
     local opening = isOpening(kind)
     if sent and not opening then return end
     if kind then
-        local barID = opening and readable(castBarID) and castBarID or nil
+        local barID = (opening or kind == "Fishing") and readable(castBarID) and castBarID or nil
+        if kind == "Fishing" and sameCast(countedCatch, guid, barID) then return end
         local restrictedTarget = sent and not readable(target)
         local emptyTarget = sent and not restrictedTarget and target == ""
         -- Keep the identity sampled for this cast even after its tooltip disappears.
-        if sameCast(guid, barID) and cast.spell == spell and cast.expires > now() then
+        if sameCast(cast, guid, barID) and cast.spell == spell and cast.expires > now() then
             if barID ~= nil then cast.barID = barID end
             cast.expires = now() + (kind == "Fishing" and 35 or 8)
             if opening and finished then
@@ -2937,6 +3470,17 @@ local function onCast(unit, guid, spell, phase, target, castBarID)
             end
         else
             local node, hasCursorData, fromHover
+            if opening or kind == "Fishing" then
+                finishNodeLoot()
+                nodes.finish()
+                nodes.recent, nodes.hasSource, nodes.slotCount, nodes.slots = nil, nil, nil, nil
+                -- A distinct cast ends a catch even if autoloot omitted LOOT_CLOSED.
+                if countedCatch then
+                    closeNPCItemLoot()
+                    settleLootChat()
+                    countedCatch = nil
+                end
+            end
             if sent then
                 node = cleanNodeName(target)
                 if emptyTarget then node, hasCursorData = worldCursorObjectName() end
@@ -2968,12 +3512,14 @@ end
 
 function atlas.resetAttemptStageSession()
     courser.clearCompletion()
+    nodes.reset()
     sessionGeneration = sessionGeneration + 1
     lootChat, lootChatOpen = {}, false
     pendingUses, visits, gossipOpen = {}, {}, {}
     pendingStageMessages, pendingAcquisitions, pendingMountDrops = {}, {}, {}
+    recentMountRolls = {}
     statisticRolls, bonusRolls = {}, {}
-    cast, lastNode, openingHover, lootCounted = nil, nil, nil, false
+    cast, lastNode, openingHover, countedCatch = nil, nil, nil, nil
     creatureLoot, npcItemLoot = nil, { items = {} }
     itemLootUntil, itemLootOpen, itemLootSettled = 0, false, false
     timeRifts.visit, timeRifts.box, timeRifts.worldLoot = nil, nil, nil
@@ -3007,7 +3553,7 @@ function atlas.initializeAttemptStages()
     end
     for _, name in ipairs({ "LOOT_READY", "LOOT_OPENED", "LOOT_CLOSED", "LOOT_SLOT_CHANGED", "LOOT_SLOT_CLEARED", "BAG_UPDATE_DELAYED",
         "CURSOR_CHANGED", "BAG_UPDATE",
-        "PLAYER_ENTERING_WORLD", "RESEARCH_ARTIFACT_COMPLETE", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE",
+        "PLAYER_ENTERING_WORLD", "PLAYER_LOGOUT", "RESEARCH_ARTIFACT_COMPLETE", "TRADE_SKILL_SHOW", "TRADE_SKILL_CLOSE",
         "PLAYER_INTERACTION_MANAGER_FRAME_SHOW", "PLAYER_INTERACTION_MANAGER_FRAME_HIDE", "QUEST_TURNED_IN", "QUEST_LOG_UPDATE",
         "ENCOUNTER_END", "BOSS_KILL", "GOSSIP_SHOW", "GOSSIP_CLOSED", "ZONE_CHANGED_NEW_AREA", "UPDATE_MOUSEOVER_UNIT",
         "ITEM_DATA_LOAD_RESULT", "SHOW_LOOT_TOAST", "CHAT_MSG_LOOT", "PLAYER_TARGET_CHANGED", "UNIT_LOOT" }) do
@@ -3033,17 +3579,24 @@ end
 events:SetScript("OnEvent", function(_, event, ...)
     if event == "PLAYER_ENTERING_WORLD" then
         courser.onWorldEntry(select(2, ...))
+        nodes.finish()
+        nodes.reset()
         observeLootQuests(true)
         settleLootChat()
         refreshBagBaseline()
         scanArchaeology(false)
-        cast, lastNode, openingHover, pendingUses, interactions, lootCounted = nil, nil, nil, {}, {}, false
+        cast, lastNode, openingHover, pendingUses, interactions, countedCatch = nil, nil, nil, {}, {}, nil
         creatureLoot, npcItemLoot = nil, { items = {} }
         itemLootUntil, itemLootOpen, itemLootSettled = 0, false, false
         timeRifts.box, timeRifts.worldLoot = nil, nil
         timeRifts.observeScenario()
         onZone(not enteredWorld)
         enteredWorld = true
+    elseif event == "PLAYER_LOGOUT" then
+        -- A reload can save the character before LOOT_CLOSED consumes the plot.
+        local pending = atlas.hasPendingNodeLoot() and next(cast.pendingNodes)
+        if pending and pending.dreamseed then finishNodeLoot() end
+        nodes.finish(true)
     elseif event == "LOOT_READY" then
         prepareNPCItemLoot()
         local autoloot = ...
@@ -3052,6 +3605,10 @@ events:SetScript("OnEvent", function(_, event, ...)
     elseif event == "LOOT_OPENED" then
         local _, fromItem = ...
         prepareNPCItemLoot()
+        -- Preserve the first READY scan, but never inherit slots across two
+        -- OPENED events if the previous window skipped LOOT_CLOSED.
+        if lootChatOpen then nodes.slots = nil end
+        nodes.pendingReuse = nil
         lootChatOpen = true
         local wasItemLootOpen = itemLootOpen
         local box = currentRiftBox()
@@ -3059,6 +3616,8 @@ events:SetScript("OnEvent", function(_, event, ...)
         if not readable(fromItem) or fromItem ~= false then creatureLoot, npcItemLoot = false, { items = {} } end
         if itemLootOpen then
             courser.closeLoot()
+            nodes.finish()
+            nodes.reset()
             if not wasItemLootOpen and not hasPendingUse(timeRifts.container, now())
                 and (not box or box.closed or not next(box.counts)) then
                 box, timeRifts.box = nil, nil
@@ -3086,7 +3645,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         end
     elseif event == "LOOT_SLOT_CHANGED" or event == "LOOT_SLOT_CLEARED" then
         courser.slotChanged((...), event == "LOOT_SLOT_CLEARED")
-        if cast and cast.pendingNodes and not lootCounted then onLoot() end
+        nodes.slotChanged((...), event == "LOOT_SLOT_CLEARED")
     elseif event == "LOOT_CLOSED" then
         courser.closeLoot()
         -- A bag update may have already confirmed the open. Only an unresolved
@@ -3094,13 +3653,13 @@ events:SetScript("OnEvent", function(_, event, ...)
         if itemLootOpen and not itemLootSettled then scanBags(useStages, true)
         elseif next(pendingUses) then scanBags(pendingUses, true) end
         finishNodeLoot()
+        nodes.finish(true)
+        if nodes.recent then nodes.recent.linkUntil = nil end
+        nodes.hasSource, nodes.slotCount, nodes.slots = nil, nil, nil
         npcItemLoot.earlyNodes = nil
         finishCreatureLoot()
         observeLootQuests(not enteredWorld)
-        if not npcItemLoot.closed then
-            for key, loot in pairs(npcItemLoot.items) do settleNPCItemReceipt(key, loot) end
-            npcItemLoot.closed, npcItemLoot.expires = true, now() + npcLootReceiptWindow
-        end
+        closeNPCItemLoot()
         local box = currentRiftBox()
         if box and not box.closed and (itemLootOpen or next(box.counts)) then
             box.closed, box.expires = true, now() + timeRifts.receiptWindow
@@ -3108,7 +3667,7 @@ events:SetScript("OnEvent", function(_, event, ...)
         itemLootOpen = false
         finalizePendingAcquisitions(false)
         settleLootChat()
-        lootCounted, cast, lastNode, openingHover = false, nil, nil, nil
+        countedCatch, cast, lastNode, openingHover = nil, nil, nil, nil
     elseif event == "PLAYER_TARGET_CHANGED" then
         local target = safe(UnitGUID, "target")
         if creatureLoot and creatureLoot.unit == "target" and target and target ~= creatureLoot.guid then creatureLoot.rejected = true end
@@ -3176,7 +3735,7 @@ events:SetScript("OnEvent", function(_, event, ...)
             if number(spell) and itemSpells[spell] then
                 markUse(itemSpells[spell], "cast", readableCastGUID(guid) and guid or nil, "failed")
             end
-            if sameCast(guid, castBarID) then cast, lastNode, openingHover = nil, nil, nil end
+            if sameCast(cast, guid, castBarID) then cast, lastNode, openingHover = nil, nil, nil end
         end
     elseif event == "TRADE_SKILL_SHOW" then
         beginBlockedInteraction("tradeSkill")

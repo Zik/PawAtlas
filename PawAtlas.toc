@@ -9,7 +9,7 @@
 ## Category: Collections
 ## Category-ruRU: Коллекции отряда
 ## IconTexture: Interface\AddOns\PawAtlas\Media\Brand\MountAtlasHeader.tga
-## Version: 0.4.0
+## Version: 0.4.1
 ## SavedVariablesPerCharacter: MountAtlasDB
 ## SavedVariables: MountAtlasAccountDB
 Libs/LibStub/LibStub.lua
@@ -27,10 +27,20 @@ Core/Locale.lua
 Locales/enUS_Sources.lua
 Locales/enUS_UI.lua
 Locales/enUS_Settings.lua
+Locales/enUS_Core.lua
+Locales/enUS_Catalog.lua
+Locales/enUS_Guides.lua
+Locales/ruRU_Sources.lua
+Locales/ruRU_UI.lua
+Locales/ruRU_Settings.lua
+Locales/ruRU_Core.lua
+Locales/ruRU_Catalog.lua
+Locales/ruRU_Guides.lua
 Data/Rares.lua
 Data/Respawns.lua
 Data/JournalData.lua
 Data/ReferenceNames.lua
+Data/QuestNames.lua
 Data/Expansions.lua
 Data/QuestSources.lua
 Data/SecretMountGuides.lua
@@ -67,6 +77,7 @@ Core/SearchReferences.lua
 Core/CatalogSearch.lua
 Core/Lockouts.lua
 Core/Tracking.lua
+Core/Dreamseed.lua
 Core/AttemptStages.lua
 Core/RarityImport.lua
 Core/WarbandPlan.lua
@@ -81,6 +92,8 @@ Core/EventReminders.lua
 Core/CollectionSharing.lua
 Core/TreeReputations.lua
 Core/CollectionTree.lua
+Core/HuntTargets.lua
+Core/HuntJournal.lua
 UI/Theme.lua
 UI/Fonts.lua
 UI/Notifications.lua
@@ -103,6 +116,9 @@ UI/CollectedState.lua
 UI/EventCalendar.lua
 UI/TreeArt.lua
 UI/CollectionTree.lua
+UI/HuntJournal.lua
+UI/HuntEntry.lua
+UI/JournalHeader.lua
 UI/Journal.lua
 UI/GameTooltips.lua
 UI/Minimap.lua

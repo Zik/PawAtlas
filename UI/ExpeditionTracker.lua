@@ -248,19 +248,19 @@ local function openTarget(mount)
             return atlas.openSource({}, point)
         end
     end
-    if not atlas.openMountCard(mount.id, mount.planRoute) then return L("Нет данных") end
+    if not atlas.openMountCard(mount.id, mount.planRoute) then return L("UI_NO_DATA") end
 end
 
 local function alternateRewardSummary(mount, stages, stageKey)
     local progress, label
     if stageKey == stages.reward.key then
         progress = atlas.rewardAttemptProgress(mount)
-        if stages.reward.method == "FISHING" then label = "Рыбалка" end
+        if stages.reward.method == "FISHING" then label = "UI_FISHING" end
     elseif stageKey == stages.alternateReward.key then
         progress = atlas.rewardAttemptProgress(mount, stageKey)
         local route = atlas.verifiedRewardDropRoute(mount)
         local source = route and route.routes and route.routes[1]
-        label = source and (source.placeKind or source.sourceKind)
+        label = source and atlas.labelKey(source.placeKind or source.sourceKind)
     else
         local primary = atlas.rewardAttemptProgress(mount)
         local alternate = atlas.rewardAttemptProgress(mount, stages.alternateReward.key)
@@ -301,7 +301,7 @@ function atlas.planTargetSummary(mount, stageKey)
     if vendor then return end
     local perAttempt, cumulative, attempts = atlas.dropProbability(mount)
     local reward = atlas.guaranteedRewards and atlas.guaranteedRewards[mount.id]
-    local condition = reward and (atlas.getLocale() == "enUS" and reward.englishCondition or L(reward.condition))
+    local condition = reward and atlas.sourcePointCondition(reward)
     if condition then condition = atlas.covenantLabels(condition) end
     local item = atlas.itemAttemptProgress(mount)
     local itemStats = item and (item.attempts ~= nil or item.perAttempt ~= nil)
@@ -328,7 +328,7 @@ end
 
 local function formatStats(stats)
     if not stats then return "", "", ui.muted end
-    local attempts = stats.attempts ~= nil and L("Попытки: %s", stats.attempts) or ""
+    local attempts = stats.attempts ~= nil and L("UI_ATTEMPTS_VALUE", stats.attempts) or ""
     if stats.collected ~= nil and stats.required and stats.required > 0 then
         return attempts, ("%d / %d"):format(stats.collected, stats.required), ui.mint
     end
@@ -338,28 +338,28 @@ local function formatStats(stats)
     return attempts, ui.probabilityText(probability, stats.perAttempt == 1), ui.probabilityColor(probability)
 end
 
-function atlas.planLootCompletion(mount, guid)
+function atlas.planLootCompletion(mount, guid, characters)
     if not mount.kind or (mount.journalOnly and not mount.indexed) then return end
     local accountState, _, accountExpires
     if not mount.planRoute then accountState, _, accountExpires = atlas.accountLootLockout(mount) end
     if accountState then
-        if accountState == "attempt" then return L("Попытка использована"), true, accountExpires end
+        if accountState == "attempt" then return L("UI_ATTEMPT_USED"), true, accountExpires end
         return
     end
     if guid then
         local state, _, expires, progress = atlas.planCharacterStatus(mount, guid)
         if progress and progress.totalAttempts > 1 then
             local done, total = progress.completedAttempts, progress.totalAttempts
-            if done > 0 then return L("Выполнено: %d / %d", done, total), done == total, expires end
+            if done > 0 then return L("UI_COMPLETED_COUNT", done, total), done == total, expires end
             return
         end
-        if state == "boss" then return L("Босс убит"), true, expires end
-        if state == "attempt" then return L("Попытка использована"), true, expires end
+        if state == "boss" then return L("UI_BOSS_DEFEATED"), true, expires end
+        if state == "attempt" then return L("UI_ATTEMPT_USED"), true, expires end
         return
     end
-    local done, total, expires = atlas.planDisplayProgress(mount)
+    local done, total, expires = atlas.planDisplayProgress(mount, characters)
     if done > 0 then
-        return L("Выполнено: %d / %d", done, total), done == total, expires
+        return L("UI_COMPLETED_COUNT", done, total), done == total, expires
     end
 end
 
@@ -378,13 +378,13 @@ local function showRowTooltip(row)
     local stats = row.stats
     if stats then
         if stats.item then ui.tooltipLine(atlas.displayName(stats.item), unpack(ui.muted)) end
-        if stats.attempts ~= nil then tooltipStat("Попытки", tostring(stats.attempts), ui.paper) end
+        if stats.attempts ~= nil then tooltipStat("UI_ATTEMPTS", tostring(stats.attempts), ui.paper) end
         if stats.condition then ui.tooltipSourceText(atlas.sourceInlineLinks(stats.condition))
         elseif stats.perAttempt ~= nil then
-            tooltipStat("За одну попытку", ui.probabilityText(stats.perAttempt, stats.perAttempt == 1), ui.probabilityColor(stats.perAttempt))
+            tooltipStat("UI_PER_ATTEMPT", ui.probabilityText(stats.perAttempt, stats.perAttempt == 1), ui.probabilityColor(stats.perAttempt))
         end
         if stats.attempts and stats.attempts > 0 and stats.cumulative ~= nil then
-            tooltipStat("Вероятность за все попытки", ui.probabilityText(stats.cumulative, stats.perAttempt == 1), ui.probabilityColor(stats.cumulative))
+            tooltipStat("UI_CHANCE_ACROSS_ALL_ATTEMPTS", ui.probabilityText(stats.cumulative, stats.perAttempt == 1), ui.probabilityColor(stats.cumulative))
         end
         if stats.collected ~= nil and stats.required and stats.required > 0 then
             ui.tooltipLine(("%d / %d"):format(stats.collected, stats.required), unpack(ui.mint))
@@ -426,7 +426,7 @@ local function selectedCharacter()
             if character.guid == selected then guid = selected; break end
         end
     end
-    return guid
+    return guid, characters
 end
 
 function atlas.queueExpeditionStatsRefresh()
@@ -508,7 +508,7 @@ function atlas.createExpeditionWindow(name, onTargetClick)
     lock:SetScript("OnEnter", function(self)
         frame.lockIcon:SetAlpha(1)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        ui.tooltipTitle(L("Закрепление"))
+        ui.tooltipTitle(L("SETTINGS_LOCK_POSITION"))
         GameTooltip:Show()
     end)
     local function leaveLock(self)
@@ -527,7 +527,7 @@ function atlas.createExpeditionWindow(name, onTargetClick)
         self.title:SetText(name)
         if GameTooltip:IsShown() and GameTooltip:IsOwned(grip) then showTitleTooltip() end
     end
-    frame.empty = ui.text(frame, 22, headerHeight, width - 44, emptyHeight, 15, L("В плане: %d", 0), ui.muted)
+    frame.empty = ui.text(frame, 22, headerHeight, width - 44, emptyHeight, 15, L("UI_PLANNED", 0), ui.muted)
     local list = ui.scrollingList(frame, inset, headerHeight, rowWidth, rowHeight, 1, true)
     frame.list = list
     function list:setupRow(row)
@@ -601,7 +601,7 @@ function atlas.createExpeditionWindow(name, onTargetClick)
         end
         local stats = atlas.planTargetSummary(mount)
         local attempts, value, color = formatStats(stats)
-        local status, complete, expires = atlas.planLootCompletion(mount, frame.characterGUID)
+        local status, complete, expires = atlas.planLootCompletion(mount, frame.characterGUID, frame.characters)
         row.stats, row.lootStatus, row.complete = stats, status, complete
         row.lootStatusColor = ui.completedPlanStatusColor(status)
         row.displayName = atlas.displayMountName(mount)
@@ -628,7 +628,7 @@ function atlas.createExpeditionWindow(name, onTargetClick)
         if GameTooltip:IsShown() and GameTooltip:IsOwned(row) then showRowTooltip(row) end
     end
     function frame:refreshRows()
-        self.characterGUID = selectedCharacter()
+        self.characterGUID, self.characters = selectedCharacter()
         list:redraw()
     end
     function frame:refresh(profileID, mounts, pinnedKey)

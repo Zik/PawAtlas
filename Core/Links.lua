@@ -20,6 +20,10 @@ local function insertLink(link)
     return true
 end
 
+function atlas.shareHuntEntry(source, event, when, elapsed)
+    return insertLink(table.concat({ source, event, when, elapsed }, " · "))
+end
+
 function atlas.cancelPendingLink(owner)
     if pending and (not owner or pending.owner == owner) then
         loader:UnregisterEvent(pending.event)
@@ -128,7 +132,7 @@ end
 local function insertAttempts(reference, count)
     if not reference or type(count) ~= "number" or count < 0 or count ~= math.floor(count) then return false end
     atlas.cancelPendingLink()
-    return insertLink(reference .. " · " .. atlas.L("Попыток: %s", count))
+    return insertLink(reference .. " · " .. atlas.L("UI_ATTEMPT_COUNT", count))
 end
 
 function atlas.shareMountAttempts(mount, count)

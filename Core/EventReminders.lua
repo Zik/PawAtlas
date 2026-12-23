@@ -1,11 +1,4 @@
 local _, atlas = ...
-atlas.addTranslations("enUS", {
-    ["PawAtlas: %s — доступно событие: %s"] = "PawAtlas: %s — event available: %s",
-    ["PawAtlas: %s — награда за достижение (%s)"] = "PawAtlas: %s — achievement reward (%s)",
-    ["PawAtlas: %s — у торговца за %s (%s)"] = "PawAtlas: %s — available from the vendor for %s (%s)",
-    ["Искаженный временем знак"] = "Timewarped Badge",
-})
-
 local sources = {}
 for id, rule in pairs(atlas.eventReminderSources or {}) do sources[id] = rule end
 local calendarSources = atlas.mountCalendarSources or {}
@@ -112,7 +105,7 @@ function atlas.eventSourceBoss(source, formatFallback)
     local native, pending
     if source.npc and atlas.eventCreatureName then native, pending = atlas.eventCreatureName(source.npc) end
     if native then return native end
-    local fallback = atlas.getLocale() == "enUS" and (source.englishBoss or source.englishName)
+    local fallback = atlas.getLocale() ~= "ruRU" and (source.englishBoss or source.englishName)
         or source.boss or source.name
     if fallback and formatFallback then fallback = formatFallback(fallback) end
     return fallback, pending
@@ -124,7 +117,7 @@ function atlas.eventSourcePlace(source, formatFallback)
     if name then return name end
     local row = source.map and (atlas.sourceUiMaps or {})[source.map]
     local fallback
-    if atlas.getLocale() == "enUS" then fallback = source.englishPlace or row and row[2]
+    if atlas.getLocale() ~= "ruRU" then fallback = source.englishPlace or row and row[2]
     else fallback = source.place or row and row[1] end
     return fallback and formatFallback and formatFallback(fallback) or fallback
 end
@@ -156,7 +149,7 @@ local function rewardInfo(id, rule)
         local info = { C_MountJournal.GetMountInfoByID(id) }
         name, spell, icon, collected = info[1], info[2], info[3], info[11]
     end
-    local english = atlas.getLocale() == "enUS"
+    local english = atlas.getLocale() ~= "ruRU"
     if not readable(name) or type(name) ~= "string" or name == "" then
         local mount = atlas.mountByID and atlas.mountByID(id)
         name = english and rule.englishName or rule.name or mount and atlas.displayMountName and atlas.displayMountName(mount)
@@ -179,7 +172,7 @@ end
 
 function atlas.eventReminderEvents()
     local result = {}
-    local english = atlas.getLocale() == "enUS"
+    local english = atlas.getLocale() ~= "ruRU"
     for key, group in pairs(groups) do
         local fallback = english and group.englishName or group.name
         local name = group.source and atlas.eventSourceBoss(group.source, atlas.displayName)
@@ -358,9 +351,9 @@ local function readCalendar()
                 end
                 local name = holiday and holiday.name or event.title
                 if active then
-                    local label = atlas.getLocale() == "enUS" and group.englishName or group.name
+                    local label = atlas.getLocale() ~= "ruRU" and group.englishName or group.name
                     if not readable(name) or type(name) ~= "string" or name == "" then
-                        name = group.kind == "timewalking" and atlas.L("Путешествия во времени") or label
+                        name = group.kind == "timewalking" and atlas.L("SOURCE_TIMEWALKING") or label
                     end
                     if group.kind == "timewalking" and not name:find(label, 1, true) then
                         name = name .. " · " .. label
@@ -375,7 +368,7 @@ local function readCalendar()
         end
     end
     if seasonalWeek and not nativeSeason then
-        result[seasonGroup] = { name = atlas.getLocale() == "enUS" and seasonGroup.englishName or seasonGroup.name,
+        result[seasonGroup] = { name = atlas.getLocale() ~= "ruRU" and seasonGroup.englishName or seasonGroup.name,
             start = seasonalWeek.start, finish = seasonalWeek.finish }
     end
     local state
@@ -425,7 +418,7 @@ local function rewardLink(rule)
 end
 function atlas.eventVendorCost(reward)
     local info = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(reward.currency)
-    local name = info and info.name or atlas.L("Искаженный временем знак")
+    local name = info and info.name or atlas.L("CHAT_TIMEWARPED_BADGE")
     return ("%d × |Hcurrency:%d|h[%s]|h"):format(reward.cost, reward.currency, name)
 end
 local function notifyReward(id, rule, group, eventName, occurrence)
@@ -468,11 +461,11 @@ local function notifyReward(id, rule, group, eventName, occurrence)
     if DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
         local message
         if rule.currency then
-            message = atlas.L("PawAtlas: %s — у торговца за %s (%s)", link, atlas.eventVendorCost(rule), eventName)
+            message = atlas.L("CHAT_EVENT_VENDOR", link, atlas.eventVendorCost(rule), eventName)
         elseif rule.achievement then
-            message = atlas.L("PawAtlas: %s — награда за достижение (%s)", link, eventName)
+            message = atlas.L("CHAT_EVENT_ACHIEVEMENT", link, eventName)
         else
-            message = atlas.L("PawAtlas: %s — доступно событие: %s", link, eventName)
+            message = atlas.L("CHAT_EVENT_AVAILABLE", link, eventName)
         end
         DEFAULT_CHAT_FRAME:AddMessage(message)
         sent[deliveryKey] = group.worldQuest and true

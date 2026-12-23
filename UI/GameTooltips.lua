@@ -221,14 +221,14 @@ end
 local function attemptText(id, source)
     if source.anniversary then
         local attempts = atlas.anniversaryAttempts({ id = id }, source.anniversary.npc)
-        return " (" .. ui.safeText(L("Попыток: %s", tostring(attempts))) .. ")"
+        return " (" .. ui.safeText(L("UI_ATTEMPT_COUNT", tostring(attempts))) .. ")"
     end
     local mount = atlas.mountByID(id)
     if source.role == "item" or source.role == "prerequisite" then
         local progress = atlas.itemAttemptProgress and atlas.itemAttemptProgress(mount or { id = id })
         if progress and quantity(progress.collected) and quantity(progress.required) and progress.required > 1 then
             local count = ("%d / %d"):format(progress.collected, progress.required)
-            return " (" .. ui.safeText(L("Собрано: %s", count)) .. ")"
+            return " (" .. ui.safeText(L("UI_COLLECTED_VALUE", count)) .. ")"
         end
         return ""
     end
@@ -237,7 +237,7 @@ local function attemptText(id, source)
     if source.role == "alternateReward" then
         local progress = atlas.rewardAttemptProgress and atlas.rewardAttemptProgress(mount, source.stage.key)
         if progress and quantity(progress.attempts) then
-            return " (" .. ui.safeText(L("Попыток: %s", tostring(progress.attempts))) .. ")"
+            return " (" .. ui.safeText(L("UI_ATTEMPT_COUNT", tostring(progress.attempts))) .. ")"
         end
         return ""
     end
@@ -246,7 +246,7 @@ local function attemptText(id, source)
     if not quantity(chance) or chance <= 0 or chance > 1 or not quantity(attempts) then return "" end
     local rate = 1 / chance
     if rate >= math.huge then return "" end
-    return " " .. ui.safeText(L("(%d/%s попыток)", math.floor(attempts), ("%.10g"):format(rate)))
+    return " " .. ui.safeText(L("SETTINGS_ATTEMPTS_COUNT", math.floor(attempts), ("%.10g"):format(rate)))
 end
 
 local function hasReadableData(tooltip, data)
@@ -328,9 +328,9 @@ local function appendMounts(tooltip, data, ids, directID, npc, itemID)
         local label = rewardLabel(row.id, row.name, row.source)
         if showAttempts and row.collected == false then label = label .. attemptText(row.id, row.source) end
         if row.collected == true then
-            label = label .. " (|cffff3333" .. L("В коллекции") .. "|r)"
+            label = label .. " (|cffff3333" .. L("UI_COLLECTED") .. "|r)"
         elseif row.collected == false then
-            label = label .. " (|cffa2b1bc" .. L("Не получен") .. "|r)"
+            label = label .. " (|cffa2b1bc" .. L("UI_NOT_COLLECTED") .. "|r)"
         end
         tooltip:AddLine(label, 1, 1, 1, false)
     end

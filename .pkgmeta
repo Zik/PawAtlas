@@ -11,3 +11,23 @@ ignore:
   - README.md
   - README.en.md
   - .release
+  - Media/Brand/RewardPaw.tga
+  - Media/Check.tga
+  - Media/Controls/Bell.tga
+  - Media/Controls/Boss.tga
+  - Media/Controls/Chance.tga
+  - Media/Controls/CollectionLaurel.tga
+  - Media/Controls/Down.tga
+  - Media/Controls/EventClockGlow.tga
+  - Media/Controls/Gold.tga
+  - Media/Controls/Hover.tga
+  - Media/Controls/OrnateChance.tga
+  - Media/Controls/Place.tga
+  - Media/Controls/Quest.tga
+  - Media/Controls/Rare.tga
+  - Media/Controls/Slate.tga
+  - Media/Illustrations/GryphonVictory.tga
+  - Media/Illustrations/GryphonVictorySoft.tga
+  - Media/Illustrations/PlanSharingBanner.tga
+  - Media/Illustrations/PlanSharingLandscape.tga
+  - Media/Illustrations/Rewards/GryphonReward05.tga

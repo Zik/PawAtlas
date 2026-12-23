@@ -1,59 +1,21 @@
-# PawAtlas 0.4.0
+# PawAtlas 0.4.1
 
-**Русский**
+## Русский
 
-### 📖 Древо коллекции
-
-- Добавили новый способ просмотра коллекции! Нажми на книгу слева от счётчика маунтов.
-- Отслеживай прогресс по дополнениям, категориям и источникам получения.
-- В разделе **«Можно получить сейчас»** собраны маунты, для покупки которых персонаж уже выполнил необходимые условия.
-- Награды Mists of Pandaria Remix и Legion Remix объединены в отдельный раздел.
-- Используй поиск и фильтр недостающих маунтов.
-- ЛКМ открывает карточку маунта. ПКМ позволяет призвать маунта, изменить избранное или добавить недостающего в активный план.
-
-### 📅 Игровые события
-
-- Обновили оформление настроек игровых событий. Теперь у каждого события есть своя карточка с прогрессом коллекции и переключателем напоминаний.
-
-### 🎨 Интерфейс и настройки
-
-- Добавили отдельные настройки масштаба, шрифта и размера текста древа коллекции.
-- Покупки с ограниченным сроком действия отмечены анимированным флажком.
-- Добавили значок магазина для маунтов из специальных изданий, которые можно приобрести отдельно.
-- Команда `/paw center` возвращает оба окна в центр экрана.
-
-### 🛠️ Исправления и оптимизация
-
-- Улучшили работу поиска, подсказок и отображение длинных названий.
-- Оптимизировали загрузку и обновление списка маунтов.
-- Исправили ряд ошибок интерфейса и уточнили информацию об источниках получения.
+- ⚔️ **Журнал охоты.** Нажми на скрещённые мечи в шапке, чтобы увидеть последние убийства редких существ и находки отряда. Ручные записи не влияют на счётчик попыток.
+- 🎨 **Оформление.** Выбирай один из восьми вариантов шапки в настройках. Изменения видны сразу.
+- 🌱 **Семена Сна.** Попытки для семи маунтов зависят от твоего вклада в каждую грядку. Повторное открытие сундука не добавляет попытку.
+- 🎯 **Учёт попыток.** Исправили пропуски на рыбалке, при автолуте и после `/reload`.
+- 🪙 **Карточки маунтов.** Добавили подсказки для цены в золоте и недостающей суммы.
+- 🌐 **Локализация.** Интерфейс, карточки и свитки теперь используют единую систему ключей перевода.
 
 ---
 
-**English**
+## English
 
-### 📖 Collection Tree
-
-- Discover a new way to explore your collection! Click the book to the left of the mount counter.
-- Track your progress across expansions, categories, and mount sources.
-- **Available now** lists mounts for which your character already meets the purchase requirements.
-- Mists of Pandaria Remix and Legion Remix rewards now have their own dedicated section.
-- Search for mounts and filter your collection to show only missing ones.
-- Left-click a mount to open its card. Right-click to summon it, manage favorites, or add a missing mount to your active plan.
-
-### 📅 World Events
-
-- Redesigned event settings with individual cards showing collection progress and reminder toggles.
-
-### 🎨 Interface and Settings
-
-- Added independent window scale, font, and text size settings for the Collection Tree.
-- Limited-time purchases are marked with an animated banner.
-- Added a shop icon for special edition mounts that can be purchased separately.
-- The `/paw center` command returns both windows to the center of the screen.
-
-### 🛠️ Fixes and Optimization
-
-- Improved search, tooltips, and the display of long names.
-- Optimized mount list loading and updates.
-- Fixed various interface issues and refined mount acquisition information.
+- ⚔️ **Hunt Log.** Click the crossed swords in the header to see your Warband’s recent rare kills and finds. Manual entries don’t affect your attempt count.
+- 🎨 **Appearance.** Choose from eight header layouts in Settings. Changes take effect immediately.
+- 🌱 **Dreamseeds.** Attempts for seven mounts depend on your contribution to each plot. Reopening a cache doesn’t add another attempt.
+- 🎯 **Attempt tracking.** Fixed missed attempts while fishing, when using auto loot, and after `/reload`.
+- 🪙 **Mount cards.** Added tooltips for prices in gold and the amount you still need.
+- 🌐 **Localization.** The interface, mount cards, and guides now share a single set of translation keys.

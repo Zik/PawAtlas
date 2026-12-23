@@ -1,6 +1,6 @@
 local _, atlas = ...
 
-local english = atlas.getLocale() == "enUS"
+local english = atlas.getLocale() ~= "ruRU"
 local function label(ru, en)
     return english and en or ru
 end
@@ -19,42 +19,41 @@ for _, expansion in ipairs(atlas.expansions) do
 end
 for _, section in ipairs({
     { "Remix", "Remix" },
-    { "Collections", label("Коллекции", "Collections") },
-    { "Racial", label("Расовые маунты", "Racial mounts") },
-    { "Professions", label("Профессии", "Professions") },
+    { "Collections", atlas.L("TREE_COLLECTIONS") },
+    { "Racial", atlas.L("TREE_RACIAL_MOUNTS") },
+    { "Professions", atlas.L("TREE_PROFESSIONS") },
     { "PvP", "PvP" },
-    { "Events", label("Игровые события", "World events") },
-    { "Shop", label("Магазин и акции", "Promotion") },
-    { "Unavailable", label("Наследие", "Legacy") },
-    { "Other", label("Разное", "Miscellaneous") },
-    { "Unknown", label("Без категории", "Uncategorized") },
+    { "Events", atlas.L("TREE_WORLD_EVENTS") },
+    { "Shop", atlas.L("TREE_PROMOTION") },
+    { "Unavailable", atlas.L("TREE_LEGACY") },
+    { "Other", atlas.L("TREE_MISCELLANEOUS") },
+    { "Unknown", atlas.L("TREE_UNCATEGORIZED") },
 }) do
     sections[#sections + 1] = section
 end
 
 local ranks = {}
-local function group(ru, en, rank)
-    local name = label(ru, en)
+local function group(name, rank)
     ranks[name] = rank
     return name
 end
-local raid = group("Рейды", "Raids", 1)
-local dungeon = group("Подземелья", "Dungeons", 2)
-local rare = group("Редкие противники", "Rare enemies", 3)
-local worldBoss = group("Мировые боссы", "World bosses", 4)
-local achievement = group("Достижения", "Achievements", 5)
-local quest = group("Задания", "Quests", 6)
-local vendor = group("Торговцы", "Vendors", 7)
-local loot = group("Добыча", "Drops", 8)
-local other = group("Прочее", "Other", 100)
-local prePatch = group("Препатч", "Pre-patch", 0)
-local campaign = group("Кампания", "Campaign", 5)
-local meta = group("Метадостижения", "Meta Achievement", 4)
-local zones = label("Локации", "Zone")
-local worldEvents = label("Игровые события", "World Events")
-local reputation = label("Репутация", "Reputation")
-local tradingPost = label("Торговая лавка", "Trading Post")
-local store = label("Внутриигровой магазин", "In-game shop")
+local raid = group(atlas.L("TREE_RAIDS"), 1)
+local dungeon = group(atlas.L("TREE_DUNGEONS"), 2)
+local rare = group(atlas.L("TREE_RARE_ENEMIES"), 3)
+local worldBoss = group(atlas.L("TREE_WORLD_BOSSES"), 4)
+local achievement = group(atlas.L("TREE_ACHIEVEMENTS"), 5)
+local quest = group(atlas.L("TREE_QUESTS"), 6)
+local vendor = group(atlas.L("TREE_VENDORS"), 7)
+local loot = group(atlas.L("TREE_DROPS"), 8)
+local other = group(atlas.L("TREE_OTHER"), 100)
+local prePatch = group(atlas.L("TREE_PRE_PATCH"), 0)
+local campaign = group(atlas.L("TREE_CAMPAIGN"), 5)
+local meta = group(atlas.L("TREE_META_ACHIEVEMENT"), 4)
+local zones = atlas.L("TREE_ZONE")
+local worldEvents = atlas.L("TREE_WORLD_EVENTS_2")
+local reputation = atlas.L("TREE_REPUTATION")
+local tradingPost = atlas.L("TREE_TRADING_POST")
+local store = atlas.L("TREE_IN_GAME_SHOP")
 local remixGroups = {
     PandariaRemix = expansions.MistsOfPandaria .. " Remix",
     LegionRemix = expansions.Legion .. " Remix",
@@ -62,14 +61,14 @@ local remixGroups = {
 ranks[remixGroups.PandariaRemix], ranks[remixGroups.LegionRemix] = 1, 2
 local sourceGroups = {
     ["Рейд"] = raid, ["Подземелье"] = dungeon, ["Рарка"] = rare,
-    ["Вылазка"] = label("Вылазки", "Delves"),
+    ["Вылазка"] = atlas.L("TREE_DELVES"),
     ["Достижение"] = achievement, ["Квест"] = quest, ["Торговец"] = vendor, ["Добыча"] = loot,
-    ["Исследование"] = label("Исследование", "Exploration"),
-    ["Взаимодействие"] = label("Исследование", "Exploration"),
+    ["Исследование"] = atlas.L("TREE_EXPLORATION"),
+    ["Взаимодействие"] = atlas.L("TREE_EXPLORATION"),
 }
 local historyGroups = {
     pvp = "PvP", purchase = vendor, achievement = achievement, quest = quest, loot = loot,
-    promotion = label("Акции", "Promotions"),
+    promotion = atlas.L("TREE_PROMOTIONS"),
 }
 
 -- A vendor or achievement can be the journal's only indication of a racial or PvP mount.
@@ -87,29 +86,29 @@ local function assign(section, name, ids, spellForID)
         if not spellForID or spell then exceptions[id] = { section, name, spell = spell } end
     end
 end
-assign("Racial", label("Союзные расы", "Allied races"), {
+assign("Racial", atlas.L("TREE_ALLIED_RACES"), {
     1006, 1007, 1008, 1009, 1038, 1044, 1048, 1198, 1283, 1286, 2214,
 })
-assign("PvP", label("Уровни чести", "Honor levels"), { 826, 831, 832, 833, 834, 836, 1192 })
+assign("PvP", atlas.L("TREE_HONOR_LEVELS"), { 826, 831, 832, 833, 834, 836, 1192 })
 assign("PvP", achievement, { 271, 272, 775, 784, 1172, 2167 })
 assign("PvP", vendor, { 75, 76, 77, 78, 79, 80, 81, 82, 108, 109, 151, 162, 171, 220, 254, 255, 1262 })
 assign("Events", achievement, { 267, 1794 })
-assign("Professions", label("Археология", "Archaeology"), { 386, 404, 779 })
-assign("Professions", label("Рыбная ловля", "Fishing"), { 16, 312, 982, 1166 })
-assign("Professions", label("Инженерное дело", "Engineering"), { 205, 204, 275, 240, 469, 470, 522, 1028, 999, 2158 })
-assign("Professions", label("Ювелирное дело", "Jewelcrafting"), { 457, 458, 456, 459, 451, 2502 })
-assign("Professions", label("Портняжное дело", "Tailoring"), { 285, 375, 279, 603 })
-assign("Professions", label("Кожевничество", "Leatherworking"), { 650, 854, 2965 })
-assign("Professions", label("Кузнечное дело", "Blacksmithing"), { 797 })
-assign("Professions", label("Алхимия", "Alchemy"), { 407 })
-assign("Other", label("Гильдия", "Guild"), { 401, 403, 409, 466, 619 })
-assign("Other", label("Паладин", "Paladin"), { 41, 84, 150, 149, 338, 350, 351, 367, 368, 1225, 1046, 1047, 1568, 2233 })
-assign("Other", label("Охотник на демонов", "Demon Hunter"), { 780 })
-assign("Other", label("Чернокнижник", "Warlock"), { 17, 83 })
-assign("Other", label("Рыцарь смерти", "Death Knight"), { 221, 236 })
-assign("Collections", label("Маунты", "Mounts"), { 268, 292, 291, 521, 549, 548, 416, 477, 1167, 1191, 1654, 2917, 664 })
-assign("Collections", label("Наследуемые предметы", "Heirlooms"), { 678, 679 })
-assign("Collections", label("Игрушки", "Toys"), { 845 })
+assign("Professions", atlas.L("TREE_ARCHAEOLOGY"), { 386, 404, 779 })
+assign("Professions", atlas.L("TREE_FISHING"), { 16, 312, 982, 1166 })
+assign("Professions", atlas.L("TREE_ENGINEERING"), { 205, 204, 275, 240, 469, 470, 522, 1028, 999, 2158 })
+assign("Professions", atlas.L("TREE_JEWELCRAFTING"), { 457, 458, 456, 459, 451, 2502 })
+assign("Professions", atlas.L("TREE_TAILORING"), { 285, 375, 279, 603 })
+assign("Professions", atlas.L("TREE_LEATHERWORKING"), { 650, 854, 2965 })
+assign("Professions", atlas.L("TREE_BLACKSMITHING"), { 797 })
+assign("Professions", atlas.L("TREE_ALCHEMY"), { 407 })
+assign("Other", atlas.L("TREE_GUILD"), { 401, 403, 409, 466, 619 })
+assign("Other", atlas.L("TREE_PALADIN"), { 41, 84, 150, 149, 338, 350, 351, 367, 368, 1225, 1046, 1047, 1568, 2233 })
+assign("Other", atlas.L("TREE_DEMON_HUNTER"), { 780 })
+assign("Other", atlas.L("TREE_WARLOCK"), { 17, 83 })
+assign("Other", atlas.L("TREE_DEATH_KNIGHT"), { 221, 236 })
+assign("Collections", atlas.L("TREE_MOUNTS"), { 268, 292, 291, 521, 549, 548, 416, 477, 1167, 1191, 1654, 2917, 664 })
+assign("Collections", atlas.L("TREE_HEIRLOOMS"), { 678, 679 })
+assign("Collections", atlas.L("TREE_TOYS"), { 845 })
 assign("Collections", reputation, { 1190 })
 
 -- Group by the activity that unlocks a reward, independently of the journal's
@@ -128,10 +127,10 @@ assign("Midnight", achievement, {
     2754, 2806, 2829, 2912, 2915, 2988, 2990, 3005, 3006, 3007, 3008,
     3009, 3010, 3021, 3023, 3033, 3053, 3062, 3063, 3064, 3069,
 })
-assign("Midnight", label("Небесный полёт", "Skyriding"), { 2756 })
-assign("Midnight", label("Охота", "Prey"), { 2769, 2770, 2771, 3031, 3032 })
+assign("Midnight", atlas.L("TREE_SKYRIDING"), { 2756 })
+assign("Midnight", atlas.L("TREE_PREY"), { 2769, 2770, 2771, 3031, 3032 })
 assign("Midnight", sourceGroups["Вылазка"], { 2773, 2839, 2840, 2841, 2842, 3029, 3043, 3144 })
-assign("Midnight", label("Места проведения ритуалов", "Ritual Sites"), { 2779, 2935, 2961, 2964 })
+assign("Midnight", atlas.L("TREE_RITUAL_SITES"), { 2779, 2935, 2961, 2964 })
 assign("Midnight", vendor, { 3020, 3137 })
 assign("Midnight", reputation, {
     2161, 2614, 2710, 2913, 2694, 2776, 2753, 2761, 2789, 2828,
@@ -140,21 +139,21 @@ assign("Midnight", reputation, {
 
 -- More specific activities from PawAtlas's expansion data and Simple Armory.
 assign("TheWarWithin", prePatch, { 2116, 2117 })
-assign("TheWarWithin", label("Жуткие видения", "Horrific Visions"), { 1948, 2178, 2496, 2497, 2498, 2499 })
+assign("TheWarWithin", atlas.L("TREE_HORRIFIC_VISIONS"), { 1948, 2178, 2496, 2497, 2498, 2499 })
 assign("TheWarWithin", sourceGroups["Вылазка"], { 2144, 2296, 2512, 2604 })
 assign("Dragonflight", campaign, { 1589, 1590, 1563, 1591, 1588, 1830, 1744 })
 assign("Dragonflight", worldEvents, { 1635, 1627, 1735, 1645 })
-assign("Dragonflight", label("Разломы времени", "Time Rifts"), { 1779, 1782, 1778, 1783, 1781, 1777, 1776 })
-assign("Dragonflight", label("Энергия Сна", "Dream Infusion"), { 1837, 1838, 1839, 1938, 1939, 1940 })
-assign("Dragonflight", label("Изумрудное изобилие", "Emerald Bounty"), { 1815, 1816, 1817, 1833, 1835, 1810, 1808 })
+assign("Dragonflight", atlas.L("TREE_TIME_RIFTS"), { 1779, 1782, 1778, 1783, 1781, 1777, 1776 })
+assign("Dragonflight", atlas.L("TREE_DREAM_INFUSION"), { 1837, 1838, 1839, 1938, 1939, 1940 })
+assign("Dragonflight", atlas.L("TREE_EMERALD_BOUNTY"), { 1815, 1816, 1817, 1833, 1835, 1810, 1808 })
 assign("Shadowlands", meta, { 2114 })
-assign("Shadowlands", label("Ковенанты", "Covenants"), { 1392, 1376, 1408, 1413, 1409, 1367, 1371 })
-assign("Shadowlands", label("Торгаст", "Torghast"), { 1566, 1442, 1416, 1564, 1565 })
+assign("Shadowlands", atlas.L("TREE_COVENANTS"), { 1392, 1376, 1408, 1413, 1409, 1367, 1371 })
+assign("Shadowlands", atlas.L("TREE_TORGHAST"), { 1566, 1442, 1416, 1564, 1565 })
 assign("BattleForAzeroth", prePatch, { 1054, 1049 })
-assign("Legion", label("Башня магов", "Mage Tower"), { 1532 })
-assign("BattleForAzeroth", label("Островные экспедиции", "Island Expeditions"), { 1175, 1169, 1176, 993, 1178, 1209, 1211, 1212, 1213, 1208, 1042 })
-assign("WarlordsOfDraenor", label("Стойла", "Stables"), { 647, 615, 629, 628, 637, 609, 621, 644 })
-assign("WarlordsOfDraenor", label("Гарнизон", "Garrison"), { 642, 626, 649, 616, 631, 762 })
+assign("Legion", atlas.L("TREE_MAGE_TOWER"), { 1532 })
+assign("BattleForAzeroth", atlas.L("TREE_ISLAND_EXPEDITIONS"), { 1175, 1169, 1176, 993, 1178, 1209, 1211, 1212, 1213, 1208, 1042 })
+assign("WarlordsOfDraenor", atlas.L("TREE_STABLES"), { 647, 615, 629, 628, 637, 609, 621, 644 })
+assign("WarlordsOfDraenor", atlas.L("TREE_GARRISON"), { 642, 626, 649, 616, 631, 762 })
 
 -- Reviewed Legacy placements from https://www.missingmounts.com/mounts.
 -- These journal entries have no spell in the source tables below.
@@ -164,30 +163,30 @@ local function reviewedSpell(id)
         or atlas.taleboundOffers[id]
     return source and source.spell or journalSpells[id]
 end
-assign("PvP", label("Гладиатор", "Gladiator"), {
+assign("PvP", atlas.L("TREE_GLADIATOR"), {
     169, 207, 223, 241, 313, 317, 340, 358, 424, 428, 467, 541, 562, 563, 564,
     759, 760, 761, 848, 849, 850, 851, 852, 853, 948, 1030, 1031, 1032, 1035,
     1363, 1480, 1572, 1599, 1660, 1739, 1822, 1831, 2218, 2298, 2326, 2801,
 }, reviewedSpell)
 assign("TheWarWithin", atlas.sourceUiMaps[2346][english and 2 or 1], { 2605 }, reviewedSpell)
 assign("TheWarWithin", raid, { 2606 }, reviewedSpell)
-assign("TheWarWithin", label("Дуэль декораторов", "Decor Duel"), { 2933 }, reviewedSpell)
+assign("TheWarWithin", atlas.L("TREE_DECOR_DUEL"), { 2933 }, reviewedSpell)
 assign("Shadowlands", prePatch, { 1458 }, reviewedSpell)
 assign("Shadowlands", achievement, { 1576 }, reviewedSpell)
-assign("Shop", label("Пригласи друга", "Recruit-A-Friend"), { 455, 568 }, reviewedSpell)
+assign("Shop", atlas.L("TREE_RECRUIT_A_FRIEND"), { 455, 568 }, reviewedSpell)
 assign("Shop", store, { 523, 646, 2145, 2235, 2304, 2305, 2307, 2308 }, reviewedSpell)
 assign("Shop", "Heroes of the Storm", { 896 }, reviewedSpell)
 assign("Shop", "Plunderstorm", { 994, 1259, 2240 }, reviewedSpell)
 assign("Shop", "Hearthstone", { 1168, 1959 }, reviewedSpell)
-assign("Shop", label("Подписки", "Subscriptions"), { 1312, 1662, 1699, 1797, 2259, 2632 }, reviewedSpell)
+assign("Shop", atlas.L("TREE_SUBSCRIPTIONS"), { 1312, 1662, 1699, 1797, 2259, 2632 }, reviewedSpell)
 assign("Shop", "Classic", { 1679, 2582 }, reviewedSpell)
 assign("Shop", "Mountain Dew", { 1947 }, reviewedSpell)
 assign("Shop", tradingPost, { 2941 }, reviewedSpell)
-assign("Unavailable", label("Мастер ключей", "Keystone Master"), {
+assign("Unavailable", atlas.L("TREE_KEYSTONE_MASTER"), {
     1326, 1405, 1419, 1520, 1544, 1681, 1725, 1801, 2055, 2244, 2480, 2508,
 }, reviewedSpell)
 assign("Unavailable", raid, { 937 }, reviewedSpell)
-assign("Unavailable", label("Герой своего времени", "Ahead of the Curve"), { 764 }, reviewedSpell)
+assign("Unavailable", atlas.L("TREE_AHEAD_OF_THE_CURVE"), { 764 }, reviewedSpell)
 assign("Unavailable", atlas.dataName(atlas.eventReminderHolidays[372]), { 201 }, reviewedSpell)
 assign("Unavailable", atlas.dataName(atlas.eventReminderHolidays[1808]), { 2261 }, reviewedSpell)
 assign("Unavailable", tradingPost, {
@@ -207,7 +206,7 @@ local function eventGroup(mount)
     local id = mount.id
     local timewalking = atlas.timewalkingRewards[id] or atlas.turbulentTimeways.rewards[id]
     if timewalking and timewalking.spell == mount.spell then
-        return label("Путешествия во времени", "Timewalking")
+        return atlas.L("TREE_TIMEWALKING")
     end
     -- These bosses also appear during the anniversary, but their regular drops stay in the expansion.
     if id == 286 or id == 287 or id == 473 or id == 1250 then return end
@@ -248,7 +247,7 @@ local function classify(mount, context)
     end
     if rule then return unpack(rule) end
     if (review and review.state == "blackmarket") or atlas.hasNativeBlackMarketSource(mount) then
-        return "Other", label("Чёрный рынок", "Black Market")
+        return "Other", atlas.L("TREE_BLACK_MARKET")
     end
     local tale = atlas.taleboundOffers[id]
     if tale and mount.spell == tale.spell then return "Shop", atlas.dataName(tale) end
@@ -256,10 +255,10 @@ local function classify(mount, context)
     local npc = kind == "Торговец" and primaryVendor(mount)
     if racialVendors[npc] then
         local faction = atlas.journalVendorFactions[npc]
-        if npc == 66022 or npc == 65068 then return "Racial", label("Пандарены", "Pandaren") end
-        if faction == "Alliance" then return "Racial", label("Альянс", "Alliance") end
-        if faction == "Horde" then return "Racial", label("Орда", "Horde") end
-        return "Racial", label("Драктиры", "Dracthyr")
+        if npc == 66022 or npc == 65068 then return "Racial", atlas.L("TREE_PANDAREN") end
+        if faction == "Alliance" then return "Racial", atlas.L("TREE_ALLIANCE") end
+        if faction == "Horde" then return "Racial", atlas.L("TREE_HORDE") end
+        return "Racial", atlas.L("TREE_DRACTHYR")
     end
     if mount.saddlePurchase or npc == 73190 or npc == 73151 then
         if not context.saddleName then
@@ -274,18 +273,18 @@ local function classify(mount, context)
         return "PvP", context.saddleName
     end
     if kind == "PvP" or mount.directSourceGrant and mount.directSourceGrant.key == "pvp" then
-        return "PvP", label("Сезонные награды", "Season rewards")
+        return "PvP", atlas.L("TREE_SEASON_REWARDS")
     end
     if kind == "Профессия" then
         if atlas.protoformMountRecipes[atlas.craftedMountItem(mount)] then
-            return "Shadowlands", label("Протосинтез", "Protoform Synthesis")
+            return "Shadowlands", atlas.L("TREE_PROTOFORM_SYNTHESIS")
         end
-        return "Professions", label("Изготовление", "Crafting")
+        return "Professions", atlas.L("TREE_CRAFTING")
     end
     if kind == "Торговая лавка" then return "Unavailable", tradingPost end
     if kind == "Магазин" then return "Shop", store end
     if kind == "Акция" then return "Shop", historyGroups.promotion end
-    if kind == "Карточная игра" or npc == 17249 then return "Shop", label("Карточная игра", "Trading Card Game") end
+    if kind == "Карточная игра" or npc == 17249 then return "Shop", atlas.L("TREE_TRADING_CARD_GAME") end
     local event = eventGroup(mount)
     if event then return "Events", event end
 
@@ -297,7 +296,7 @@ local function classify(mount, context)
         if mount.directSourceGrant and mount.directSourceGrant.renown then return expansion, reputation, true end
     end
     if kind == "Класс" or atlas.mountClassRequirements[id] then
-        return expansion, label("Классовые маунты", "Class mounts")
+        return expansion, atlas.L("TREE_CLASS_MOUNTS")
     end
     if kind == "Добыча" then
         if mount.isRaid then return expansion, raid end
@@ -399,6 +398,7 @@ local function vendorTerms(context, mount, offer, npc, conditions, guide)
     for line in conditions:gmatch("[^\n]+") do
         local field, value = line:match("^%s*([^:]+):%s*(.-)%s*$")
         if not value or value == "" then return end
+        field = atlas.sourceHeading(field)
         if field == "Цена" or field == "Стоимость" or field == "Cost" or field == "Price" then
             if price then return end
             price = line
@@ -432,7 +432,7 @@ local function vendorTerms(context, mount, offer, npc, conditions, guide)
     if renown then
         local info = faction and context.major[atlas.searchKey(faction)]
         if not info or renown < 1 or renown % 1 ~= 0 or info.renownLevel < renown then return end
-        requirements[#requirements + 1] = ("%s · %s %d / %d"):format(info.name, atlas.L("Известность"), info.renownLevel, renown)
+        requirements[#requirements + 1] = ("%s · %s %d / %d"):format(info.name, atlas.L("SOURCE_RENOWN"), info.renownLevel, renown)
     elseif faction then
         local status = atlas.treeReputationMet(context, faction)
         if not status then return end
@@ -484,9 +484,10 @@ local function hasCandidate(context, mount)
         return info and info.renownLevel >= renown.level
     end
     local source = mount.journalSource or ""
-    if source:find(atlas.L("Известность") .. ":", 1, true) or source:find(atlas.L("Достижение") .. ":", 1, true) then return true end
     -- Check each faction route before asking the catalog to resolve merchants and waypoints.
     for field, value in source:gmatch("([^:\n]+):%s*([^\n]+)") do
+        field = atlas.sourceHeading(field)
+        if field == "Известность" or field == "Renown" or field == "Достижение" or field == "Achievement" then return true end
         if (field == "Фракция" or field == "Faction" or field == "Репутация" or field == "Reputation")
             and atlas.treeReputationMet(context, value) then return true end
     end
@@ -558,7 +559,7 @@ end
 
 function atlas.collectionTreeData()
     local collection = atlas.collection
-    local ready = { key = "Ready", name = label("Можно получить сейчас", "Available now"), groups = {}, total = 0, owned = 0 }
+    local ready = { key = "Ready", name = atlas.L("TREE_AVAILABLE_NOW"), groups = {}, total = 0, owned = 0 }
     ready.searchKey = atlas.searchKey(ready.name)
     ready.pendingItems = {}
     if not collection then return { ready } end

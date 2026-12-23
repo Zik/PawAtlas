@@ -20,17 +20,17 @@ local function makeSkipHint(parent, caption, top, width)
     row:SetScript("OnEnter", function(self)
         if not self.reasons then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
-        ui.tooltipTitle(L("Пропущено: %d", self.count), unpack(ui.gold))
+        ui.tooltipTitle(L("SETTINGS_SKIPPED_COUNT", self.count), unpack(ui.gold))
         local function reason(key, label)
             local count = self.reasons[key]
             if count and count > 0 then
                 GameTooltip:AddDoubleLine(L(label), tostring(count), ui.paper[1], ui.paper[2], ui.paper[3], unpack(ui.gold))
             end
         end
-        reason("duplicate", "Повторы в коде")
-        reason("unknown", "Нет в журнале транспорта")
-        reason("excluded", "Исключены из каталога")
-        reason("unavailable", "Нет подходящего источника для плана")
+        reason("duplicate", "UI_DUPLICATES_IN_THE_CODE")
+        reason("unknown", "UI_MISSING_FROM_JOURNAL")
+        reason("excluded", "UI_EXCLUDED_FROM_THE_CATALOG")
+        reason("unavailable", "UI_NO_ELIGIBLE_SOURCE")
         GameTooltip:Show()
     end)
     row:SetScript("OnLeave", hideTooltip)
@@ -59,11 +59,11 @@ function atlas.makePlanSharing(parent, changed)
     local divider = ui.fill(panel, 22, 53, width - 44, 1, ui.rule)
     divider:SetDrawLayer("ARTWORK")
     divider:SetGradient("HORIZONTAL", CreateColor(.61, .49, .29, .85), CreateColor(.32, .39, .42, .24))
-    local heading = ui.text(panel, 22, 14, 376, 38, 23, "Поделиться планом", ui.gold)
-    ui.crossButton(sharing, width - 50, 15, 34, 34, function() overlay:Hide() end, "Закрыть", true)
+    local heading = ui.text(panel, 22, 14, 376, 38, 23, "UI_SHARE_PLAN", ui.gold)
+    ui.crossButton(sharing, width - 50, 15, 34, 34, function() overlay:Hide() end, "UI_CLOSE", true)
     ui.fill(sharing, 358, 71, 1, 201, ui.rule)
-    ui.text(sharing, inset, 68, 172, 22, 14, "Название плана", ui.muted)
-    ui.text(sharing, right, 68, 118, 22, 14, "Код плана", ui.muted)
+    ui.text(sharing, inset, 68, 172, 22, 14, "UI_PLAN_NAME", ui.muted)
+    ui.text(sharing, right, 68, 118, 22, 14, "UI_PLAN_CODE", ui.muted)
     local export = ui.place(CreateFrame("Frame", nil, sharing), sharing, 0, 0, width, height)
     local import = ui.place(CreateFrame("Frame", nil, sharing), sharing, 0, 0, width, height)
     local remove = ui.place(CreateFrame("Frame", nil, panel), panel, 0, 0, 420, 174)
@@ -93,14 +93,14 @@ function atlas.makePlanSharing(parent, changed)
         row.rim:SetColorTexture(r, g, b, .75)
         row.name:SetTextColor(r, g, b)
     end
-    local empty = ui.text(sharing, inset, 188, leftWidth, 30, 15, L("В плане: %d", 0), ui.muted)
+    local empty = ui.text(sharing, inset, 188, leftWidth, 30, 15, L("UI_PLANNED", 0), ui.muted)
     empty:SetJustifyH("CENTER")
     local function preview(ids)
         list.items = ids or {}
         list:resetScroll()
         list:redraw()
         empty:SetShown(#list.items == 0)
-        count:SetText(#list.items > 0 and L("В плане: %d", #ids) or "")
+        count:SetText(#list.items > 0 and L("UI_PLANNED", #ids) or "")
     end
 
     local function makeEdit(owner, x, y, width, height, multiline)
@@ -150,7 +150,7 @@ function atlas.makePlanSharing(parent, changed)
     exportName:SetMaxLines(1)
     ui.fill(export, inset, 127, leftWidth - 8, 1, ui.rule)
     local exportHint = ui.text(export, right + 118, 68, rightWidth - 118, 22, 13,
-        "Ctrl+C — скопировать", ui.gold)
+        "UI_CTRL_C_TO_COPY", ui.gold)
     exportHint:SetJustifyH("RIGHT")
     local code, codeField = makeEdit(export, right, 95, rightWidth, 177, true)
     local exportValue, exportIDs = "", nil
@@ -167,7 +167,7 @@ function atlas.makePlanSharing(parent, changed)
             self:HighlightText()
         end
     end)
-    local exportError = ui.text(export, right, 95, rightWidth, 52, 15, "Не удалось прочитать план", ui.gold)
+    local exportError = ui.text(export, right, 95, rightWidth, 52, 15, "UI_PLAN_READ_FAILED", ui.gold)
     local function updateExport(id)
         local value, _, ids = atlas.exportPlan(id)
         exportIDs = ids
@@ -181,7 +181,7 @@ function atlas.makePlanSharing(parent, changed)
 
     local input = makeEdit(import, right, 95, rightWidth, 70, true)
     local importHint = ui.text(import, right + 118, 68, rightWidth - 118, 22, 13,
-        "Ctrl+V — вставить", ui.gold)
+        "UI_CTRL_V_TO_PASTE", ui.gold)
     importHint:SetJustifyH("RIGHT")
     -- Leave one extra character so an oversized paste cannot become valid by truncation.
     local inputLimit = 32769
@@ -192,7 +192,7 @@ function atlas.makePlanSharing(parent, changed)
     input.nextEditBox, input.previousEditBox = name, name
     local stats = ui.place(CreateFrame("Frame", nil, import), import, right, 172, rightWidth, 60)
     local totals, skipHint = {}
-    for i, label in ipairs({ "К импорту", "Уже в коллекции", "Пропущено" }) do
+    for i, label in ipairs({ "UI_READY_TO_IMPORT", "UI_ALREADY_COLLECTED", "SETTINGS_SKIPPED" }) do
         local top = (i - 1) * 20
         local caption = ui.text(stats, 0, top, rightWidth - 60, 20, 14, label, i == 1 and ui.paper or ui.muted)
         if i == 3 then skipHint = makeSkipHint(stats, caption, top, rightWidth) end
@@ -208,7 +208,7 @@ function atlas.makePlanSharing(parent, changed)
         totals[3]:SetText(result and tostring(result.skipped) or "—")
         skipHint:update(result)
     end
-    local confirmImport = ui.action(import, right, 240, rightWidth, 32, "Импортировать", "Settings\\import", function()
+    local confirmImport = ui.action(import, right, 240, rightWidth, 32, "UI_IMPORT_ACTION", "Settings\\import", function()
         local id, imported = atlas.importPlan(input:GetText(), name:GetText())
         if id then
             profile = { id = id, name = atlas.activePlanName() }
@@ -217,11 +217,11 @@ function atlas.makePlanSharing(parent, changed)
             editedName = false
             input:SetText("")
             name:ClearFocus()
-            showSummary(L("Импортировано: %d", imported))
+            showSummary(L("UI_IMPORTED", imported))
             changed(true)
             if import:IsVisible() then input:SetFocus() end
         else
-            showSummary("Не удалось прочитать план")
+            showSummary("UI_PLAN_READ_FAILED")
         end
     end)
     confirmImport:setActive(true)
@@ -245,7 +245,7 @@ function atlas.makePlanSharing(parent, changed)
                 C_Timer.After(.25, function() validateImport(value, expected, retries - 1) end)
                 return
             end
-            showSummary("Не удалось прочитать план")
+            showSummary("UI_PLAN_READ_FAILED")
             return
         end
         if not editedName then name:SetText(result.name) end
@@ -268,7 +268,7 @@ function atlas.makePlanSharing(parent, changed)
         if import:IsVisible() then preview(nil) end
         if value == "" then return end
         if #value >= inputLimit then
-            showSummary("Не удалось прочитать план")
+            showSummary("UI_PLAN_READ_FAILED")
             return
         end
         C_Timer.After(.12, function() validateImport(value, expected, 3) end)
@@ -277,16 +277,16 @@ function atlas.makePlanSharing(parent, changed)
     local removeName = ui.text(remove, 22, 59, 376, 38, 18, "", ui.paper)
     removeName.atlasGameText = true
     removeName:SetMaxLines(1)
-    local confirmRemove = ui.dialogAction(remove, "RIGHT", 20, "Удалить", "Settings\\trash", function()
+    local confirmRemove = ui.dialogAction(remove, "RIGHT", 20, "SETTINGS_DELETE", "Settings\\trash", function()
         if profile and activeOnOpen == atlas.activePlanID() and atlas.deletePlanProfile(profile.id) then
             overlay:Hide()
             changed()
         end
     end)
-    ui.text(nameForm, 22, 62, 144, 34, 15, "Название плана", ui.muted)
+    ui.text(nameForm, 22, 62, 144, 34, 15, "UI_PLAN_NAME", ui.muted)
     local planName = makeEdit(nameForm, 169, 62, 229, 34)
     planName:SetMaxLetters(48)
-    local nameError = ui.text(nameForm, 22, 98, 376, 20, 12, "Не удалось создать план", ui.gold)
+    local nameError = ui.text(nameForm, 22, 98, 376, 20, 12, "UI_PLAN_CREATE_FAILED", ui.gold)
     nameError:Hide()
     local function submitName()
         if not nameForm:IsVisible() then return end
@@ -308,7 +308,7 @@ function atlas.makePlanSharing(parent, changed)
             planName:HighlightText()
         end
     end
-    local confirmName = ui.dialogAction(nameForm, "RIGHT", 20, "Создать план", "Plus", submitName)
+    local confirmName = ui.dialogAction(nameForm, "RIGHT", 20, "UI_CREATE_PLAN", "Plus", submitName)
     confirmName:setActive(true)
     planName:SetScript("OnTextChanged", function(self)
         local enabled = self:GetText():find("%S") ~= nil
@@ -317,7 +317,7 @@ function atlas.makePlanSharing(parent, changed)
         nameError:Hide()
     end)
     planName:SetScript("OnEnterPressed", submitName)
-    local cancel = ui.dialogAction(panel, "LEFT", 20, "Отмена", "Close", function() overlay:Hide() end)
+    local cancel = ui.dialogAction(panel, "LEFT", 20, "SETTINGS_CANCEL", "Close", function() overlay:Hide() end)
     local exportTab, importTab
     local function showMode(mode)
         code:ClearFocus(); input:ClearFocus(); name:ClearFocus(); planName:ClearFocus()
@@ -329,12 +329,12 @@ function atlas.makePlanSharing(parent, changed)
         divider:SetWidth(panelWidth - 44)
         cancel:SetShown(compact)
         if naming then
-            heading:SetText(profile and "Переименовать план" or "Создать план")
+            heading:SetText(profile and "UI_RENAME_PLAN" or "UI_CREATE_PLAN")
             ui.setIcon(confirmName.glyph, profile and "Settings\\rename" or "Plus")
-            confirmName.caption:SetText(profile and "Переименовать" or "Создать план")
-            nameError:SetText(profile and "Не удалось переименовать план" or "Не удалось создать план")
+            confirmName.caption:SetText(profile and "UI_RENAME" or "UI_CREATE_PLAN")
+            nameError:SetText(profile and "UI_PLAN_RENAME_FAILED" or "UI_PLAN_CREATE_FAILED")
         else
-            heading:SetText(deleting and "Удалить этот план?" or "Поделиться планом")
+            heading:SetText(deleting and "UI_DELETE_THIS_PLAN" or "UI_SHARE_PLAN")
         end
         export:SetShown(exporting)
         import:SetShown(mode == "import")
@@ -357,8 +357,8 @@ function atlas.makePlanSharing(parent, changed)
         end
     end
     local tabs = { ornate = true }
-    exportTab = ui.tab(sharing, 370, 13, 126, 40, "Экспорт", nil, function() showMode("export") end, 1, true, tabs)
-    importTab = ui.tab(sharing, 502, 13, 126, 40, "Импорт", nil, function() showMode("import") end, 1, true, tabs)
+    exportTab = ui.tab(sharing, 370, 13, 126, 40, "UI_EXPORT", nil, function() showMode("export") end, 1, true, tabs)
+    importTab = ui.tab(sharing, 502, 13, 126, 40, "UI_IMPORT", nil, function() showMode("import") end, 1, true, tabs)
     cancel:SetFrameLevel(nameForm:GetFrameLevel() + 2)
     overlay:SetScript("OnHide", function()
         revision = revision + 1

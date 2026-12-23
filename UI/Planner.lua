@@ -12,9 +12,9 @@ end
 
 local function targetStatusLabel(state, mount)
     if mount.planRoute then
-        if state == "available" then return "Можно идти" end
-        if state == "ineligible" then return "Недоступно" end
-        if state == "unknown" or state == "stale" then return "Нет данных" end
+        if state == "available" then return "UI_AVAILABLE" end
+        if state == "ineligible" then return "UI_UNAVAILABLE" end
+        if state == "unknown" or state == "stale" then return "UI_NO_DATA" end
     end
     return ui.planStatusLabel(state, mount)
 end
@@ -41,14 +41,14 @@ local function showExpansionTooltip(tile)
     if not expansion or not expansion.event then return end
     GameTooltip:SetOwner(tile, "ANCHOR_TOP")
     ui.tooltipTitle(expansion.name)
-    ui.tooltipLine(L("Эти маунты были доступны только во время события. Нажми, чтобы открыть список"), 1, 1, 1, true)
+    ui.tooltipLine(L("UI_PAST_EVENT_MOUNTS_HINT"), 1, 1, 1, true)
     GameTooltip:Show()
 end
 
 local function expansionBoard(page, openExpansion)
     local board = ui.place(CreateFrame("Frame", nil, page), page, 0, 52, 970, 378)
-    ui.text(board, 0, 0, 550, 28, 21, "Дополнения")
-    ui.text(board, 0, 29, 920, 23, 14, "Выбери дополнение, чтобы найти следующую цель", ui.muted)
+    ui.text(board, 0, 0, 550, 28, 21, "UI_EXPANSIONS")
+    ui.text(board, 0, 29, 920, 23, 14, "UI_CHOOSE_EXPANSION_HINT", ui.muted)
     local grid = ui.scrollingList(board, 0, 64, 970, 152, 2)
     grid.items = {}
     for i = 1, #atlas.expansions, 3 do
@@ -129,15 +129,15 @@ end
 
 local function showPlanTooltip(owner, name)
     if not name then return end
-    GameTooltip:SetOwner(owner, "ANCHOR_TOP")
+    ui.setTooltipOwner(owner)
     ui.tooltipTitle(name)
-    GameTooltip:Show()
+    ui.showTooltip(owner)
 end
 
 local function achievementLabel(mount)
     local function currentLabel(route)
         if route.key == "achievement" and route.state == "current" and not route.requirement then
-            return L(route.label)
+            return L(atlas.labelKey(route.label))
         end
     end
 
@@ -206,17 +206,12 @@ local function toolbarButton(page, x, width, u, v, callback, selectedRow)
 end
 
 local function drawShareIcon(button)
-    local offset = (button:GetWidth() - 28) / 2
-    for _, direction in ipairs({ -1, 1 }) do
-        local link = ui.fill(button, offset + 9, 13 + direction * 3, 10, 1.5, ui.paper)
-        link:SetRotation(-direction * math.pi / 6)
-        link:SetDrawLayer("ARTWORK")
-    end
-    for _, center in ipairs({ { 9, 14 }, { 18, 9 }, { 18, 19 } }) do
-        local x, y = unpack(center)
-        x = x + offset
-        ui.fill(button, x - 1.5, y - 2.5, 3, 5, ui.paper):SetDrawLayer("OVERLAY")
-        ui.fill(button, x - 2.5, y - 1.5, 5, 3, ui.paper):SetDrawLayer("OVERLAY")
+    local x, y = button:GetWidth() / 2, button:GetHeight() / 2
+    local links = ui.icon(button, x - 12, y - 12, 24, "ShareLinks")
+    links:SetVertexColor(unpack(ui.gold))
+    for _, center in ipairs({ { -5, 0 }, { 5, -6 }, { 5, 6 } }) do
+        local node = ui.icon(button, x + center[1] - 4, y + center[2] - 4, 8, "Settings\\knob")
+        node:SetDrawLayer("OVERLAY")
     end
 end
 
@@ -238,14 +233,15 @@ local function planProfileList(menu, selectProfile, openProfileMenu)
 
     local function showProfileTooltip(row)
         if plans.dragID or not row.item then return end
-        GameTooltip:SetOwner(row, "ANCHOR_TOP")
+        ui.setTooltipOwner(row)
         ui.tooltipTitle(row.item.name)
-        ui.tooltipLine(L("ЛКМ — выбрать план"), unpack(ui.muted))
-        if row.item.id ~= "personal" then ui.tooltipLine(L("ПКМ — действия"), unpack(ui.muted)) end
-        GameTooltip:Show()
+        ui.tooltipLine(L("UI_SELECT_PLAN_HINT"), unpack(ui.muted))
+        if row.item.id ~= "personal" then ui.tooltipLine(L("UI_PLAN_ACTIONS_HINT"), unpack(ui.muted)) end
+        ui.showTooltip(row)
     end
 
     for _, row in ipairs(plans.rows) do
+        row.atlasCursorTooltip = true
         row:SetSize(width - 8, step)
         row:ClearHighlightTexture()
         row.selection = ui.fill(row, 0, 0, width - 8, step, { .10, .19, .30, 1 })
@@ -326,7 +322,7 @@ local function removalNotice(page)
     ui.surface(notice, 0, 0, width, height, false, "SourceCard")
     local icon = ui.place(notice:CreateTexture(nil, "ARTWORK"), notice, 13, 9, 34, 34)
     icon:SetTexCoord(.08, .92, .08, .92)
-    ui.text(notice, 57, 6, 305, 16, 12, "Цель удалена", ui.muted)
+    ui.text(notice, 57, 6, 305, 16, 12, "UI_TARGET_REMOVED", ui.muted)
     local caption = ui.text(notice, 57, 21, 305, 24, 15, "")
     caption.atlasGameText = true
     caption:SetMaxLines(1)
@@ -364,7 +360,7 @@ local function removalNotice(page)
         local seconds = math.ceil(remaining)
         if notice.seconds ~= seconds then
             notice.seconds = seconds
-            timer:SetText(L("%d с", seconds))
+            timer:SetText(L("UI_SECONDS_SHORT", seconds))
         end
         if notice.current ~= receipt then
             notice.current = receipt
@@ -372,7 +368,7 @@ local function removalNotice(page)
             caption:SetText(atlas.displayMountName(receipt.mount))
         end
     end
-    ui.action(notice, 405, 11, 90, 28, "Отменить", nil, function()
+    ui.action(notice, 405, 11, 90, 28, "UI_UNDO", nil, function()
         local receipt = table.remove(pending)
         if atlas.undoPlannerRemoval(receipt) then page:update() end
         update()
@@ -397,11 +393,11 @@ function atlas.makePlanner(parent, openMount, openExpansion)
     page:Hide()
     local planX, planWidth = 222, 240
     ui.icon(page, 0, 4, 21, "Route"):SetVertexColor(unpack(ui.gold))
-    ui.text(page, 32, 0, planX - 40, 30, 21, "Планнер")
+    ui.text(page, 32, 0, planX - 40, 30, 21, "UI_PLANNER")
     local add = toolbarButton(page, 796, 174, 42, 65, function() openMount(nil) end)
     ui.icon(add, 12, 5, 18, "Plus"):SetVertexColor(unpack(ui.gold))
-    ui.text(add, 34, 0, 132, 28, 14, "Добавить цель"):SetJustifyH("CENTER")
-    local selectedGUID
+    ui.text(add, 34, 0, 132, 28, 14, "UI_ADD_A_GOAL"):SetJustifyH("CENTER")
+    local selectedGUID, characters
     local menu, planMenu, planChanged
     local sources = atlas.makePlannerSources(page)
     local roster
@@ -422,7 +418,7 @@ function atlas.makePlanner(parent, openMount, openExpansion)
     end, 97)
     picker:SetFrameLevel(page:GetFrameLevel() + 13)
     local pickerIcon = rosterIcon(picker, 18, 18)
-    local pickerName = ui.text(picker, 36, 0, characterWidth - 70, fieldHeight, 13, "Весь отряд")
+    local pickerName = ui.text(picker, 36, 0, characterWidth - 70, fieldHeight, 13, "UI_ENTIRE_WARBAND")
     pickerName:SetMaxLines(1)
     pickerName:SetWordWrap(false)
     ui.dropdownArrow(picker, characterWidth - 23, 8, 13):SetColor(fieldSilver)
@@ -463,8 +459,8 @@ function atlas.makePlanner(parent, openMount, openExpansion)
             end
         end
         MenuUtil.CreateContextMenu(planPicker, function(_, root)
-            root:CreateButton(L("Переименовать"), function() edit(false) end)
-            root:CreateButton(L("Удалить план"), function() edit(true) end)
+            root:CreateButton(L("UI_RENAME"), function() edit(false) end)
+            root:CreateButton(L("UI_DELETE_PLAN"), function() edit(true) end)
         end)
     end)
     local activeProfile
@@ -475,10 +471,10 @@ function atlas.makePlanner(parent, openMount, openExpansion)
         menu:Hide(); planMenu:Hide(); sources:Hide(); sharing:open(activeProfile)
     end)
     drawShareIcon(share)
-    share:HookScript("OnEnter", function(self) showPlanTooltip(self, L("Поделиться или импортировать план")) end)
+    share:HookScript("OnEnter", function(self) showPlanTooltip(self, L("UI_SHARE_OR_IMPORT_A_PLAN")) end)
     share:HookScript("OnLeave", hidePlanTooltip)
     share:HookScript("OnHide", hidePlanTooltip)
-    local create = ui.action(planMenu, 8, 0, planWidth - 16, 30, "Создать план", "Plus", function()
+    local create = ui.action(planMenu, 8, 0, planWidth - 16, 30, "UI_CREATE_PLAN", "Plus", function()
         planMenu:Hide(); sources:Hide(); sharing:openName()
     end)
     local planDivider = ui.fill(planMenu, 9, 0, planWidth - 18, 1, ui.rule)
@@ -509,8 +505,9 @@ function atlas.makePlanner(parent, openMount, openExpansion)
     local function refreshCharacterChoices()
         local settings = MountAtlasAccountDB.settings
         selectedGUID = type(settings) == "table" and type(settings.plannerCharacterGUID) == "string" and settings.plannerCharacterGUID or nil
-        local choices, selected = { { label = "Весь отряд" } }, nil
-        for _, character in ipairs(atlas.accountCharacters()) do
+        local choices, selected = { { label = L("UI_ENTIRE_WARBAND") } }, nil
+        characters = atlas.accountCharacters()
+        for _, character in ipairs(characters) do
             character.label = ui.characterRealmLabel(character)
             choices[#choices + 1] = character
             if selectedGUID == character.guid then selected = character end
@@ -519,21 +516,25 @@ function atlas.makePlanner(parent, openMount, openExpansion)
             selectedGUID = nil
             atlas.selectPlanCharacter(nil)
         end
-        pickerName:SetText(selected and selected.name or "Весь отряд")
+        pickerName:SetText(selected and selected.name or choices[1].label)
         setRosterIcon(pickerIcon, selected)
-        picker.characterLabel = selected and selected.label or L("Весь отряд")
+        picker.characterLabel = selected and selected.label or choices[1].label
         characterList.items = choices
     end
     ui.enableCharacterReorder(characterList, 42)
+    local characterTextX = 44
+    local characterTextWidth = characterListWidth - characterTextX - 52
     for _, row in ipairs(characterList.rows) do
         row:SetSize(characterListWidth, 42)
+        row.atlasCursorTooltip = true
         row.grip = ui.dragGrip(row, characterListWidth - 50, 15)
         row:ClearHighlightTexture()
         row.selection = ui.fill(row, 0, 0, characterListWidth, 42, { .10, .19, .30, 1 })
         row.marker = ui.fill(row, 0, 9, 2, 24, ui.gold)
-        row.icon = rosterIcon(row, 22, 24)
-        row.name = ui.text(row, 44, 2, characterListWidth - 96, 21, 14, "")
-        row.realm = ui.text(row, 44, 23, characterListWidth - 96, 17, 12, "", ui.muted)
+        -- Align the rim with the visible name and realm, excluding line padding.
+        row.icon, row.iconBorder = ui.squareIcon(row, 10, 8, 28, { 0, 0, 0, 1 })
+        row.name = ui.text(row, characterTextX, 2, characterTextWidth, 21, 14, "")
+        row.realm = ui.text(row, characterTextX, 23, characterTextWidth, 17, 12, "", ui.muted)
         row.name.atlasGameText, row.realm.atlasGameText = true, true
         row.realm:SetMaxLines(1)
         row.realm:SetWordWrap(false)
@@ -567,10 +568,18 @@ function atlas.makePlanner(parent, openMount, openExpansion)
         row.name:SetText(character.name or character.label)
         row.realm:SetText(character.realm or "")
         row.name:ClearAllPoints()
-        ui.place(row.name, row, 44, character.guid and 2 or 0,
-            character.guid and characterListWidth - 96 or characterListWidth - 56, character.guid and 21 or 41)
+        ui.place(row.name, row, characterTextX, character.guid and 2 or 0,
+            character.guid and characterTextWidth or characterTextWidth + 40, character.guid and 21 or 41)
         row.name:SetTextColor(unpack(ui.characterClassColor(character)))
-        setRosterIcon(row.icon, character)
+        row.icon:SetShown(character.guid ~= nil)
+        row.iconBorder:SetShown(character.guid ~= nil)
+        if character.guid then
+            ui.setCharacterClassIcon(row.icon, character, true)
+        elseif not row.warbandIcon then
+            row.warbandIcon = rosterIcon(row, 24, 24)
+            ui.setWarbandIcon(row.warbandIcon)
+        end
+        if row.warbandIcon then row.warbandIcon:SetShown(not character.guid) end
         row.chosen = character.guid == selectedGUID
         updateChoiceTint(row)
         if GameTooltip:IsShown() and GameTooltip:IsOwned(row) then showPlanTooltip(row, character.label) end
@@ -742,7 +751,7 @@ function atlas.makePlanner(parent, openMount, openExpansion)
         local key, sourcePlanID = targetKey(row.item), atlas.activePlanID()
         ui.hideTooltipIn(row)
         MenuUtil.CreateContextMenu(owner, function(_, menu)
-            local move = menu:CreateButton(L("Перенести в другой план"))
+            local move = menu:CreateButton(L("UI_MOVE_TO_ANOTHER_PLAN"))
             local hasDestination = false
             for _, profile in ipairs(atlas.planProfiles()) do
                 local targetPlanID = profile.id
@@ -756,7 +765,7 @@ function atlas.makePlanner(parent, openMount, openExpansion)
                 end
             end
             move:SetEnabled(hasDestination)
-            menu:CreateButton(L("Удалить из плана"), function() removeTarget(row, key, sourcePlanID) end)
+            menu:CreateButton(L("UI_REMOVE_FROM_PLAN"), function() removeTarget(row, key, sourcePlanID) end)
         end)
     end
 
@@ -853,6 +862,7 @@ function atlas.makePlanner(parent, openMount, openExpansion)
         row.name:SetWordWrap(false)
         row.iconTarget = ui.place(CreateFrame("Button", nil, row), row, 15, 6, 36, 36)
         row.nameTarget = ui.textTarget(row.name)
+        row.nameTarget.atlasCursorTooltip = true
         for _, target in ipairs({ row.iconTarget, row.nameTarget }) do
             target:EnableMouseWheel(true)
             target:SetScript("OnMouseWheel", function(_, delta) list:scroll(-delta) end)
@@ -861,7 +871,7 @@ function atlas.makePlanner(parent, openMount, openExpansion)
             end)
             target:SetScript("OnEnter", function(self)
                 row:showHover(self)
-                if not drag and row.item then showPlanTooltip(self, L("Перейти в карточку")) end
+                if not drag and row.item then showPlanTooltip(self, L("UI_OPEN_MOUNT_CARD")) end
             end)
             target:SetScript("OnLeave", leaveHover)
             target:SetScript("OnHide", leaveHover)
@@ -927,11 +937,12 @@ function atlas.makePlanner(parent, openMount, openExpansion)
             row:showHover(self)
             if drag then return end
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            ui.tooltipTitle(L("Убрать из плана"))
+            ui.tooltipTitle(L("UI_REMOVE_FROM_PLAN_BUTTON"))
             GameTooltip:Show()
         end)
         remove:HookScript("OnLeave", leaveHover)
         remove:HookScript("OnHide", leaveHover)
+        row.sourceButton.atlasCursorTooltip = true
         local function showStatusTooltip(self)
             rosterTooltipOwner = nil
             if drag or not row.item then ui.journalShareHint:hideFor(self); return end
@@ -940,25 +951,24 @@ function atlas.makePlanner(parent, openMount, openExpansion)
             else
                 ui.journalShareHint:hideFor(self)
             end
-            if not GameTooltip:IsShown() or not GameTooltip:IsOwned(self) then GameTooltip:SetOwner(self, "ANCHOR_TOP") end
+            if not GameTooltip:IsShown() or not GameTooltip:IsOwned(self) then ui.setTooltipOwner(self) end
             ui.tooltipTitle(row.item.name)
             if row.warbandProgress then ui.tooltipLine(row.warbandProgress, unpack(ui.muted)) end
             local owned = select(11, C_MountJournal.GetMountInfoByID(row.item.id))
             local accountState = not row.item.planRoute and atlas.accountLootLockout(row.item)
             if accountState then
-                ui.tooltipLine(L("На аккаунт"), unpack(ui.muted))
+                ui.tooltipLine(L("UI_ACCOUNT_WIDE"), unpack(ui.muted))
                 if not (issecretvalue and issecretvalue(owned)) and not owned then
                     local color = accountState == "attempt" and ui.completedStatus or ui.muted
                     ui.tooltipLine(L(ui.planStatusLabel(accountState, row.item)), color[1], color[2], color[3], true)
                 end
                 if self.canOpen then
                     ui.tooltipLine(" ")
-                    ui.tooltipLine(L("ЛКМ — Подробности"), unpack(ui.muted))
+                    ui.tooltipLine(L("UI_DETAILS_HINT"), unpack(ui.muted))
                 end
-                GameTooltip:Show()
+                ui.showTooltip(self)
                 return
             end
-            local characters = atlas.accountCharacters()
             local limit = 5
             local expandable = #characters > (selectedGUID and 1 or limit)
             if expandable then rosterTooltipOwner = self end
@@ -969,7 +979,7 @@ function atlas.makePlanner(parent, openMount, openExpansion)
                     local state, _, _, progress = atlas.planCharacterStatus(row.item, character.guid)
                     local status = L(targetStatusLabel(state, row.item))
                     if progress and progress.totalAttempts > 1 and progress.completedAttempts > 0 then
-                        status = L("Выполнено: %d / %d", progress.completedAttempts, progress.totalAttempts)
+                        status = L("UI_COMPLETED_COUNT", progress.completedAttempts, progress.totalAttempts)
                     end
                     local complete = state == "boss" or state == "attempt"
                     local color = ui.completedPlanStatusColor(status) or complete and ui.mint or ui.paper
@@ -980,12 +990,12 @@ function atlas.makePlanner(parent, openMount, openExpansion)
             end
             if self.canOpen or (expandable and not expanded) then ui.tooltipLine(" ") end
             if self.canOpen then
-                local action = row.item.planRoute and not row.hasLockoutDetails and "Перейти в карточку"
-                    or selectedGUID and expanded and "Shift + ЛКМ — Подробности отряда" or "ЛКМ — Подробности"
+                local action = row.item.planRoute and not row.hasLockoutDetails and "UI_OPEN_MOUNT_CARD"
+                    or selectedGUID and expanded and "UI_WARBAND_DETAILS_HINT" or "UI_DETAILS_HINT"
                 ui.tooltipLine(L(action), unpack(ui.muted))
             end
-            if expandable and not expanded then ui.tooltipLine(L("Зажать Shift — Посмотреть весь отряд"), unpack(ui.muted)) end
-            GameTooltip:Show()
+            if expandable and not expanded then ui.tooltipLine(L("UI_SHOW_WARBAND_HINT"), unpack(ui.muted)) end
+            ui.showTooltip(self)
         end
         row.sourceButton.showStatusTooltip = showStatusTooltip
         row:SetScript("OnEnter", function(self)
@@ -1019,10 +1029,10 @@ function atlas.makePlanner(parent, openMount, openExpansion)
         row.sourceButton:SetScript("OnHide", leaveSource)
     end
     local function showSourceProgress(row, done, total)
-        local progress = L("Выполнено: %d / %d", done, total)
+        local progress = L("UI_COMPLETED_COUNT", done, total)
         if done > 0 then
             row.status:SetText(progress)
-            row.detail:SetText(L("Можно идти") .. ": " .. (total - done))
+            row.detail:SetText(L("UI_AVAILABLE") .. ": " .. (total - done))
         else
             row.detail:SetText(progress)
         end
@@ -1045,7 +1055,7 @@ function atlas.makePlanner(parent, openMount, openExpansion)
         local frequency = mount.planFrequency
         if not mount.planRoute then frequency = atlas.lootFrequency(mount) end
         if frequency == "daily" or frequency == "weekly" then
-            local period = L(frequency == "daily" and "Ежедневно" or "Еженедельно")
+            local period = L(frequency == "daily" and "UI_DAILY" or "UI_WEEKLY")
             subtitle = subtitle ~= "" and subtitle .. " · " .. period or period
         end
         row.place:SetText(subtitle)
@@ -1068,14 +1078,14 @@ function atlas.makePlanner(parent, openMount, openExpansion)
         if row.collected then
             complete = true
             fraction = 1
-            row.status:SetText("В коллекции")
+            row.status:SetText("UI_COLLECTED")
             row.detail:SetText("")
         elseif accountState then
             complete = accountState == "attempt"
             fraction = complete and 1 or 0
             row.status:SetText(selectedGUID and ui.planStatusLabel(accountState, mount)
-                or L("Выполнено: %d / %d", fraction, 1))
-            row.detail:SetText(L("На аккаунт"))
+                or L("UI_COMPLETED_COUNT", fraction, 1))
+            row.detail:SetText(L("UI_ACCOUNT_WIDE"))
         elseif selectedGUID then
             local state, updated, _, progress = atlas.planCharacterStatus(mount, selectedGUID)
             complete = state == "boss" or state == "attempt"
@@ -1087,10 +1097,10 @@ function atlas.makePlanner(parent, openMount, openExpansion)
                 showSourceProgress(row, progress.completedAttempts, progress.totalAttempts)
             end
         else
-            local done, total = atlas.planDisplayProgress(mount)
+            local done, total = atlas.planDisplayProgress(mount, characters)
             complete = total > 0 and done == total
             fraction = total > 0 and done / total or 0
-            local progress = L("Выполнено: %d / %d", done, total)
+            local progress = L("UI_COMPLETED_COUNT", done, total)
             row.status:SetText(progress)
             row.detail:SetText("")
             if sourceButton.canOpen and total > 0 then row.warbandProgress = progress end
@@ -1139,16 +1149,16 @@ function atlas.makePlanner(parent, openMount, openExpansion)
         local listHeight = math.min(7, #characterList.items) * 42
         characterList:SetHeight(listHeight)
         menu:SetHeight(listHeight + menuInset * 2)
-        characterList:redraw()
+        if menu:IsShown() then characterList:redraw() end
         board:SetShown(#targets == 0)
         if #targets == 0 then board:update() end
         list:SetShown(#targets > 0)
         list.items = targets
         list:redraw()
-        if sources:IsShown() then sources:refresh() end
+        if sources:IsShown() then sources:refresh(characters) end
         if roster and roster:IsShown() then
             if not atlas.isPlanned(roster.mount, activeID) then roster:Hide()
-            else roster:refresh() end
+            else roster:refresh(characters) end
         end
     end
     return page

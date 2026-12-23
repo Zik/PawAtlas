@@ -2,6 +2,7 @@
 assert(_VERSION == "Lua 5.1")
 local atlas={addTranslations=function() end,getLocale=function() return "ruRU" end,
     L=function(value,...) return value:format(...) end}
+dofile("tools/test_locale_fixture.lua")(atlas)
 assert(loadfile("Data/JournalData.lua"))("PawAtlas",atlas)
 -- One reward can be available in independent events as well as calendar aliases.
 local separateHoliday = 900001

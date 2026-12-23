@@ -18,6 +18,7 @@ C_MerchantFrame = { GetItemInfo = function(index) return merchant[index].info en
 local mountsByItem = { [46751] = 320, [19029] = 108, [19030] = 109 }
 C_MountJournal = { GetMountFromItem = function(item) return mountsByItem[item] end }
 local nameKeys = { rares = {} }
+dofile("tools/test_locale_fixture.lua")(nameKeys)
 assert(loadfile("Data/Mounts.lua"))("PawAtlas", nameKeys)
 local atlas = {
     normalizeSource = function(value) return value end,
@@ -27,6 +28,8 @@ local atlas = {
     displayName = function(value) return value end,
     getLocale = function() return language end,
 }
+-- Keep Russian card labels while exercising both native journal languages.
+dofile("tools/test_locale_fixture.lua")(atlas, "ruRU")
 assert(loadfile("Core/VendorSources.lua"))("PawAtlas", atlas)
 local mount = { id=320, spell=65639, journalSourceRaw="Vendor: Trellis Morningsun\nZone: Icecrown\nCost: 500|TInterface\\MoneyFrame\\UI-GoldIcon:16|t\n\n"
     .."Vendor: Other merchant\nZone: Somewhere\nCost: 500|TInterface\\MoneyFrame\\UI-GoldIcon:16|t" }
@@ -111,14 +114,14 @@ contains(groups[2].conditions,"400|T")
 assert(loadfile("Core/SourceDetails.lua"))("PawAtlas", atlas)
 function GetMoney() return 999999999 end
 local source = atlas.decorateSource({ id=320, vendorName="Other merchant", journalSourceRaw="Cost: 500|TInterface\\MoneyFrame\\UI-GoldIcon:16|t" })
-contains(source, "400 |TInterface\\MoneyFrame\\UI-GoldIcon:0:0|t")
-assert(not source:find("|Hpawatlascoin:", 1, true))
+contains(source, "|Hpawatlascoin:4000000|h400 |TInterface\\MoneyFrame\\UI-GoldIcon:0:0|t|h")
+assert(select(2, source:gsub("|Hpawatlascoin:", "")) == 1, "only gold is a coin link")
 contains(source, "5 |cff00ccff|Hcurrency:241:17|h|T127:0:0|t|h|r")
 contains(source, "3 |Hitem:888|h|T124:0:0|t|h")
 contains(source, "7 |Hpawatlascost:0:Unidentified currency: test|h|T126:0:0|t|h")
 assert(not source:find("ui-questtracker-tracker-check", 1, true), "gold alone must not complete a mixed price")
 source = atlas.decorateSource({ id=320, vendorName="Other merchant", journalSourceRaw="" })
-contains(source, "400 |TInterface\\MoneyFrame\\UI-GoldIcon:")
+contains(source, "|Hpawatlascoin:4000000|h400 |TInterface\\MoneyFrame\\UI-GoldIcon:")
 refresh("MERCHANT_CLOSED")
 source = atlas.decorateSource({ id=320, vendorName="Other merchant", journalSourceRaw="Cost: 500|TInterface\\MoneyFrame\\UI-GoldIcon:16|t" })
 contains(source, "500 |TInterface\\MoneyFrame\\UI-GoldIcon:")
@@ -711,6 +714,64 @@ do
             view.journalSourceRaw = review.native[nativeIndex]:gsub(tostring(gold), tostring(gold + 1))
             assert(not atlas.reviewedVendorSource(view), "a changed native offer keeps its own terms")
         end
+    end
+end
+
+do
+    dofile("tools/test_locale_fixture.lua")(atlas)
+    assert(loadfile("Core/SearchReferences.lua"))("PawAtlas", atlas)
+    local completed, title
+    atlas.characterQuestCompleted = function(id) assert(id == 75728); return completed end
+    C_QuestLog = { GetTitleForQuestID = function(id) assert(id == 75728); return title end }
+    C_Item = { GetItemIconByID = function(id) return id + 1 end, GetItemCount = function() return 1000 end }
+    function UnitGUID() return "Creature-0-0000-0-0-204693-0000000000" end
+    merchantMap, mountsByItem[205209] = 2133, 1736
+    for _, locale in ipairs({ "ruRU", "enUS" }) do
+        local ru = locale == "ruRU"
+        language, vendor = locale, ru and "Понзо" or "Ponzo"
+        local raw = (ru and "Торговец: Понзо\nЗона: пещера Заралек\nЦена: "
+            or "Vendor: Ponzo\nZone: Zaralek Cavern\nCost: ") .. "85|Hitem:205188|h|T123:0|t|h"
+        local view = { id = 1736, spell = 408653, journalSourceRaw = raw }
+        local references = {}
+        atlas.forEachCatalogSearchReference(view, function(kind, id) if id then references[id] = kind end end)
+        assert(references[204985] == "item" and references[205188] == "item" and references[75728] == "quest")
+        local function card(offer)
+            assert(offer.npc == 204693 and offer.map == 2133 and offer.x == .581 and offer.y == .538)
+            local text = atlas.decorateSource({ id = view.id, spell = view.spell, vendorName = offer.name,
+                vendorPriceResolved = offer.priceResolved, journalSourceRaw = assert(offer.cardConditions) })
+            contains(text, "170 |Hitem:204985|h|T204986:0:0|t|h" .. (ru and " или " or " or ")
+                .. "85 |Hitem:205188|h|T205189:0:0|t|h")
+            contains(text, (ru and "Валюта меняется после сдачи " or "The currency changes after you turn in ")
+                .. "|cffffff00|Hquest:75728:0|h[" .. (title or atlas.questPlaceholder(75728)) .. "]|h")
+            contains(text, atlas.L("SOURCE_RENOWN") .. ": 3")
+            assert(select(2, text:gsub("|Hitem:", "")) == 2, "the native price must not appear twice")
+            assert(not text:match("^[^\n]*ui%-questtracker%-tracker%-check"), "alternatives are not a combined cost")
+        end
+        completed, title = false, nil
+        local offer = atlas.vendorSources(view)[1]
+        contains(offer.conditions, "170 {item:204985}")
+        card(offer)
+        completed, title = true, ru and "Бартерные булыжники" or "Bartering Boulders"
+        offer = atlas.vendorSources(view)[1]
+        contains(offer.conditions, "85 {item:205188}")
+        card(offer)
+        for item, amount in pairs({ [204985] = 170, [205188] = 85 }) do
+            merchant = { { item = 205209, info = { price = 0, hasExtendedCost = true },
+                costs = { { 123, amount, "|cff0070dd|Hitem:" .. item .. ":0|h[Token]|h|r" } } } }
+            refresh("MERCHANT_SHOW")
+            offer = atlas.vendorSources(view)[1]
+            contains(offer.conditions, amount .. " |cff0070dd|Hitem:" .. item .. ":0|")
+            card(offer)
+            merchant[1].costs[1] = { 123, amount }
+            refresh()
+            card(atlas.vendorSources(view)[1])
+            merchant[1].costs[1] = { 123, amount + 1, "|Hitem:" .. item .. "|h[Token]|h" }
+            refresh()
+            assert(not atlas.vendorSources(view)[1].cardConditions, "a different live price takes precedence")
+            refresh("MERCHANT_CLOSED")
+        end
+        view.journalSourceRaw = raw:gsub("85|Hitem:", "90|Hitem:")
+        assert(not atlas.vendorSources(view)[1].cardConditions, "a changed journal price needs review")
     end
 end
 

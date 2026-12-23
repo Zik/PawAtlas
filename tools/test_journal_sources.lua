@@ -6,7 +6,7 @@ local function equal(actual, expected, scenario)
 end
 
 local atlas = { mounts = {}, rares = {} }
-local translations, language = {}, "ruRU"
+local language = "ruRU"
 local journalEvents, searchEvents
 function GetLocale() return language end
 function atlas.getLocale() return language end
@@ -25,16 +25,10 @@ local function journalEvent(event, ...)
     assert(journalEvents[event], "journal event is registered: " .. event)
     journalEvents:OnEvent(event, ...)
 end
-function atlas.addTranslations(locale, values)
-    if locale == "enUS" then for key, value in pairs(values) do translations[key] = value end end
-end
-function atlas.L(text, ...)
-    local localized = language == "enUS" and translations[text] or text
-    return select("#", ...) > 0 and localized:format(...) or localized
-end
-assert(loadfile("Locales/enUS_Sources.lua"))("PawAtlas", atlas)
+dofile("tools/test_locale_fixture.lua")(atlas)
 assert(loadfile("Data/JournalData.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/ReferenceNames.lua"))("PawAtlas", atlas)
+assert(loadfile("Data/QuestNames.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/QuestSources.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/RegionalAchievementMountGuides.lua"))("PawAtlas", atlas)
 assert(loadfile("Data/SilverwindMountGuide.lua"))("PawAtlas", atlas)
@@ -116,8 +110,45 @@ assert(loadfile("Core/JournalIndex.lua"))("PawAtlas", atlas)
 assert(loadfile("Core/Sources.lua"))("PawAtlas", atlas)
 assert(loadfile("Core/VendorSources.lua"))("PawAtlas", atlas)
 assert(loadfile("Core/SourceDetails.lua"))("PawAtlas", atlas)
+equal(atlas.sourceName("Торговец", "enUS"), "Vendor", "explicit English source label")
+equal(atlas.sourceName("Торговец", "ruRU"), "Торговец", "explicit Russian source label")
 assert(loadfile("Core/SearchReferences.lua"))("PawAtlas", atlas)
 assert(loadfile("Core/CatalogSearch.lua"))("PawAtlas", atlas)
+do
+    -- A journal-only mount has no curated card or cached item to supply the other title.
+    local fixtures = {
+        [6] = { 458, "Гнедой конь", "Brown Horse" },
+        [2849] = { 1269556, "Гипоскорость 6000", "Hypo-Speed X6000" },
+        [875] = { 229499, "Полночь", "Midnight" },
+    }
+    for _, locale in ipairs({ "ruRU", "enUS" }) do
+        local title = locale == "ruRU" and 2 or 3
+        local env = setmetatable({
+            GetLocale = function() return locale end,
+            CreateFrame = function() return { RegisterEvent = function() end, SetScript = function() end } end,
+            C_MountJournal = {
+                GetMountInfoByID = function(id)
+                    local row = fixtures[id]
+                    return row[title], row[1], nil, nil, nil, nil, nil, nil, nil, nil, false
+                end,
+                GetMountInfoExtraByID = function() return nil, nil, "" end,
+            },
+        }, { __index = _G })
+        local catalog = setmetatable({ rares = {}, getLocale = env.GetLocale }, { __index = atlas })
+        for _, module in ipairs({ "Data/JournalData.lua", "Data/Mounts.lua", "Core/JournalIndex.lua" }) do
+            setfenv(assert(loadfile(module)), env)("PawAtlas", catalog)
+        end
+        for id, row in pairs(fixtures) do
+            local mount = assert(catalog.resolveJournalMount(id))
+            equal(catalog.displayMountName(mount), row[title], "Search aliases preserve the client title")
+            for i = 2, 3 do
+                local matches = catalog.matchesMountSearch(mount, catalog.searchQuery(row[i]))
+                equal(matches, not (id == 875 and i == 3 and locale == "ruRU"), locale .. " search for " .. row[i])
+            end
+        end
+        assert(not catalog.matchesMountSearch(catalog.mountByID(2849), catalog.searchQuery("Гипоскорость 600")))
+    end
+end
 assert(loadfile("UI/Theme.lua"))("PawAtlas", atlas)
 do
     local originalLanguage = language
@@ -966,18 +997,16 @@ do
         equal(estimated, true, "starter rate is approximate")
         equal(ui.probabilityText(rate), "≈ 1 %", "starter tooltip preserves approximation")
         lines = {}
-        ui.tooltipChanceNotes(rate, nil, fixed)
+        ui.tooltipChanceNotes(rate, fixed)
         equal(table.concat(lines), "Шанс одинаков в каждой попытке.", "eligible starter attempts use one rate")
     end
     local cage = atlas.attemptStages[611].item
     local rate, _, fixed = ui.starterLootChance(cage, cage.item)
     lines = {}
-    ui.tooltipChanceNotes(rate, .3, fixed)
-    equal(table.concat(lines), "За все попытки — шанс получить добычу хотя бы раз.", "combined rate only explains cumulative chance")
-    lines = {}
-    ui.tooltipChanceNotes(nil, nil, true)
-    ui.tooltipChanceNotes(1, nil, true)
-    equal(#lines, 0, "unknown and guaranteed chances need no rate notes")
+    ui.tooltipChanceNotes(rate, fixed)
+    ui.tooltipChanceNotes(nil, true)
+    ui.tooltipChanceNotes(1, true)
+    equal(#lines, 0, "combined, unknown and guaranteed chances need no rate notes")
     ui.tooltipLine = originalTooltipLine
 end
 do
@@ -1037,6 +1066,97 @@ do
     assert(loadfile("Data/RecentMountGuides.lua"))("PawAtlas", atlas)
     assert(loadfile("UI/MountGuide.lua"))("PawAtlas", atlas)
     do
+        local oldLog, oldLink, oldTimer, oldTime = C_QuestLog, GetQuestLink, C_Timer, GetTime
+        local now, timers, requests, titles = 0, {}, {}, { [63772] = "Air support" }
+        GetQuestLink = nil
+        GetTime = function() return now end
+        C_Timer = { After = function(delay, callback) timers[#timers + 1] = { delay, callback } end }
+        C_QuestLog = {
+            GetTitleForQuestID = function(id) return titles[id] end,
+            RequestLoadQuestByID = function(id) requests[id] = (requests[id] or 0) + 1 end,
+        }
+        local function tick()
+            local job = assert(table.remove(timers, 1))
+            now = now + job[1]
+            job[2]()
+        end
+        local window = { questTitleChecks = {}, IsVisible = function() return true end }
+        local row = { body = { IsShown = function() return true end } }
+        local function render(id)
+            local refs = { quest = { [id] = { [row] = true }, [63772] = { [row] = true } } }
+            local text = ("{quest:%d} {quest:63772} {quest:%d}"):format(id, id)
+            row.caption = atlas.mountGuideSectionText({ id = 1491 }, { text = text, englishText = text })
+            atlas.ui.watchGuideQuestTitles(window, refs, row.caption, function(kind, loaded)
+                assert(kind == "quest" and loaded == id)
+                render(id)
+            end)
+        end
+        render(990045)
+        render(990045)
+        equal(#timers, 1, "duplicate placeholders and rerenders share one check")
+        tick()
+        equal(requests[990045], 2, "lost event triggers a retry for an open note")
+        titles[990045] = "Late title"
+        tick()
+        assert(row.caption:find("|Hquest:990045:0|h[Late title]|h", 1, true) and #timers == 0,
+            "a late title without another event refreshes the open note")
+        language = "enUS"
+        render(990051)
+        tick(); tick(); tick()
+        assert(requests[990051] == 3 and #timers == 0, "missing titles have a bounded retry budget")
+        render(63951)
+        local coldCaption = row.caption
+        assert(coldCaption:find("|Hquest:63951:0|h[A Shady Place]|h", 1, true) and requests[63951] == 1,
+            "an exact quest title appears immediately while the native request is pending")
+        tick()
+        assert(row.caption == coldCaption and requests[63951] == 2 and #timers == 1,
+            "the displayed reference does not stop recovery after a lost request")
+        titles[63951] = "Название из игры"
+        tick()
+        assert(row.caption:find("|h[Название из игры]|h", 1, true) and #timers == 0,
+            "late client data replaces a displayed fallback even without another event or manual redraw")
+        language = "ruRU"
+        local request = C_QuestLog.RequestLoadQuestByID
+        C_QuestLog.RequestLoadQuestByID = nil
+        assert(atlas.sourceInlineLinks("{quest:63545}"):find("|h[Разработка плана]|h", 1, true),
+            "clients without a request API still use the localized reference")
+        C_QuestLog.RequestLoadQuestByID = request
+        render(63836)
+        window.folded = true
+        tick()
+        assert(requests[63836] == 1 and not row.caption, "unfolding will reread the title without a hidden request")
+        window.folded = false
+        render(63836)
+        window.questTitleChecks = {}
+        tick()
+        assert(requests[63836] == 1 and #timers == 0, "switching mounts cancels old checks")
+        render(63836)
+        local sameTitle = assert(atlas.referenceNames.quest[63836])[1]
+        assert(row.caption:find("|Hquest:63836:0|h[" .. sameTitle .. "]|h", 1, true))
+        GetQuestLink = function(id)
+            if id == 63836 then return "|Hquest:63836:80|h[" .. sameTitle .. "]|h" end
+        end
+        tick()
+        assert(row.caption:find("|Hquest:63836:80|h[" .. sameTitle .. "]|h", 1, true) and #timers == 0,
+            "a native link replaces reference payload even when the displayed title agrees")
+        GetQuestLink = nil
+        titles[63772] = nil
+        local both = { quest = { [63545] = { [row] = true }, [63772] = { [row] = true } } }
+        row.caption = atlas.sourceInlineLinks("{quest:63545} {quest:63772}")
+        local refreshedIDs = {}
+        atlas.ui.watchGuideQuestTitles(window, both, row.caption, function(_, id)
+            refreshedIDs[id], row.caption = true, nil
+        end)
+        titles[63545], titles[63772] = "Live plan title", "Live support title"
+        tick(); tick()
+        local refreshed = atlas.sourceInlineLinks("{quest:63545} {quest:63772}")
+        assert(refreshedIDs[63545] and refreshedIDs[63772] and refreshed:find("Live plan title", 1, true)
+            and refreshed:find("Live support title", 1, true) and #timers == 0,
+            "two missing titles in the same row resolve before its queued redraw")
+        language = "ruRU"
+        C_QuestLog, GetQuestLink, C_Timer, GetTime = oldLog, oldLink, oldTimer, oldTime
+    end
+    do
         for _, side in ipairs({ "Alliance", "Horde" }) do
             local id = side == "Alliance" and 38253 or 38567
             local raw = atlas.sourceGuideText({ id = 772 }, "{side:" .. side .. "} {quest:" .. id .. "}")
@@ -1076,8 +1196,11 @@ do
     do
         local oldItem, oldLog = C_Item, C_QuestLog
         local fragments, invitation, active, finished = 599, 0, nil, nil
-        C_Item = { GetItemCount = function(id)
-            if id == 134095 then return fragments end
+        C_Item = { GetItemCount = function(id, bank, _, reagents, warband)
+            if id == 134095 then
+                assert(not (bank or reagents or warband), "archaeology fragments belong to this character")
+                return fragments
+            end
             if id == 140495 then return invitation end
         end }
         C_QuestLog = {
@@ -1085,16 +1208,66 @@ do
             IsQuestFlaggedCompleted = function(id) return finished == id end,
         }
         local bones = atlas.mountGuides[779].sections[2]
+        local function boneProgress()
+            return atlas.cardCollectionProgress({ id = 779, spell = 196681 }, {}, { key = "profession", state = "current" })
+        end
+        equal(boneProgress().collected, 599, "the archaeology card follows the personal fragment count")
+        equal(boneProgress().required, 600, "the archaeology card and guide share the same target")
         local hunt = atlas.mountGuides[656].sections
         local done = atlas.progressGuideSectionCompleted
         assert(not done(bones) and not done(hunt[1]))
         fragments, invitation = 600, 1
         assert(done(bones) and done(hunt[1]) and not done(hunt[2]))
+        active = 41193
+        C_QuestLog.GetQuestObjectives = function(id)
+            assert(id == 41193)
+            return { { numRequired = 1, numFulfilled = 0 }, { numRequired = 600, numFulfilled = 600 } }
+        end
+        equal(boneProgress().collected, 600, "quest and inventory counts are not added together")
+        fragments = 0
+        assert(done(bones) and boneProgress().collected == 600, "the active objective also works without bag slots")
         fragments, invitation, active, finished = 0, 0, 44057, 41193
+        assert(not boneProgress(), "turning in the fragments restores the reward row")
         assert(done(bones) and done(hunt[1]) and not done(hunt[2]), "quest items can be consumed")
         active, finished = nil, 44057
+        equal(boneProgress().collected, 0, "inactive objectives cannot supply another character's progress")
         assert(done(hunt[1]) and done(hunt[2]) and not done(hunt[3]))
         C_Item, C_QuestLog = oldItem, oldLog
+    end
+    do
+        local oldItem, oldLog, oldObjective = C_Item, C_QuestLog, GetQuestObjectiveInfo
+        for _, case in ipairs({ { 1507, 187153, 64376, 4 }, { 1510, 187054, 64274, 7 } }) do
+            local id, item, quest, delivered = unpack(case)
+            local mount = { id = id, spell = atlas.mountGuides[id].spell }
+            local held, finished = 2, false
+            C_Item = { GetItemCount = function(key, bank, _, reagents, warband)
+                assert(key == item and not (bank or reagents or warband))
+                return held
+            end }
+            C_QuestLog = { IsQuestFlaggedCompleted = function(key) return key == quest and finished end,
+                IsQuestFlaggedCompletedOnAccount = function() return true end }
+            GetQuestObjectiveInfo = function(key, index, cached)
+                assert(key == quest and index == 0 and cached == false)
+                return "", "progressbar", false, delivered, 10
+            end
+            local function progress()
+                return assert(atlas.cardCollectionProgress(mount, {}, { key = "progress", state = "current" }))
+            end
+            local p = progress()
+            assert(p.required == 10 and p.item == item and p.held == 2 and p.collected == delivered)
+            assert(not p.attempts and not p.perAttempt)
+            held = 0
+            equal(progress().collected, delivered, "losing items is not a delivery")
+            delivered = 0
+            equal(progress().collected, 0, "a reported zero is known")
+            delivered = 11
+            equal(progress().collected, nil, "invalid objective progress is unknown")
+            GetQuestObjectiveInfo = nil
+            assert(progress().collected == nil and progress().held == 0, "missing personal progress stays unknown")
+            finished = true
+            equal(progress().collected, 10, "personal completion survives a missing objective")
+        end
+        C_Item, C_QuestLog, GetQuestObjectiveInfo = oldItem, oldLog, oldObjective
     end
     do
         local oldParent, oldTooltip = UIParent, GameTooltip
@@ -1241,7 +1414,8 @@ for _, sentence in ipairs({ deathKnightGrant.text, deathKnightGrant.englishText 
     equal(atlas.normalizeSource(sentence), sentence, "inline quest markup is not a source heading")
 end
 equal(atlas.decorateSource({ id = 221, journalSourceRaw = deathKnightGrant.text }),
-    "В начальной цепочке рыцаря смерти выполни задание |cffffff00|Hquest:12687:0|h[Задание #12687]|h|r.",
+    "В начальной цепочке рыцаря смерти выполни задание |cffffff00|Hquest:12687:0|h["
+        .. assert(atlas.referenceNames.quest[12687])[1] .. "]|h|r.",
     "native hyperlink survives the full card decoration path with a cold quest cache")
 local alternativeQuestMounts = { 1615, 1616, 1653, 1655, 1657, 1659, 1683, 1684, 1685, 1686 }
 for _, locale in ipairs({ "ruRU", "enUS" }) do
@@ -1251,7 +1425,8 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
         local choice = assert(atlas.extraQuestRewardSource({ id = id, spell = reward.spell }))
         local rendered = atlas.decorateSource(choice.view)
         for _, quest in ipairs(reward.quests) do
-            local link = ("|Hquest:%d:0|h[%s]|h"):format(quest.id, atlas.questPlaceholder(quest.id))
+            local title = assert(atlas.referenceNames.quest[quest.id])[locale == "ruRU" and 1 or 2]
+            local link = ("|Hquest:%d:0|h[%s]|h"):format(quest.id, title)
             assert(rendered:find(link, 1, true), "alternate quest route must contain the exact native link " .. id)
         end
         assert(not rendered:find("{[Qq]uest:") and not rendered:find("[[", 1, true),
@@ -2049,6 +2224,23 @@ do
         equal(progress.required, 20, "the goal is twenty remains")
         equal(progress.perAttempt, nil, "inventory progress has no estimated drop chance")
     end
+    local oldProgress = atlas.itemAttemptProgress
+    atlas.itemAttemptProgress = stageAtlas.itemAttemptProgress
+    local purchase = { key = "purchase", state = "current" }
+    for _, row in ipairs({ { 488, 117397, 100 }, { 624, 124099, 1000 }, { 765, 124099, 5000 } }) do
+        local id, item, goal = unpack(row)
+        C_Item = { GetItemCount = function(key, bank, _, reagents, warband)
+            assert(key == item and bank and reagents and warband)
+            return 82
+        end }
+        local progress = assert(atlas.cardCollectionProgress({ id = id }, { vendor = {} }, purchase))
+        assert(progress.item == item and progress.required == goal and progress.collected == 82)
+        assert(not progress.attempts and not progress.perAttempt, "vendor costs have no drop attempts")
+        assert(not atlas.cardCollectionProgress({ id = id }, { vendor = {}, blackMarket = true }, purchase))
+    end
+    assert(not atlas.cardCollectionProgress(magmammoth, { vendor = {} }, purchase),
+        "unrelated purchases do not inherit an ingredient counter")
+    atlas.itemAttemptProgress = oldProgress
     C_Item = previousItems
 end
 for _, row in ipairs(covenantQuests) do
@@ -2593,6 +2785,23 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
     lizi.journalSourceRaw = "Quest: Some other quest"
     assert(not atlas.decorateSource(lizi):find(rank, 1, true), "unrelated quest does not inherit the unlock")
 end
+do
+    local oldLog, oldLink, oldFaction = C_QuestLog, GetQuestLink, UnitFactionGroup
+    local title, side = "Ein gemeinsamer Name"
+    local mount = { id = 884, spell = 231434, journalSourceRaw = "Quest: " .. title }
+    GetQuestLink = nil
+    C_QuestLog = { GetTitleForQuestID = function(id)
+        assert(id == 46089 or id == 46178, "only this mount's verified quests are candidates")
+        return title
+    end }
+    UnitFactionGroup = function() return side end
+    assert(not atlas.decorateSource(mount):find("|Hquest:", 1, true), "identical native titles need a known faction")
+    for faction, id in pairs({ Alliance = 46089, Horde = 46178 }) do
+        side = faction
+        assert(atlas.decorateSource(mount):find("|Hquest:" .. id .. ":", 1, true), "native title resolves by faction")
+    end
+    C_QuestLog, GetQuestLink, UnitFactionGroup = oldLog, oldLink, oldFaction
+end
 language = "ruRU"
 local tiger = atlas.mountByID(196)
 local landro = assert(atlas.vendorSources(tiger))[1]
@@ -2621,7 +2830,7 @@ end
 equal(atlas.ui.withoutChainQuest("Задание: " .. chainLink .. "\nЗадание: " .. chainLink .. " после сдачи ключа", chain),
     "Задание: " .. chainLink .. " после сдачи ключа", "a real quest link is removed only if it is the entire duplicate value")
 local chainText = atlas.ui.questChainTooltip(chain, grant)
-assert(chainText:find(atlas.questPlaceholder(62046), 1, true) and chainText:find("Верный пожиратель", 1, true)
+assert(chainText:find(assert(atlas.referenceNames.quest[62046])[1], 1, true) and chainText:find("Верный пожиратель", 1, true)
     and not chainText:find("|H", 1, true), "quest and reward names are present without noninteractive hyperlink markup")
 local aquilon = atlas.questAcquisitionChain({ id = 1493, spell = 353877 })
 assert(aquilon and aquilon.firstQuest == 64529 and aquilon.starter == 187282, "a different verified rare starter has the same chain model")
@@ -2643,7 +2852,7 @@ do
     local previousLog, previousLink = C_QuestLog, GetQuestLink
     C_QuestLog, GetQuestLink = nil, nil
     local summary = atlas.ui.questChainSummary(liziChain)
-    assert(summary:find("|Hquest:71209:0|h[Задание #71209]|h", 1, true) and not summary:find(" / ", 1, true))
+    assert(summary:find("|Hquest:71209:0|h[Дитя равнин]|h", 1, true) and not summary:find(" / ", 1, true))
     for _, id in ipairs({ 66676, 71196, 71197, 71198, 71199, 71195 }) do
         assert(not summary:find("|Hquest:" .. id .. ":", 1, true), "the compact card keeps only the real reward link")
     end
@@ -3080,8 +3289,10 @@ do
                     equal(choice.calendarEntry.frequency, nil, "the battleground objective has no daily boss lockout")
                     equal(target.planFrequency, nil, "the PvP target has no daily reset label")
                     equal(#choice.waypoints, 0, "the battleground reward has no boss coordinates")
+                    local names = atlas.referenceNames.quest[63953]
+                    local title = names and names[language == "ruRU" and 1 or 2] or atlas.questPlaceholder(63953)
                     assert(choice.requirementText:find("×200", 1, true)
-                        and choice.requirementText:find("|Hquest:63953:0|h[" .. atlas.questPlaceholder(63953) .. "]", 1, true),
+                        and choice.requirementText:find("|Hquest:63953:0|h[" .. title .. "]", 1, true),
                         "Korrak's rule includes the quest and number of earned badges")
                 else
                     local npc = expected.npcs[index]
@@ -3142,6 +3353,18 @@ local historicText = atlas.ui.historicalSourceBody({ availability = inarius }, "
 assert(historicText:find("|cffebc270Алчный посланец|r: |cff9fddeb1–29 июля 2025 года.|r", 1, true),
     "history uses the localized event and bounded date colors")
 assert(not historicText:find("Недоступно для получения", 1, true), "archive body does not repeat the status")
+do
+    local oldInfo, oldLanguage = GetAchievementInfo, language
+    local detail = atlas.legacySourceDetails({ id = 2608, spell = 1243003 })
+    GetAchievementInfo = function(id) if id == 42300 then return id, "Client achievement" end end
+    for _, locale in ipairs({ "ruRU", "enUS" }) do
+        language = locale
+        local body = atlas.ui.historicalSourceBody({ availability = detail })
+        assert(body:find("|Hachievement:42300|h[Client achievement]|h", 1, true),
+            "historical conditions resolve achievement names from the client in " .. locale)
+    end
+    GetAchievementInfo, language = oldInfo, oldLanguage
+end
 local closedSource = atlas.mountByID(2781)
 assert(closedSource.unknownSourceNote and classify(closedSource).state == "unknown" and not closedSource.unavailable,
     "empty Amani Hex Bear has an attributed note without a confirmed availability claim")
@@ -3227,6 +3450,13 @@ do
     equal(atlas.summaryLocationName({}, place, true), "остров из клиента", "the summary preserves the native label")
     equal(atlas.sourcePlaceLabel(2248, "тропа у берега", nil, atlas.displayName), "Тропа у берега",
         "capitalization still applies to an authored landmark")
+    language = "enUS"
+    local ashes = assert(atlas.mountByID(183))
+    equal(atlas.sourcePlaceLabel(ashes.map, ashes.place, ashes.englishPlace, atlas.displayName), "Tempest Keep · The Eye",
+        "the full raid and wing name is translated before splitting the address")
+    equal(atlas.sourcePlaceLabel(2248, "Isle of Dorn · South gate", nil, atlas.displayName), "остров из клиента · South gate",
+        "the native map keeps the authored subzone")
+    language = "ruRU"
     C_Map = savedMap
 end
 equal(atlas.ui.sourceAddress("Зона: Видение Штормграда\nЗона: Видение Оргриммара", "Видение Штормграда"), nil,
@@ -3284,7 +3514,7 @@ do
             local vendor = atlas.vendorSources(mount)[1]
             if id == 3137 then
                 equal(vendor.saleNote, atlas.dataName(offer.saleNote), "localized sale tooltip")
-                equal(vendor.cardConditions, atlas.L("Цена") .. ": 5000000|TInterface\\MoneyFrame\\UI-GoldIcon.blp:0|t",
+                equal(vendor.cardConditions, atlas.L("SOURCE_COST") .. ": 5000000|TInterface\\MoneyFrame\\UI-GoldIcon.blp:0|t",
                     "the card keeps only the price, without a blank line")
                 local rank = atlas.reviewedVendorOffers[3032]
                 atlas.reviewedVendorOffers[id] = setmetatable({ condition = rank.condition, englishCondition = rank.englishCondition },
@@ -3339,7 +3569,7 @@ atlas.ui.waypointAction({}, testPoints[1], testPoints, "RightButton")
 equal(markers, 2, "TomTom right-click adds all distinct current waypoints")
 MountAtlasAccountDB = previousAccount
 TomTom = previousTomTom
-local rares = { rare = {} }
+local rares = dofile("tools/test_locale_fixture.lua")({ rare = {} })
 assert(loadfile("Data/Rares.lua"))("PawAtlas", rares)
 assert(loadfile("Data/JournalData.lua"))("PawAtlas", rares)
 assert(loadfile("Data/ReferenceNames.lua"))("PawAtlas", rares)
@@ -3395,7 +3625,9 @@ for _, rare in ipairs(rares.rares) do
         language = "enUS"
         equal(atlas.sourcePointCondition(points[1]), "Alliance controls Stromgarde", "northern entrance localized control phase")
         equal(atlas.sourcePointCondition(points[2]), "Horde controls Stromgarde", "southern entrance localized control phase")
-        equal(atlas.sourcePointCondition({ condition = "Альянс", englishCondition = "" }), "Альянс",
+        equal(atlas.sourcePointCondition({ condition = "Альянс", englishCondition = "" }), "Alliance",
+            "canonical condition uses the English faction label")
+        equal(atlas.sourcePointCondition({ condition = "Phase A", englishCondition = "" }), "Phase A",
             "missing localized detail falls back to the stored condition")
         language = "ruRU"
         for _, point in ipairs(points) do
@@ -3581,6 +3813,7 @@ do
         end
     end
     add(278, 1, "Drop: Mysterious Egg", 61294)
+    add(838, 1, "Drop: Kosumoth the Hungering", 223018)
     add(1404, 1, "Treasure: Gift of the Silver Wind", 334433)
     add(413, 6, "Achievement: The Molten Front Offensive", 97359)
     add(3023, 6, "Achievement: Treasures of the Coiled Isle", 1297224)
@@ -3591,6 +3824,7 @@ do
     atlas.syncJournal()
     do
         local oldTimer, oldItem, oldQuest, oldSpell, oldAchievement = C_Timer, C_Item, C_QuestLog, C_Spell, GetAchievementInfo
+        local oldTaskQuest, oldHaveQuestData = C_TaskQuest, HaveQuestData
         local jobs, names, updates = {}, {}, 0
         C_Timer = { After = function(delay, callback) jobs[#jobs + 1] = { delay, callback } end }
         local function drain(immediate)
@@ -3607,7 +3841,17 @@ do
             end
         end
         C_Item = { GetItemNameByID = function(id) return names[id] end }
-        C_QuestLog = { GetTitleForQuestID = function(id) return names[id] end }
+        local oldAccount = MountAtlasAccountDB
+        local locale = GetLocale and GetLocale() or atlas.getLocale()
+        local remembered = "Remembered task quest title"
+        MountAtlasAccountDB = { questTitles = { [locale] = { [43798] = remembered } } }
+        local worldQuestTitle
+        C_QuestLog = {
+            GetTitleForQuestID = function(id) return names[id] end,
+            RequestLoadQuestByID = function() error("catalog search must not request quest data") end,
+        }
+        HaveQuestData = function(id) return id ~= 43798 end
+        C_TaskQuest = { GetQuestInfoByQuestID = function(id) if id == 43798 then return worldQuestTitle end end }
         C_Spell = { GetSpellName = function(id) return names[id] end }
         GetAchievementInfo = function(id) if id == 14339 then return id, "Shard Labor" end end
         local function changed() updates = updates + 1 end
@@ -3624,6 +3868,13 @@ do
         local treeUpdates = 0
         atlas.setTreeSearchActive(atlas.searchQuery("quest:64202"), function() treeUpdates = treeUpdates + 1 end)
         drain()
+        assert(matches(838, remembered), "a saved title is searchable while the client is cold")
+        worldQuestTitle = "Client task quest title"
+        assert(atlas.nativeQuestTitle(43798, true) == worldQuestTitle)
+        drain()
+        assert(matches(838, worldQuestTitle), "a late client task title is searchable without a quest log event")
+        MountAtlasAccountDB = oldAccount
+        C_QuestLog.RequestLoadQuestByID = nil
         equal(treeUpdates, 1, "an early tree query picks up references as the shared index builds")
         atlas.setTreeSearchActive(atlas.searchQuery(mallet), function() treeUpdates = treeUpdates + 1 end)
         equal(updates, 0, "an uncached name does not yet match")
@@ -3685,7 +3936,10 @@ do
         loaded("ITEM_DATA_LOAD_RESULT", 180858, mallet)
         drain(true)
         assert(matches(1404, mallet), "loaded item name reaches its guide")
-        local quest = "Need Water Badly"
+        local fallback = assert(atlas.referenceNames.quest[29272])
+        assert(matches(413, fallback[1]) and matches(413, fallback[2]), "both reference names are searchable before loading")
+        local quest = "Updated quest title from client"
+        assert(not matches(413, quest), "the new client title is not in the reference index")
         atlas.setCatalogSearchActive(atlas.searchQuery(quest), changed)
         loaded("QUEST_DATA_LOAD_RESULT", 29272, quest)
         drain()
@@ -3703,6 +3957,7 @@ do
         equal(updates, 2, "one update after reopening")
         atlas.setCatalogSearchActive(nil)
         C_Timer, C_Item, C_QuestLog, C_Spell, GetAchievementInfo = oldTimer, oldItem, oldQuest, oldSpell, oldAchievement
+        C_TaskQuest, HaveQuestData = oldTaskQuest, oldHaveQuestData
     end
     local russian = atlas.searchQuery("Поводья квантового скакуна")
     local english = atlas.searchQuery("Reins of the Quantum Courser")
@@ -4168,7 +4423,7 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
             assert(body:find(reward.condition, 1, true), "the same condition remains in the compact source copy")
         else
             equal(choice.view.boss, en and "Forgotten Chest" or "Позабытый сундук", "the chest identifies the source")
-            assert(not body:find(atlas.L("Добыча") .. ": " .. choice.view.boss, 1, true), "do not repeat the chest from the header")
+            assert(not body:find(atlas.L("UI_LOOT") .. ": " .. choice.view.boss, 1, true), "do not repeat the chest from the header")
             local label, _, required = atlas.sanctumProgress(mount, choice)
             equal(label, en and "Transport Network" or "Транспортная сеть", "broken mirror network")
             equal(required, 3, "the mirror network needs rank three")
@@ -4237,18 +4492,18 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
                         equal(factionID, expectedID, "friendship data is read by the same faction ID")
                         if covenant == 4 and standing then
                             return { friendshipFactionID = 1, name = nativeName,
-                                reaction = atlas.L(standing == 8 and "Превознесение" or "Уважение") }
+                                reaction = atlas.L(standing == 8 and "SOURCE_EXALTED" or "SOURCE_HONORED") }
                         end
                     end }
                     local sourceMount = { id = id, journalSourceRaw = vendor.conditions, vendorName = vendor.name }
-                    local expectedStanding = atlas.L(covenant == 2 and "Почтение" or "Уважение")
+                    local expectedStanding = atlas.L(covenant == 2 and "SOURCE_REVERED" or "SOURCE_HONORED")
                     local text = atlas.decorateSource(sourceMount)
-                    assert(text:find(nativeName .. " (" .. atlas.L("Превознесение") .. ")", 1, true))
-                    assert(text:find(atlas.L("  (Текущая репутация: %s)", expectedStanding), 1, true))
+                    assert(text:find(nativeName .. " (" .. atlas.L("SOURCE_EXALTED") .. ")", 1, true))
+                    assert(text:find(atlas.L("SOURCE_CURRENT_REPUTATION", expectedStanding), 1, true))
                     standing = 8
                     assert(atlas.decorateSource(sourceMount):find("ui-questtracker-tracker-check", 1, true))
                     standing = nil
-                    assert(atlas.decorateSource(sourceMount):find(atlas.L("  (Текущая репутация: —)"), 1, true))
+                    assert(atlas.decorateSource(sourceMount):find(atlas.L("SOURCE_CURRENT_REPUTATION_UNKNOWN"), 1, true))
                     C_Reputation, C_GossipInfo = reputationAPI, gossipAPI
                 end
             elseif covenant == 3 then
@@ -5078,6 +5333,12 @@ do
         { 634, 171828, "Rukhmar", nil, "15 min" },
     }
     language = "enUS"
+    local _, flowerHint = atlas.npcRespawnText(250780)
+    assert(flowerHint:find("Waverly", 1, true), "the flower tooltip uses the selected NPC's name")
+    local _, soilHint = atlas.npcRespawnText(164112)
+    local soilLinks = atlas.sourceInlineLinks(soilHint)
+    assert(soilLinks:find("|Hpawatlasobject:344732", 1, true) and soilLinks:find("|Hitem:175247", 1, true),
+        "the respawn tooltip shares the object's and reagent's IDs with the card")
     for _, row in ipairs(cases) do
         local source = "|cFFFFD200Drop:|r " .. row[3] .. (row[4] and "|n|cFFFFD200Zone:|r " .. row[4] or "")
         add(row[1], 1, source, row[2])
@@ -5472,7 +5733,7 @@ do
             if info.history then equal(atlas.ui.sourceHistory(mount), body, "history is available with other routes " .. id) end
         end
         local noReview = classify({ kind = "Акция", journalSourceRaw = title })
-        equal(atlas.ui.compactSourceBody(title, noReview), atlas.L("Способ не указан"), "an unreviewed heading has no method")
+        equal(atlas.ui.compactSourceBody(title, noReview), atlas.L("SOURCE_SOURCE_UNKNOWN"), "an unreviewed heading has no method")
         atlas.tradingPostOffer = function() return { bonus = true } end
         local active = atlas.mountSourceChoices(unspecified)
         equal(#active, 1, "the current bonus takes the place of an empty promotion heading")
@@ -5584,7 +5845,7 @@ do
 end
 
 do
-    local probe = { ui = {}, L = function(text) return text end }
+    local probe = dofile("tools/test_locale_fixture.lua")({ ui = {} })
     local mount, other = { id = 101 }, { id = 202 }
     local displayed = { mount.id, other.id }
     local favorites = { [mount.id] = false, [other.id] = false }

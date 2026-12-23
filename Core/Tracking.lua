@@ -36,16 +36,6 @@ local function requestLockoutsAfterKill()
     end)
 end
 
-atlas.addTranslations("enUS", {
-    ["В коллекции"] = "Collected",
-    ["В плане"] = "Planned",
-    ["Попыток: %s"] = "Attempts: %s",
-    ["Босс убит"] = "Boss defeated",
-    ["Вход отмечен"] = "Visit recorded",
-    ["Можно идти"] = "Available",
-    ["Ждём данные рейда"] = "Waiting for raid data",
-})
-
 local function readable(value)
     return not (issecretvalue and issecretvalue(value))
 end
@@ -274,7 +264,7 @@ local function recordIslandCompletion(map)
     if atlas.settleIslandExpeditionAcquisitions then atlas.settleIslandExpeditionAcquisitions(map) end
     local settings = MountAtlasAccountDB.settings
     if (not settings or settings.chatMessages ~= false) and DEFAULT_CHAT_FRAME and DEFAULT_CHAT_FRAME.AddMessage then
-        DEFAULT_CHAT_FRAME:AddMessage("PawAtlas: " .. atlas.L("Пройдено экспедиций: %d", atlas.islandExpeditionCompletions()))
+        DEFAULT_CHAT_FRAME:AddMessage("PawAtlas: " .. atlas.L("SOURCE_EXPEDITIONS_COMPLETED", atlas.islandExpeditionCompletions()))
     end
     if atlas.refreshIslandExpeditionDetails then atlas.refreshIslandExpeditionDetails() end
 end
@@ -767,6 +757,7 @@ function atlas.clearAttemptStatistics()
             character.kills, character.statistics, character.stageAttempts = {}, {}, {}
             character.anniversaryAttempts = nil
             character.pendingBossRewards = nil
+            character.dreamseedPlots, character.dreamseedRewards, character.dreamseedNamedRolls = nil, nil, nil
             character.collectionItems = nil
             character.factionRewardAttempts = nil
             character.islandExpeditionCompletions = nil
@@ -784,9 +775,15 @@ function atlas.clearAttemptStatistics()
     -- locks and loot GUIDs remain intact so one loot window cannot count twice.
     scanGeneration = scanGeneration + 1
     statisticSamples, statisticVictories = {}, {}
+    -- Cancel only attempt credit. A pending pet death still belongs in the
+    -- hunt journal unless a more specific event identifies a foreign killer.
+    for _, evidence in pairs(worldCreatureEvidence) do
+        if evidence.petPending then evidence.attemptCancelled = true end
+    end
     bonusRollPrompts, activeBonusRoll = {}, nil
     local combatUntil = statisticCombatUntil
     statisticCombatUntil = nil
+    if atlas.resetDreamseedInteraction then atlas.resetDreamseedInteraction() end
     if atlas.resetAttemptStageSession then atlas.resetAttemptStageSession() end
     if atlas.invalidateCatalogAttemptOrder then atlas.invalidateCatalogAttemptOrder() end
     -- Blizzard's lifetime history cannot be erased. Reload the current character
@@ -948,13 +945,13 @@ end
 function atlas.status(mount)
     if mount.journalOnly then
         local owned = select(11, C_MountJournal.GetMountInfoByID(mount.id))
-        return atlas.L(readable(owned) and owned and "В коллекции" or "В плане")
+        return atlas.L(readable(owned) and owned and "UI_COLLECTED" or "TRACKING_PLANNED")
     end
-    if mount.npcs then return atlas.L("Попыток: %s", atlas.kills(mount) or "—") end
-    if atlas.isKilled(mount) then return atlas.L("Босс убит") end
+    if mount.npcs then return atlas.L("UI_ATTEMPT_COUNT", atlas.kills(mount) or "—") end
+    if atlas.isKilled(mount) then return atlas.L("UI_BOSS_DEFEATED") end
     local visits = MountAtlasDB.visits[mount.countKey]
-    if visits and active(visits.visit) then return atlas.L("Вход отмечен") end
-    return atlas.L(lockoutsReady and "Можно идти" or "Ждём данные рейда")
+    if visits and active(visits.visit) then return atlas.L("TRACKING_VISIT_RECORDED") end
+    return atlas.L(lockoutsReady and "UI_AVAILABLE" or "TRACKING_WAITING_FOR_RAID_DATA")
 end
 
 local function markVisit(mount)
@@ -1120,6 +1117,83 @@ local function creatureOpportunityAvailable(mount, npc, guid, fromKill)
     return not fromKill or lootQuestComplete(quest) == false
 end
 
+local function unitGUID(unit)
+    local guid = UnitGUID and UnitGUID(unit)
+    if not readable(guid) then return nil, true end
+    if type(guid) == "string" and guid ~= "" then return guid end
+end
+
+local function liveCreatureUnit(guid)
+    local unit = UnitTokenFromGUID and UnitTokenFromGUID(guid)
+    if readable(unit) and type(unit) == "string" and unitGUID(unit) == guid then return unit end
+    if unitGUID("target") == guid then return "target" end
+    if unitGUID("pettarget") == guid then return "pettarget" end
+    if unitGUID("mouseover") == guid then return "mouseover" end
+end
+
+local function creatureEvidence(guid)
+    local time = GetTime()
+    if time >= nextWorldCreaturePrune then
+        for key, evidence in pairs(worldCreatureEvidence) do
+            if evidence.expires <= time then worldCreatureEvidence[key] = nil end
+        end
+        nextWorldCreaturePrune = time + 60
+    end
+    local evidence = worldCreatureEvidence[guid]
+    if not evidence or evidence.expires <= time then
+        evidence = {}
+        worldCreatureEvidence[guid] = evidence
+    end
+    evidence.expires = time + 300
+    return evidence
+end
+
+local function confirmHuntLoot(hunt, guid, evidence)
+    if evidence.foreignKill or evidence.minor or evidence.pendingHuntLoot then return end
+    if evidence.partyKill then
+        atlas.recordHuntTarget(hunt, guid)
+        return
+    end
+    -- As with pet kills, allow a late PARTY_KILL to identify a foreign
+    -- attacker before committing the weaker corpse + loot evidence.
+    local function finish()
+        if not evidence.pendingHuntLoot then return end
+        evidence.pendingHuntLoot = nil
+        if not evidence.foreignKill and not evidence.minor then atlas.recordHuntTarget(hunt, guid) end
+    end
+    evidence.pendingHuntLoot = finish
+    C_Timer.After(.5, finish)
+end
+
+local function confirmHuntDeath(hunt, guid, evidence)
+    evidence.died = true
+    if evidence.huntLootAt and GetTime() - evidence.huntLootAt <= 2 then
+        confirmHuntLoot(hunt, guid, evidence)
+    end
+    evidence.huntLootAt = nil
+end
+
+local function recordHuntLoot(npc, guid)
+    local hunt = atlas.huntKillTarget and atlas.huntKillTarget(npc)
+    if not hunt or not inOpenWorld() then return end
+    -- A personal source alone can also be a pickpocket. Require this exact
+    -- corpse or its recent death when the unit token has already gone away.
+    local evidence = creatureEvidence(guid)
+    if evidence.foreignKill or evidence.minor then return end
+    local unit = liveCreatureUnit(guid)
+    local dead = modeBoolean(unit and UnitIsDead, unit)
+    if dead == false then
+        evidence.huntLootAt = nil
+        return
+    end
+    if not dead and not evidence.died then
+        -- Loot and death events can arrive in either order for the same GUID.
+        evidence.huntLootAt = GetTime()
+        return
+    end
+    confirmHuntLoot(hunt, guid, evidence)
+end
+
 local function recordLoot(fallbackGUID, fromKill)
     if not fromKill and atlas.shouldCountCreatureLoot and not atlas.shouldCountCreatureLoot() then return end
     if not readable(fallbackGUID) then return end
@@ -1140,7 +1214,9 @@ local function recordLoot(fallbackGUID, fromKill)
         -- Vehicles can award the same creature loot (for example Felsiege).
         local npc = creatureID(guid)
         if npc and anniversaryLootByNPC[npc] then sampleAnniversaryLoot(true, npc); return end
-        if not npc or active(MountAtlasDB.lastLoot[guid], now) then return end
+        if not npc then return end
+        if not fromKill then recordHuntLoot(npc, guid) end
+        if active(MountAtlasDB.lastLoot[guid], now) then return end
         local statisticKey = "stat:" .. guid
         local alreadyConfirmed = active(MountAtlasDB.lastLoot[statisticKey], now)
         local confirmed = alreadyConfirmed or confirmCreatureStatistics(npcStatistics[npc])
@@ -1203,31 +1279,9 @@ function atlas.recordCreatureLoot(guid)
     recordLoot(guid)
 end
 
-local function unitGUID(unit)
-    local guid = UnitGUID and UnitGUID(unit)
-    if readable(guid) and type(guid) == "string" and guid ~= "" then return guid end
-end
-
 local function tracksCreatureKill(npc)
     return npc and not anniversaryLootByNPC[npc] and (atlas.lootByNPC[npc] or npcStatistics[npc]
         or (atlas.hasCreatureKillStage and atlas.hasCreatureKillStage(npc)))
-end
-
-local function creatureEvidence(guid)
-    local time = GetTime()
-    if time >= nextWorldCreaturePrune then
-        for key, evidence in pairs(worldCreatureEvidence) do
-            if evidence.expires <= time then worldCreatureEvidence[key] = nil end
-        end
-        nextWorldCreaturePrune = time + 60
-    end
-    local evidence = worldCreatureEvidence[guid]
-    if not evidence or evidence.expires <= time then
-        evidence = {}
-        worldCreatureEvidence[guid] = evidence
-    end
-    evidence.expires = time + 300
-    return evidence
 end
 
 local function readCreatureEvidence(unit, evidence)
@@ -1240,7 +1294,7 @@ local function observeCreature(unit)
     if not readable(unit) or type(unit) ~= "string" then return end
     local guid = unitGUID(unit)
     local npc = creatureID(guid)
-    if not tracksCreatureKill(npc) then return end
+    if not tracksCreatureKill(npc) and not (unit == "pettarget" and atlas.huntKillTarget and atlas.huntKillTarget(npc)) then return end
     local evidence = creatureEvidence(guid)
     readCreatureEvidence(unit, evidence)
     local quests = npcLootQuestIndex[npc]
@@ -1265,30 +1319,42 @@ local function observeCreature(unit)
     return guid, evidence
 end
 
-local function liveCreatureUnit(guid)
-    local unit = UnitTokenFromGUID and UnitTokenFromGUID(guid)
-    if readable(unit) and type(unit) == "string" and unitGUID(unit) == guid then return unit end
-    if unitGUID("target") == guid then return "target" end
-    if unitGUID("pettarget") == guid then return "pettarget" end
-    if unitGUID("mouseover") == guid then return "mouseover" end
-end
-
-local function isOurKiller(guid)
-    if not readable(guid) or type(guid) ~= "string" then return false end
-    if guid == unitGUID("player") or guid == unitGUID("pet") then return true end
-    local raid = modeBoolean(IsInRaid) == true
-    if not raid and modeBoolean(IsInGroup) ~= true then return false end
+local function isOurKiller(guid, checkGroupPets)
+    if not readable(guid) or type(guid) ~= "string" or guid == "" then return end
+    -- A restricted roster cannot prove that the attacker was a stranger.
+    -- Only a positive match can grant kill credit without personal loot.
+    local unknown, playerAttacker = nil, guid:match("^Player%-")
+    local function matches(unit, pet)
+        local candidate, hidden = unitGUID(unit)
+        if not candidate and ((not pet and playerAttacker) or (pet and hidden and not playerAttacker)) then
+            unknown = true
+        end
+        return candidate == guid
+    end
+    if matches("player") or matches("pet", true) then return true end
+    local raid = modeBoolean(IsInRaid)
+    if not raid then
+        local grouped = modeBoolean(IsInGroup)
+        if IsInRaid and raid == nil then unknown = true end
+        if not grouped then
+            if not unknown then return grouped end
+            return
+        end
+    end
     local count = GetNumGroupMembers and GetNumGroupMembers()
-    if not validNumber(count) then return false end
+    if not validNumber(count) then return end
     local prefix = raid and "raid" or "party"
     for index = 1, math.min(raid and 40 or 4, raid and count or count - 1) do
-        if unitGUID(prefix .. index) == guid then return true end
+        if matches(prefix .. index) then return true end
+        -- Group pets can identify a hunt participant, independently of the
+        -- existing personal-loot rules for attempts.
+        if checkGroupPets and matches(prefix .. "pet" .. index, true) then return false, true end
     end
-    return false
+    if not unknown then return false end
 end
 
 local function recordWorldCreature(guid, npc, evidence)
-    if evidence.recorded or evidence.rejected then return end
+    if evidence.recorded or evidence.rejected or evidence.attemptCancelled then return end
     evidence.recorded = true
     if atlas.sourceAvailableToCharacter(npc) ~= true then return end
     recordLoot(guid, true)
@@ -1307,11 +1373,29 @@ local function onPartyKill(attacker, guid)
         confirmCreatureStatistics(npcStatistics[npc])
         return
     end
-    if not tracksCreatureKill(npc) then return end
+    local tracked = tracksCreatureKill(npc)
+    local hunt = atlas.huntKillTarget and atlas.huntKillTarget(npc)
+    if not tracked and not hunt then return end
+    local ours, groupPet = isOurKiller(attacker, hunt)
     local evidence = creatureEvidence(guid)
+    if hunt then
+        -- An unreadable attacker cannot establish participation, but later
+        -- personal loot from this corpse can still confirm it.
+        evidence.partyKill = true
+        if ours or groupPet then
+            atlas.recordHuntTarget(hunt, guid)
+        elseif ours == false then
+            evidence.foreignKill = true
+        end
+        if evidence.pendingHuntLoot then evidence.pendingHuntLoot() end
+        confirmHuntDeath(hunt, guid, evidence)
+    end
+    -- For hunt-only targets this conclusive event supersedes any pending
+    -- pet inference. Do not enter the attempt or loot paths for them.
+    if not tracked then evidence.rejected = true; return end
     local unit = liveCreatureUnit(guid)
     if unit then readCreatureEvidence(unit, evidence) end
-    if not isOurKiller(attacker) or evidence.tapDenied == true or evidence.minor then
+    if not ours or evidence.tapDenied == true or evidence.minor then
         evidence.rejected = true
         return
     end
@@ -1339,8 +1423,11 @@ end
 
 local function onCreatureDeath(guid)
     local npc = creatureID(guid)
-    if not tracksCreatureKill(npc) then return end
+    local tracked = tracksCreatureKill(npc)
+    local hunt = atlas.huntKillTarget and atlas.huntKillTarget(npc)
+    if not tracked and not hunt then return end
     local evidence = creatureEvidence(guid)
+    if hunt then confirmHuntDeath(hunt, guid, evidence) end
     if evidence.recorded or evidence.rejected or evidence.petPending then return end
     local petTarget = unitGUID("pettarget") == guid
     if petTarget then observePetTarget() end
@@ -1351,12 +1438,18 @@ local function onCreatureDeath(guid)
     local hasLoot, canLoot
     if petTarget and CanLootUnit then hasLoot, canLoot = CanLootUnit(guid) end
     if not engaged and not (readable(hasLoot) and hasLoot == true and readable(canLoot) and canLoot == true) then return end
-    evidence.petPending = true
     -- UNIT_DIED reports nearby deaths. Leave the more specific PARTY_KILL a
     -- chance to identify the attacker before crediting the pet's target.
-    C_Timer.After(.5, function()
-        if worldCreatureEvidence[guid] == evidence and inOpenWorld() then recordWorldCreature(guid, npc, evidence) end
-    end)
+    local function finishPetKill()
+        if evidence.petPending ~= finishPetKill then return end
+        evidence.petPending = true
+        if worldCreatureEvidence[guid] == evidence and inOpenWorld() then
+            if hunt and not evidence.rejected then atlas.recordHuntTarget(hunt, guid) end
+            if tracked then recordWorldCreature(guid, npc, evidence) end
+        end
+    end
+    evidence.petPending = finishPetKill
+    C_Timer.After(.5, finishPetKill)
 end
 
 local function rememberBonusRollPrompt(spell, promptType, _, duration, currency, cost)
@@ -1790,7 +1883,9 @@ local function onEvent(event, ...)
         end
     elseif event == "PLAYER_TARGET_CHANGED" then
         if inOpenWorld() then
-            local npc = creatureID(unitGUID("target"))
+            local guid = unitGUID("target")
+            local npc = creatureID(guid)
+            if atlas.observeHuntFind then atlas.observeHuntFind(npc, guid, "target") end
             if npc and anniversaryLootByNPC[npc] then sampleAnniversaryLoot(false, npc)
             else observeCreature("target") end
         end
@@ -1887,6 +1982,11 @@ local function onEvent(event, ...)
             end)
         end
     elseif event == "PLAYER_LOGOUT" then
+        -- A /reload can happen before the short attribution timer fires.
+        for _, evidence in pairs(worldCreatureEvidence) do
+            if evidence.pendingHuntLoot then evidence.pendingHuntLoot() end
+            if type(evidence.petPending) == "function" then evidence.petPending() end
+        end
         sampleAnniversaryLoot(true)
         syncStatistics()
         if atlas.capturePlanSnapshot then atlas.capturePlanSnapshot(lockoutsReady) end

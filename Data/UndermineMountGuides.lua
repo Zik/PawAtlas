@@ -1,10 +1,11 @@
 local _, atlas = ...
+local npcNames = atlas.referenceNames.npc
 
 -- https://worldofwarcraft.blizzard.com/en-us/news/24174172
 -- https://wago.tools/db2/ParagonReputation
 -- https://www.wowhead.com/guide/the-war-within/patch-11-1-cartels-of-undermine-renown-guide
-local function step(title, englishTitle, text, englishText, questID, completionMount)
-    return { title = title, englishTitle = englishTitle, text = text, englishText = englishText,
+local function step(key, titleKey, text, englishText, questID, completionMount)
+    return { key = key, title = atlas.localizedField(titleKey), englishTitle = atlas.localeText("enUS", titleKey), text = text, englishText = englishText,
         completionFlag = questID and { id = questID }, completionMount = completionMount }
 end
 
@@ -28,30 +29,30 @@ local function register(id, spell, points, ...)
     atlas.mountGuides[id] = { spell = spell, points = points, sections = { ... } }
 end
 
-local arrival = step("С чего начать", "Getting started",
-    "Если ты впервые едешь в {zone:2346:Нижнюю Шахту}, начни в Дорногале с {quest:83137}. Следуй по кампании через Гулкие глубины до города и выполни {quest:83096}.",
-    "On your first visit to {zone:2346}, start {quest:83137} in Dornogal. Follow the campaign through the Ringing Deeps into the city and complete {quest:83096}.", 83096)
-local kaydee = point(.428, .520, 231049, "Кейди Рэкетгруппс", "Kaydee Racketring")
+local arrival = step("Getting started", "GUIDE_TITLE_GETTING_STARTED",
+    atlas.localizedField("GUIDE_UNDERMINE_GETTING_STARTED_TEXT"),
+    atlas.localeText("enUS", "GUIDE_UNDERMINE_GETTING_STARTED_TEXT"), 83096)
+local kaydee = point(.428, .520, 231049, npcNames[231049][1], npcNames[231049][2])
 
 local function contract(faction)
-    return step("Выбери картель", "Choose your cartel",
-        ("В гостинице «Неконтинентальная» тебя ждёт {npc:1}. Заключи договор с фракцией {faction:%d}. Договор действует до недельного сброса для всего отряда."):format(faction),
-        ("Speak to {npc:1} in the Incontinental Hotel and sign with the {faction:%d}. Your choice lasts until the weekly reset and applies to your Warband."):format(faction))
+    return step("Choose your cartel", "GUIDE_UNDERMINE_CHOOSE_CARTEL",
+        atlas.localizedField("GUIDE_UNDERMINE_CHOOSE_CARTEL_TEXT"):format(faction),
+        atlas.localeText("enUS", "GUIDE_UNDERMINE_CHOOSE_CARTEL_TEXT"):format(faction))
 end
 
 local function reputation(factionID)
-    local result = step("Заработай репутацию", "Earn cartel reputation",
-        "Выполняй локальные задания в городе с наградой в виде репутации выбранного картеля. Возьми еженедельные задания: {quest:85869} за поездки и {quest:85879} за работу на кучах ХЛАМа. Если ещё не достиг превознесения, выбери тот же картель после сброса.",
-        "Complete city world quests that award reputation with your chosen cartel. Pick up the weeklies {quest:85869} for deliveries and {quest:85879} for S.C.R.A.P. jobs. Sign with the same cartel after the reset to keep working towards Exalted.")
+    local result = step("Earn cartel reputation", "GUIDE_UNDERMINE_EARN_CARTEL_REPUTATION",
+        atlas.localizedField("GUIDE_UNDERMINE_EARN_CARTEL_REPUTATION_TEXT"),
+        atlas.localeText("enUS", "GUIDE_UNDERMINE_EARN_CARTEL_REPUTATION_TEXT"))
     result.completionStanding = { factionID = factionID, rank = 8 }
     return result
 end
 
 local function trove(id, quest, location, englishLocation)
     local box = atlas.lootItems[id]
-    return step("Забери и открой клад", "Claim and open the trove",
-        ("После превознесения заработай ещё 10 000 репутации этого картеля. Когда появится {quest:%d}, забери награду. %s {npc:2}. Открой {item:%d} в сумке. Внутри может оказаться {mount:%d}. Следующий клад дают ещё за 10 000 репутации."):format(quest, location, box.item, id),
-        ("Earn another 10,000 reputation with this cartel after Exalted. When {quest:%d} appears, claim your reward. %s {npc:2}. Open the {item:%d} in your bags for a chance at {mount:%d}. Each additional 10,000 reputation earns another trove."):format(quest, englishLocation, box.item, id))
+    return step("Claim and open the trove", "GUIDE_UNDERMINE_CLAIM_OPEN_TROVE",
+        atlas.localizedField("GUIDE_UNDERMINE_CLAIM_OPEN_TROVE_TEXT"):format(quest, location, box.item, id),
+        atlas.localeText("enUS", "GUIDE_UNDERMINE_CLAIM_OPEN_TROVE_TEXT"):format(quest, englishLocation, box.item, id))
 end
 
 local function cartelMount(id, spell, faction, quest, location, englishLocation)
@@ -60,100 +61,100 @@ local function cartelMount(id, spell, faction, quest, location, englishLocation)
 end
 
 cartelMount(2274, 466001, 2675, 85807,
-    "В порту тебя ждёт", "At the harbormaster’s office, speak to")
+    atlas.localizedField("GUIDE_UNDERMINE_HARBORMASTERS_OFFICE_SPEAK"), atlas.localeText("enUS", "GUIDE_UNDERMINE_HARBORMASTERS_OFFICE_SPEAK"))
 cartelMount(2281, 466014, 2677, 85809,
-    "Спустись в лабораторию. Внизу тебя ждёт", "Go downstairs in the laboratories and speak to")
+    atlas.localizedField("GUIDE_UNDERMINE_GO_DOWNSTAIRS_LABORATORIES_SPEAK"), atlas.localeText("enUS", "GUIDE_UNDERMINE_GO_DOWNSTAIRS_LABORATORIES_SPEAK"))
 cartelMount(2289, 466022, 2671, 85810,
-    "Поднимись по лестнице в здании Торговой компании. Наверху тебя ждёт", "Climb the stairs in the Venture Plaza building to find")
+    atlas.localizedField("GUIDE_UNDERMINE_CLIMB_STAIRS_VENTURE_PLAZA_BUILDING_FIND"), atlas.localeText("enUS", "GUIDE_UNDERMINE_CLIMB_STAIRS_VENTURE_PLAZA_BUILDING_FIND"))
 cartelMount(2295, 466024, 2673, 85806,
-    "В мастерской тебя ждёт", "Inside Bilgewater Flats' workshop, speak to")
+    atlas.localizedField("GUIDE_UNDERMINE_INSIDE_BILGEWATER_FLATS_WORKSHOP_SPEAK"), atlas.localeText("enUS", "GUIDE_UNDERMINE_INSIDE_BILGEWATER_FLATS_WORKSHOP_SPEAK"))
 
-local letter = point(.433, .517, nil, "Письмо в гостинице", "Letter in the hotel")
-local hatch = point(.297, .411, nil, "Вход в канализацию", "Sewer entrance")
+local letter = point(.433, .517, nil, atlas.localizedField("GUIDE_UNDERMINE_LETTER_HOTEL"), atlas.localeText("enUS", "GUIDE_UNDERMINE_LETTER_HOTEL"))
+local hatch = point(.297, .411, nil, atlas.localizedField("GUIDE_UNDERMINE_SEWER_ENTRANCE"), atlas.localeText("enUS", "GUIDE_UNDERMINE_SEWER_ENTRANCE"))
 local sitch = cartelAgent(2334)
-local darkfuse = step("Открой пятый картель", "Unlock Darkfuse Solutions",
-    "Заверши кампанию Нижней Шахты и задание {quest:86204}. Галливикса можно победить в сюжетном режиме. В холле гостиницы прочти письмо {point:1} и возьми {quest:86961}. Спустись через решётку {point:3}. Внизу тебя ждёт {npc:2}.",
-    "Finish the Undermine campaign, including {quest:86204}. Story Mode counts for Gallywix. Read the letter in the hotel lobby {point:1} to start {quest:86961}. Enter the sewer grate {point:3} and speak to {npc:2} below.", 86961)
-local research = step("Обменяй исследования", "Trade in Market Research",
-    "Работай на активных кучах ХЛАМа и побеждай редких противников в Нижней Шахте. Накопи 100 × {currency:3226}. Вернись под землю: {npc:2} обменивает их на {item:235558}. Открой ящик, чтобы получить 500 базовой репутации. Повторяй обмен до нужного ранга.",
-    "Work active S.C.R.A.P. heaps and kill rares around Undermine for 100 × {currency:3226}. Go back underground and buy a {item:235558} from {npc:2}. Open the box for 500 base reputation. Repeat until you reach the rank you need.")
+local darkfuse = step("Unlock Darkfuse Solutions", "GUIDE_UNDERMINE_UNLOCK_DARKFUSE_SOLUTIONS",
+    atlas.localizedField("GUIDE_UNDERMINE_UNLOCK_DARKFUSE_SOLUTIONS_TEXT"),
+    atlas.localeText("enUS", "GUIDE_UNDERMINE_UNLOCK_DARKFUSE_SOLUTIONS_TEXT"), 86961)
+local research = step("Trade in Market Research", "GUIDE_UNDERMINE_TRADE_MARKET_RESEARCH",
+    atlas.localizedField("GUIDE_UNDERMINE_TRADE_MARKET_RESEARCH_TEXT"),
+    atlas.localeText("enUS", "GUIDE_UNDERMINE_TRADE_MARKET_RESEARCH_TEXT"))
 register(2334, 473188, { letter, sitch, hatch }, arrival, darkfuse, research,
-    trove(2334, 85808, "Под землёй тебя ждёт", "Return through the grate to"))
+    trove(2334, 85808, atlas.localizedField("GUIDE_UNDERMINE_RETURN_THROUGH_GRATE"), atlas.localeText("enUS", "GUIDE_UNDERMINE_RETURN_THROUGH_GRATE")))
 
 -- https://www.wowhead.com/quest=84214
 -- https://www.wowhead.com/item=234741
-local jobBoard = point(.427, .529, nil, "Объявления у входа в гостиницу", "Gig sheets outside the hotel")
+local jobBoard = point(.427, .529, nil, atlas.localizedField("GUIDE_UNDERMINE_GIG_SHEETS_OUTSIDE_HOTEL"), atlas.localeText("enUS", "GUIDE_UNDERMINE_GIG_SHEETS_OUTSIDE_HOTEL"))
 local skedgit = vendor(2283)
-local heist = step("Открой торговлю у Счетли", "Unlock Skedgit’s shop",
-    "Справа от входа в гостиницу прочти объявление {point:1} и возьми {quest:84214}. В Хламовнике тебя ждёт {npc:2}. Если доступно {quest:84215}, можно начать сразу с него. Затем выполни {quest:84216}, {quest:84217} и {quest:84218}.",
-    "Read the gig sheets to the right of the hotel entrance {point:1} for {quest:84214}. Meet {npc:2} in The Heaps. If she already offers {quest:84215}, start there. Finish {quest:84216}, {quest:84217} and {quest:84218}.", 84218)
-local mechanica = step("Собери детали", "Collect Miscellaneous Mechanica",
-    "Нужно 25 × {item:234741} на одного маунта. Детали попадаются у редких противников в Нижней Шахте и в кладах картелей за репутацию сверх превознесения. С 13-го уровня известности у Картелей Нижней Шахты проверяй также переполненные мусорные баки.",
-    "Collect 25 × {item:234741} per mount. Kill Undermine rares and open the individual cartels’ Paragon troves for a chance at parts. At Renown 13 with the Cartels of Undermine, you can also search Overflowing Dumpsters.")
+local heist = step("Unlock Skedgit’s shop", "GUIDE_UNDERMINE_UNLOCK_SKEDGITS_SHOP",
+    atlas.localizedField("GUIDE_UNDERMINE_UNLOCK_SKEDGITS_SHOP_TEXT"),
+    atlas.localeText("enUS", "GUIDE_UNDERMINE_UNLOCK_SKEDGITS_SHOP_TEXT"), 84218)
+local mechanica = step("Collect Miscellaneous Mechanica", "GUIDE_UNDERMINE_COLLECT_MISCELLANEOUS_MECHANICA",
+    atlas.localizedField("GUIDE_UNDERMINE_COLLECT_MISCELLANEOUS_MECHANICA_TEXT"),
+    atlas.localeText("enUS", "GUIDE_UNDERMINE_COLLECT_MISCELLANEOUS_MECHANICA_TEXT"))
 
 local function heistMount(id, spell)
     local reward = atlas.mountRewardItems[id][1]
-    register(id, spell, { jobBoard, skedgit }, arrival, heist, mechanica, step("Купи маунта", "Buy the mount",
-        ("В Хламовнике {npc:2} обменяет детали на {item:%d}. Альтернативный путь: найди этого маунта на аукционе по названию."):format(reward.item),
-        ("Trade your parts to {npc:2} in The Heaps for {item:%d}. Alternatively, look up the mount by name on the Auction House."):format(reward.item)))
+    register(id, spell, { jobBoard, skedgit }, arrival, heist, mechanica, step("Buy the mount", "GUIDE_TITLE_BUY_MOUNT",
+        atlas.localizedField("GUIDE_UNDERMINE_BUY_MOUNT_TEXT"):format(reward.item),
+        atlas.localeText("enUS", "GUIDE_UNDERMINE_BUY_MOUNT_TEXT"):format(reward.item)))
 end
 heistMount(2283, 466017)
 heistMount(2290, 466023)
 heistMount(2292, 466025)
 
-local labEntrance = point(.291, .695, nil, "Вход в лабораторию", "Laboratory entrance")
+local labEntrance = point(.291, .695, nil, atlas.localizedField("GUIDE_UNDERMINE_LABORATORY_ENTRANCE"), atlas.localeText("enUS", "GUIDE_UNDERMINE_LABORATORY_ENTRANCE"))
 register(2294, 466028, { kaydee, vendor(2294), labEntrance }, arrival,
     contract(2677), reputation(2677),
-    step("Купи ветролет", "Buy the flying machine",
-        "Достигни превознесения у Хитрой Шестеренки и собери 11375 × {currency:2815}. Ищи в Каз Алгаре локальные задания с этой наградой. Спустись в лабораторию через вход {point:3}. Внизу {npc:2} продаёт {item:229956}.",
-        "Reach Exalted with Steamwheedle and save 11375 × {currency:2815}. Look for Khaz Algar world quests offering crystals. Enter the laboratories at {point:3} and go downstairs to {npc:2}. Buy the {item:229956}.", nil, 2294))
+    step("Buy the flying machine", "GUIDE_UNDERMINE_BUY_FLYING_MACHINE",
+        atlas.localizedField("GUIDE_2294_BUY_FLYING_MACHINE_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2294_BUY_FLYING_MACHINE_TEXT"), nil, 2294))
 
 -- https://www.wowhead.com/quest=86934
 -- https://www.wowhead.com/item=233557
 -- https://www.wowhead.com/npc=234621
-local renzi = point(.428, .502, 237649, "Рензи Болторез", "Renzi Boltcutter")
-local angelo = point(.258, .381, 234776, "Анжело Ржавобак", "Angelo Rustbin")
-local scrap = step("Открой раскопки ХЛАМа", "Unlock S.C.R.A.P. jobs",
-    "На 2-м уровне известности у Картелей Нижней Шахты зайди в гостиницу. {npc:1} предлагает {quest:86934}. Отправляйся в санитарную службу, пройди {quest:86935} и найди значок мусорного бака на карте города. Он указывает действующую кучу.",
-    "At Renown 2 with the Cartels of Undermine, visit {npc:1} in the hotel for {quest:86934}. Head to Undermine Sanitation and follow {quest:86935}. Look for the trash-can icon on the city map to find an active heap.", 86935)
-local dig = step("Поработай на куче", "Work a scrap heap",
-    "У действующей кучи тебя ждёт {npcID:231221}. Поговори с ним, чтобы запустить раскопки, или присоединись к уже идущим. Копай в куче и разбирай появившиеся мешки. Устраняй помехи вместе с другими игроками, пока идёт таймер.",
-    "Find {npcID:231221} at the active heap. Talk to him to start the job or join one in progress. Dig in the heap, search the bags that appear and deal with hazards together before the timer expires.")
+local renzi = point(.428, .502, 237649, npcNames[237649][1], npcNames[237649][2])
+local angelo = point(.258, .381, 234776, npcNames[234776][1], npcNames[234776][2])
+local scrap = step("Unlock S.C.R.A.P. jobs", "GUIDE_UNDERMINE_UNLOCK_S_C_R_P_JOBS",
+    atlas.localizedField("GUIDE_UNDERMINE_UNLOCK_S_C_R_P_JOBS_TEXT"),
+    atlas.localeText("enUS", "GUIDE_UNDERMINE_UNLOCK_S_C_R_P_JOBS_TEXT"), 86935)
+local dig = step("Work a scrap heap", "GUIDE_UNDERMINE_WORK_SCRAP_HEAP",
+    atlas.localizedField("GUIDE_UNDERMINE_WORK_SCRAP_HEAP_TEXT"),
+    atlas.localeText("enUS", "GUIDE_UNDERMINE_WORK_SCRAP_HEAP_TEXT"))
 register(2288, 466020, { renzi, angelo }, arrival, scrap, dig,
-    step("Обменяй банки и открой кучу", "Trade cans for a Sifted Pile",
-        "Собирай банки во время раскопок. На нижнем этаже санитарной службы {npc:2} продаёт {item:233557}. Цена за одну кучу — 333 × {currency:3218} или 1 × {currency:3220}. Винтажные банки попадаются с 14-го уровня известности. Открой покупку: внутри может быть {mount:2288}.",
-        "Collect cans while digging. Downstairs at Undermine Sanitation, {npc:2} sells a {item:233557} for 333 × {currency:3218} or 1 × {currency:3220}. Vintage cans can turn up at Renown 14. Open the pile in your bags for a chance at the {mount:2288}."))
+    step("Trade cans for a Sifted Pile", "GUIDE_UNDERMINE_TRADE_CANS_SIFTED_PILE",
+        atlas.localizedField("GUIDE_2288_TRADE_CANS_SIFTED_PILE_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2288_TRADE_CANS_SIFTED_PILE_TEXT")))
 register(2291, 466026, { renzi }, arrival, scrap, dig,
-    step("Вымани противника из кучи", "Unearth Gallagio Garbage",
-        "Вместе с другими игроками набери 500 очков раскопок до конца двухминутного таймера. У кучи может появиться {npcID:234621}. Атакуй его и проверь добычу: может выпасть {item:229953}. Если не повезло, участвуй в следующих раскопках.",
-        "Work together to reach 500 points before the two-minute timer runs out. {npcID:234621} can emerge at the heap. Tag it, defeat it and loot it for a chance at the {item:229953}. If you miss out, work another heap."))
+    step("Unearth Gallagio Garbage", "GUIDE_UNDERMINE_UNEARTH_GALLAGIO_GARBAGE",
+        atlas.localizedField("GUIDE_2291_UNEARTH_GALLAGIO_GARBAGE_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2291_UNEARTH_GALLAGIO_GARBAGE_TEXT")))
 
 -- https://www.wowhead.com/item=229955
 -- https://github.com/ThingEngineering/wowthing-data/blob/befe8b4a548a8ba94b9100609b1c155154b1d2db/db/10-the-war-within/undermine/rares/darkfuse_precipitant.yml
-local station = point(.406, .918, 231329, "Очистительная станция X-1119", "De-Pollution Station X1119")
+local station = point(.406, .918, 231329, npcNames[231329][1], npcNames[231329][2])
 register(2293, 466027, { letter, sitch, hatch, station, cartelAgent(2293) }, arrival,
-    step("Присоединись к вызову", "Join another player’s summon",
-        "Самый короткий путь — прийти на юг Нижней Шахты к станции {point:4}, когда другой игрок запускает событие. Можно участвовать без своей канистры и репутации. Помоги завершить событие и переходи к последнему шагу. Чтобы вызвать противника самому, сначала открой пятый картель.",
-        "For the shortest route, join another player’s event at the pylon in southern Undermine {point:4}. You can take part without a canister or cartel reputation. Help finish the event and go to the last step. To start it yourself, first unlock Darkfuse Solutions."),
+    step("Join another player’s summon", "GUIDE_UNDERMINE_JOIN_ANOTHER_PLAYERS_SUMMON",
+        atlas.localizedField("GUIDE_2293_JOIN_ANOTHER_PLAYERS_SUMMON_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2293_JOIN_ANOTHER_PLAYERS_SUMMON_TEXT")),
     darkfuse, research,
-    step("Запусти событие сам", "Start your own event",
-        "Для своего вызова нужны дружелюбие у пятого картеля и 6-й уровень известности у Картелей Нижней Шахты. Под землёй {npc:2} продаёт {item:229823} за 100 × {currency:2815}. Найди устройство {npc:4}, вставь канистру и выполни цели события.",
-        "To start the event yourself, reach Friendly with Darkfuse Solutions and Renown 6 with the Cartels of Undermine. Buy a {item:229823} from {npc:2} for 100 × {currency:2815}. Insert the canister at {npc:4} and complete the event objectives."),
-    step("Победи редкого противника", "Defeat the rare",
-        "В конце события появится {npc:5}. Прими участие в бою и проверь добычу. У этого персонажа есть один шанс в неделю получить {item:229955}.",
-        "At the end of the event, defeat {npc:5} and loot it for a chance at the {item:229955}. Each character can loot the rare once per week."))
+    step("Start your own event", "GUIDE_UNDERMINE_START_OWN_EVENT",
+        atlas.localizedField("GUIDE_2293_START_OWN_EVENT_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2293_START_OWN_EVENT_TEXT")),
+    step("Defeat the rare", "GUIDE_UNDERMINE_DEFEAT_RARE",
+        atlas.localizedField("GUIDE_2293_DEFEAT_RARE_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2293_DEFEAT_RARE_TEXT")))
 
 -- https://www.wowhead.com/guide/the-war-within/patch-11-1-d-r-i-v-e-guide
-local gas = point(.426, .512, 225531, "Газ Сажеточкинс", "Gas Grimeshank")
-local nanny = point(.374, .488, 227210, "Тетушка Талулла", "Nanny Talullah")
-local smaks = point(.436, .508, 231409, "Смакс Накипьсниммс", "Smaks Topskimmer")
+local gas = point(.426, .512, 225531, npcNames[225531][1], npcNames[225531][2])
+local nanny = point(.374, .488, 227210, npcNames[227210][1], npcNames[227210][2])
+local smaks = point(.436, .508, 231409, npcNames[231409][1], npcNames[231409][2])
 register(2303, 466021, { gas, nanny, smaks }, arrival,
-    step("Получи машину", "Unlock the G-99 Breakneck",
-        "В гостинице тебя ждёт {npc:1}. Возьми {quest:87581}. На третьем этаже гаража тебя ждёт {npc:2}. Пройди обучение {quest:86618}, чтобы вызывать {spell:460013} в городе.",
-        "Talk to {npc:1} in the hotel for {quest:87581}. Find {npc:2} on the third floor of the garage. Complete {quest:86618} to summon the {spell:460013} in the city.", 86618),
-    step("Открой дополнительные награды", "Unlock bonus rewards",
-        "Подними известность у Картелей Нижней Шахты до 8-го уровня. Вернись в гостиницу: {npc:3} поможет открыть дополнительные награды за серии доставок.",
-        "Reach Renown 8 with the Cartels of Undermine. Return to {npc:3} at the hotel to unlock bonus rewards for Shipping and Handling streaks."),
-    step("Заверши серию доставок", "Finish a delivery streak",
-        "Сядь в машину и нажми {spell:455055} на её панели. Езжай по метке каждого заказа и выполняй задание на месте. Закончи серию из 10 заказов подряд. Среди наград за серию может быть {item:229947}. Если он не достался, начни следующую серию.",
-        "Get in the car and press {spell:455055} on its action bar. Follow each job marker and complete the task at the destination. Finish a streak of 10 consecutive jobs for a chance at the {item:229947}. Start another streak if it doesn’t drop."))
+    step("Unlock the G-99 Breakneck", "GUIDE_UNDERMINE_UNLOCK_G_99_BREAKNECK",
+        atlas.localizedField("GUIDE_2303_UNLOCK_G_99_BREAKNECK_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2303_UNLOCK_G_99_BREAKNECK_TEXT"), 86618),
+    step("Unlock bonus rewards", "GUIDE_UNDERMINE_UNLOCK_BONUS_REWARDS",
+        atlas.localizedField("GUIDE_2303_UNLOCK_BONUS_REWARDS_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2303_UNLOCK_BONUS_REWARDS_TEXT")),
+    step("Finish a delivery streak", "GUIDE_UNDERMINE_FINISH_DELIVERY_STREAK",
+        atlas.localizedField("GUIDE_2303_FINISH_DELIVERY_STREAK_TEXT"),
+        atlas.localeText("enUS", "GUIDE_2303_FINISH_DELIVERY_STREAK_TEXT")))

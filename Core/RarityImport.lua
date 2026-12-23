@@ -581,8 +581,24 @@ local function needsMultiple(definition)
     return required and required > 1 or false
 end
 
+local function matchesNPCs(values, expected)
+    -- Older profiles can omit NPCs or cover only some eligible spawns.
+    if values == nil or not expected then return true end
+    local npcs = type(values) == "table" and values or { values }
+    for _, value in pairs(npcs) do
+        local npc, matched = identifier(tonumber(value)), false
+        for _, allowed in ipairs(expected) do
+            if npc == allowed then matched = true; break end
+        end
+        if not matched then return false end
+    end
+    return next(npcs) ~= nil
+end
+
 local function matchesVariant(source, definition, variant)
+    variant = variant or definition
     if (variant.method or definition.method) ~= source.method then return false end
+    if source.method == "NPC" then return matchesNPCs(source.npcs, variant.npcs or definition.npcs) end
     -- Older profiles omit the container list. When present, it identifies
     -- which openings produced the attempts and the recorded success.
     local items = variant.items or definition.items
@@ -662,15 +678,16 @@ local function buildIndex(step)
     end
     if step then step(0, total, true) end
     local bySpell, byItem, known, names = {}, {}, {}, {}
+    local getMountInfo = C_MountJournal and C_MountJournal.GetMountInfoByID
     for _, mount in ipairs(mounts) do
         known[mount.id] = mount
         -- Only the journal index populates journalName alongside its live spell.
         local spell = type(mount.journalName) == "string" and mount.journalName ~= "" and identifier(mount.spell)
         local journalName
-        if not spell then journalName, spell = C_MountJournal.GetMountInfoByID(mount.id) end
+        if not spell and getMountInfo then journalName, spell = getMountInfo(mount.id) end
         names[mount.id] = mount.journalName or mount.name
             or (not (issecretvalue and issecretvalue(journalName)) and type(journalName) == "string" and journalName or nil)
-        if number(spell) then bySpell[spell] = mount end
+        if identifier(spell) then bySpell[spell] = mount end
         local loot = atlas.lootItems[mount.id]
         if loot and loot.basis == "drop" and number(loot.item) then byItem[loot.item] = mount end
         nextEntry()
@@ -688,7 +705,8 @@ local function buildIndex(step)
     for id, definitions in pairs(atlas.attemptStages or {}) do
         if known[id] then
             local reward = definitions.reward
-            if (isTimeRiftMount(id) or isBossLootCounter(id)) and reward and identifier(reward.item) then
+            if reward and identifier(reward.item)
+                and (reward.overall or reward.dreamseed or isTimeRiftMount(id) or isBossLootCounter(id)) then
                 byItem[reward.item] = known[id]
             end
             local factions = atlas.rarityFactionRewardVariants(id)
@@ -760,19 +778,23 @@ local function collectCandidates(groups, known, bySpell, byItem, stagesByItem, s
             end
             local spellMount = bySpell[identifier(source.spellId)]
             local itemMount = byItem[itemID]
-            if source.type == "MOUNT" and source.method == "SPECIAL" and spellMount then
-                -- A known mount spell must agree with the reward item even
-                -- when its counter is indexed only by stage (Dreamseed caches).
+            -- An explicit mount spell must resolve, even if the item identifies a
+            -- stage. ITEM rows can carry unrelated spells or a list of outcomes.
+            if source.type == "MOUNT" and (source.spellId ~= nil and not spellMount
+                or source.itemId ~= nil and not itemID) then
+                return skip("unit_mismatch", source.name)
+            end
+            if source.type == "MOUNT" and spellMount and itemID then
+                -- A prerequisite item can be shared by several mounts. Only an
+                -- owner of that stage may supply a mount-specific counter.
                 if itemMount and itemMount ~= spellMount then return skip("unit_mismatch", source.name) end
-                for key, entry in pairs(stagesByItem[itemID] or {}) do
-                    if entry.role == "reward" and not stageOwners[key][spellMount.id] then
-                        return skip("unit_mismatch", source.name)
-                    end
+                for key in pairs(stagesByItem[itemID] or {}) do
+                    if not stageOwners[key][spellMount.id] then return skip("unit_mismatch", source.name) end
                 end
             end
             local strictlyMapped = itemMount and (atlas.rarityFactionRewardVariants(itemMount.id) or isTimeRiftMount(itemMount.id))
             local mount = strictlyMapped and itemMount or spellMount or itemMount
-            if not mount and itemID and C_MountJournal.GetMountFromItem then
+            if not mount and itemID and C_MountJournal and C_MountJournal.GetMountFromItem then
                 local ok, id = pcall(C_MountJournal.GetMountFromItem, itemID)
                 if ok then mount = known[identifier(id)] end
             end
@@ -781,6 +803,11 @@ local function collectCandidates(groups, known, bySpell, byItem, stagesByItem, s
             -- A cage/egg can use the mount's existing NPC counter. Its displayed
             -- loot basis is not the unit of the verified reward attempt.
             local reward = definitions and definitions.reward
+            -- Rarity CE's OnDreamseedCacheOpened increments all seven rewards.
+            -- Reject new totals and successes without hiding already imported history.
+            if reward and reward.dreamseed then
+                return skip("incompatible", mount.journalName or mount.name or source.name)
+            end
             local factions = mount and atlas.rarityFactionRewardVariants(mount.id)
             local award = success and not needsMultiple(reward) and not (reward and reward.unverifiedEligibility)
                 and not reviewedEncounter(reward)
@@ -828,6 +855,12 @@ local function collectCandidates(groups, known, bySpell, byItem, stagesByItem, s
                 reason = matchesRewardCounter(source, reward) and "untracked" or "unit_mismatch"
             elseif mount.journalOnly and not atlas.usesKillAPI(mount) then reason = "untracked"
             elseif source.type ~= "MOUNT" or not methods[source.method] then reason = "unsupported"
+            elseif loot and loot.basis == "drop" and (
+                source.itemId ~= nil and loot.item and itemID ~= loot.item
+                or reward and reward.method == "NPC" and not atlas.usesKillAPI(mount) and not matchesVariant(source, reward)
+            ) then
+                -- A conflicting source must not fall through to a stage or a successful roll.
+                return skip("unit_mismatch", source.name)
             elseif loot and loot.basis ~= "drop" and not matchesRewardCounter(source, reward) then reason = "unit_mismatch"
             elseif not incoming and not award then reason = "multiple_items" end
             local accepted = not reason

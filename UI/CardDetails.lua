@@ -203,31 +203,31 @@ function ui.criteriaProgressBar(parent, x, y)
             GameTooltip:ClearLines()
             local toy = self.guide.toy
             if toy then
-                ui.tooltipTitle(L("Награда"))
+                ui.tooltipTitle(L("SOURCE_REWARD"))
                 local name, _, quality = atlas.sourceItemInfo(toy.item)
                 local icon = C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(toy.item) or toy.icon
                 local label = atlas.qualityText("[" .. (atlas.itemDisplayName(toy, name) or atlas.itemReferenceName(toy.item)) .. "]", quality or toy.quality)
                 local reward = ui.inlineName(("|T%s:16:16|t %s"):format(icon, label))
-                    .. " |cffffff00(" .. L("Игрушка") .. ")|r"
+                    .. " |cffffff00(" .. L("UI_TOY") .. ")|r"
                 if self.toyOwned == true then
-                    reward = reward .. " |cff00ff00(" .. L("Получено") .. ")|r"
+                    reward = reward .. " |cff00ff00(" .. L("UI_REWARD_COLLECTED") .. ")|r"
                 elseif self.toyOwned == false then
-                    reward = reward .. " |cffff2020(" .. L("Отсутствует") .. ")|r"
+                    reward = reward .. " |cffff2020(" .. L("UI_MISSING_REWARD") .. ")|r"
                 end
                 ui.tooltipLine(reward)
                 if self.branch then ui.tooltipLine(atlas.dataName(self.branch), unpack(ui.muted)) end
             end
             local tracked = self.guide.entry == "questProgress"
             if tracked then
-                if not toy then ui.tooltipTitle(L("Квесты")) end
+                if not toy then ui.tooltipTitle(L("UI_QUESTS")) end
                 local index, observation = 0, { character = {}, questScope = {} }
                 for _, section in ipairs(self.guide.sections) do
                     if not section.branch or self.guide.branches[section.branch] == self.branch then
                         index = index + 1
                         local done = atlas.progressGuideSectionCompleted(section, observation, true)
                         local active = not done and atlas.progressGuideSectionActive(section)
-                        local status = done and L("Выполнено") or active and L("В процессе")
-                            or done == false and active == false and L("Не выполнено") or "—"
+                        local status = done and L("SOURCE_COMPLETED") or active and L("SOURCE_IN_PROGRESS")
+                            or done == false and active == false and L("SOURCE_INCOMPLETE") or "—"
                         local color = done and ui.mint or active and ui.paper or ui.muted
                         GameTooltip:AddDoubleLine(("%d. %s"):format(index, ui.questProgressHeading(section)),
                             ui.safeText(status), ui.gold[1], ui.gold[2], ui.gold[3], unpack(color))
@@ -235,7 +235,7 @@ function ui.criteriaProgressBar(parent, x, y)
                 end
                 ui.tooltipSourceText(atlas.warbandQuestChainText(self.guide, self.branch, ui.classColoredName))
             end
-            ui.tooltipLine(L(tracked and "ЛКМ — открыть этапы задания" or "ЛКМ — открыть гайд"), unpack(ui.muted))
+            ui.tooltipLine(L(tracked and "UI_QUEST_STEPS_HINT" or "UI_OPEN_GUIDE_HINT"), unpack(ui.muted))
             GameTooltip:Show()
             return
         end
@@ -291,10 +291,10 @@ function ui.criteriaProgressBar(parent, x, y)
         local fraction = math.max(0, math.min(1, (value or 0) / total))
         local collection = self.collectionGuide and self.collectionGuide.collection
         if collection then
-            local title = atlas.getLocale() == "ruRU" and collection.title or collection.englishTitle
+            local title = atlas.getLocale() == "enUS" and collection.englishTitle or collection.title
             label:SetText(("%s: %s/%d"):format(title, value or "?", total))
         else
-            label:SetText(value and L("Выполнено: %d / %d", value, total) or L("Выполнено: — / %d", total))
+            label:SetText(value and L("UI_COMPLETED_COUNT", value, total) or L("UI_COMPLETION_UNKNOWN", total))
         end
         fill:SetShown(fraction > 0)
         fill:SetWidth(math.max(.01, track:GetWidth() * fraction))
@@ -489,11 +489,10 @@ function ui.heldItemBadge(card, bags)
     end)
     bag:SetScript("OnEnter", function(self)
         local item = ("{item:%d:%s}"):format(self.stage.item, atlas.dataName(self.stage))
-        local english = atlas.getLocale() == "enUS"
         ui.setTooltipOwner(self)
-        ui.tooltipTitle(atlas.sourceGuideText(self.mount, item) .. (english and " is in your bags" or " уже в сумках"), unpack(ui.mint))
+        ui.tooltipTitle(L("UI_ITEM_IN_BAGS", atlas.sourceGuideText(self.mount, item)), unpack(ui.mint))
         if self.paused then
-            ui.tooltipLine(english and "Loot attempts are paused." or "Подсчёт попыток приостановлен.", unpack(ui.gold))
+            ui.tooltipLine(L("UI_ATTEMPTS_PAUSED"), unpack(ui.gold))
         end
         if self.note then
             ui.tooltipLine(" ")
@@ -501,8 +500,8 @@ function ui.heldItemBadge(card, bags)
         end
         ui.tooltipLine(" ")
         local action = bags.active and bags.active ~= self and heldItemSlot(self.stage.item)
-            and (english and "Left-click to highlight the item" or "ЛКМ — подсветить предмет")
-            or L("ЛКМ — открыть / закрыть")
+            and L("UI_HIGHLIGHT_ITEM_HINT")
+            or L("SETTINGS_TOGGLE_ADDON_HINT")
         ui.tooltipLine(action, unpack(ui.muted))
         showLinkTooltip(self)
     end)
@@ -733,21 +732,20 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         local event = mount.unavailable and legacy and ((english and legacy.englishEvent) or legacy.event)
         local historical = panel.sourceClassification and panel.sourceClassification.state == "historical"
         local historicalAchievements = historical and atlas.historicalAchievementSource(mount)
-        local alternatives = (legacy and (legacy.alternatives or legacy.history))
-            or (atlas.tradingPostOffer and atlas.tradingPostOffer(mount))
+        local alternatives = ui.sourceAlternatives(mount, panel.sourceClassification and panel.sourceClassification.stock ~= nil
+            or panel.sourceView and panel.sourceView.tradingPost)
         local guide = panel.routeGuide
         local clipped = panel.sourceTruncated or journalText:IsTruncated()
         guide = ui.extraCardText(panel, guideText(guide and (guide.quest or guide)))
         historicalAchievements = ui.extraCardText(panel, historicalAchievements)
         if guide or clipped or alternatives or historicalAchievements then
             GameTooltip:SetOwner(self, "ANCHOR_TOP")
-            ui.tooltipTitle(L(historical and "История" or event or ui.sourceAppearance(panel.sourceClassification) or mount.kind))
+            ui.tooltipTitle(L(historical and "SOURCE_HISTORY" or event or ui.sourceAppearance(panel.sourceClassification) or atlas.labelKey(mount.kind)))
             if guide or clipped then
                 ui.tooltipSourceText(guide or panel.sourceText or mount.journalSource, mount.unavailable and { 1, .67, .39 })
             end
             if historicalAchievements then ui.tooltipSourceText(historicalAchievements) end
-            ui.tooltipSourceAlternatives(mount, panel.sourceClassification and panel.sourceClassification.stock ~= nil
-                or panel.sourceView and panel.sourceView.tradingPost)
+            ui.tooltipSourceAlternatives(alternatives)
             GameTooltip:Show()
         end
     end
@@ -793,7 +791,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             hideTooltip(self)
             ui.setTooltipOwner(self)
             ui.tooltipTitle(atlas.guideZoneName(zone) or text and (text:match("|h(.-)|h") or text))
-            ui.tooltipLine(L("ЛКМ — открыть карту"), unpack(ui.muted))
+            ui.tooltipLine(L("UI_OPEN_MAP_HINT"), unpack(ui.muted))
             ui.showTooltip(self)
             return
         end
@@ -802,11 +800,10 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         if point or npcName then
             hideTooltip(self)
             ui.setTooltipOwner(self)
-            local english = atlas.getLocale() ~= "ruRU"
             GameTooltip:ClearLines()
             point = point or npcPoint or {}
             local guideName = self.atlasMountGuide and point.npc and atlas.guideNpcName(point)
-            ui.tooltipTitle(npcName or guideName or atlas.pointTargetLabel(point, english and point.englishBoss or point.boss))
+            ui.tooltipTitle(npcName or guideName or atlas.pointTargetLabel(point))
             local place = atlas.sourcePlaceLabel(point.map, point.place, point.englishPlace)
             if place then ui.tooltipLine(place, unpack(ui.paper)) end
             local display = point.displayID or point.npc and (atlas.sourceNpcDisplayIDs or {})[point.npc]
@@ -825,12 +822,12 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             if npcName then
                 showShareHint(self)
             elseif atlas.hasTomTomWaypoints() or not C_Map or not C_Map.CanSetUserWaypointOnMap or C_Map.CanSetUserWaypointOnMap(point.map) then
-                ui.tooltipLine(L("ЛКМ — поставить выбранную метку"), unpack(ui.muted))
+                ui.tooltipLine(L("UI_SET_SELECTED_WAYPOINT_HINT"), unpack(ui.muted))
             else
-                ui.tooltipLine(L("ЛКМ — открыть карту"), unpack(ui.muted))
+                ui.tooltipLine(L("UI_OPEN_MAP_HINT"), unpack(ui.muted))
             end
             if group and ui.waypointGroupSize(group) > 1 then
-                ui.tooltipLine(atlas.hasTomTomWaypoints() and L("ПКМ — поставить все метки этого пункта") or atlas.bulkWaypointUnavailableText(), unpack(ui.muted))
+                ui.tooltipLine(atlas.hasTomTomWaypoints() and L("UI_SET_STEP_WAYPOINTS_HINT") or atlas.bulkWaypointUnavailableText(), unpack(ui.muted))
             end
             ui.showTooltip(self)
             return
@@ -869,7 +866,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             ui.setTooltipOwner(self)
             GameTooltip:ClearLines()
             if link:match(":personal$") then
-                ui.tooltipLine(L("Задание уже выполнено этим персонажем."), 1, 1, 1)
+                ui.tooltipLine(L("UI_CHARACTER_QUEST_COMPLETE"), 1, 1, 1)
             else
                 ui.questMarkTooltipLines({ id = id, inlineQuest = true }, false)
             end
@@ -923,7 +920,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             ui.setTooltipOwner(self)
             local label = text and (text:match("|h(.-)|h") or text)
             if label then ui.tooltipTitle(label:match("^%[(.*)%]$") or label) end
-            ui.tooltipLine(L("Объект в мире"), unpack(ui.muted))
+            ui.tooltipLine(L("UI_WORLD_OBJECT"), unpack(ui.muted))
             showLinkTooltip(self)
         elseif kind == "pawatlasmission" then
             hideTooltip(self)
@@ -940,7 +937,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         end
     end)
     journal:SetScript("OnHyperlinkClick", function(self, link, text, button)
-        if link:match("^pawatlasquestmark:") then return end
+        if link:match("^pawatlasquestmark:") or link:match("^pawatlascoin:") then return end
         text = ui.sourceLinkText(text)
         local zone = inlineZone(link)
         if zone then
@@ -1013,7 +1010,8 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
 
 
     local itemBox = ui.place(CreateFrame("Frame", nil, card), card, 0, 265, width, 60)
-    itemBox:EnableMouse(true)
+    -- Center the tooltip over the artwork and labels without making the gaps interactive.
+    local itemAnchor = ui.place(CreateFrame("Frame", nil, itemBox), itemBox, 16, 0, 1, 42)
     itemBox.rule = ui.fill(itemBox, 16, 0, card:GetWidth() - 36, 1, { .30, .38, .42, .55 })
     local itemIcon, itemBorder = ui.squareIcon(itemBox, 16, 16, 23)
     local itemGlyph = ui.icon(itemBox, 16, 16, 23, "Loot")
@@ -1021,6 +1019,8 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
     itemBorder:SetPoint("LEFT", itemBox, "LEFT", 16, 0)
     itemGlyph:ClearAllPoints()
     itemGlyph:SetPoint("LEFT", itemBox, "LEFT", 16, 0)
+    local iconTarget = CreateFrame("Frame", nil, itemBox)
+    iconTarget:SetAllPoints(itemBorder)
     local itemHeading = ui.place(CreateFrame("Frame", nil, itemBox), itemBox, 49, 5, 594, 17)
     panel:bindSourceLinks(itemHeading)
     local heading = ui.text(itemHeading, 0, 0, 594, 17, 11, "", ui.muted)
@@ -1030,6 +1030,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
     local itemName = ui.text(itemBox, 49, 22, 594, 22, 16, "", ui.gold)
     itemName.atlasGameText = true
     itemName:SetMaxLines(1)
+    local nameTarget = ui.place(CreateFrame("Frame", nil, itemBox), itemBox, 49, 22, 1, 20)
     local itemCheck = ui.icon(itemBox, 628, 22, 20, "ObjectiveComplete")
     itemCheck:Hide()
     local itemAttempts = ui.text(itemBox, width - 318, 5, 302, 21, 14, "", ui.muted)
@@ -1037,7 +1038,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
     itemAttempts:SetMaxLines(1)
     local itemChanceHelp = CreateFrame("Frame", nil, itemBox)
     itemChanceHelp:SetPoint("TOPRIGHT", itemBox, "TOPRIGHT", -12, -5)
-    itemChanceHelp:SetHeight(21)
+    itemChanceHelp:SetHeight(17)
     itemChanceHelp:EnableMouse(true)
     local function showItemChance(self)
         local progress = panel.itemProgress
@@ -1055,8 +1056,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             ui.tooltipTitle(L(ui.chanceFlavors[step]), itemAttempts:GetTextColor())
         end
         if self.showChance then
-            local cumulative = panel.starterChance or progress.attempts and progress.attempts > 0
-            ui.tooltipChanceNotes(progress.perAttempt, cumulative and progress.cumulative or nil,
+            ui.tooltipChanceNotes(progress.perAttempt,
                 panel.starterFixedRate or not panel.starterChance and not progress.rateEstimated)
         end
         GameTooltip:Show()
@@ -1096,50 +1096,48 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         local item = panel.item
         local progress = panel.itemProgress
         local collectionOnly = collectionWithoutChance(progress)
-        local gathered = progress and atlas.itemCollectionCount and atlas.itemCollectionCount(panel.mount)
-        local hasStats = progress and (gathered ~= nil or not collectionOnly
-            and (progress.attempts ~= nil or progress.perAttempt ~= nil or not progress.collection))
+        local hasStats = progress and not collectionOnly
+            and (progress.attempts ~= nil or progress.perAttempt ~= nil or not progress.collection)
             or not progress and item.basis ~= "drop" and item.basis ~= "teaching" and item.basis ~= "purchase"
         local chainStarter = panel.questChain and panel.chainGrant and item.item == panel.questChain.starter
         local starterID = panel.directQuestReward and panel.directQuestReward.starter
         local itemStarter = starterID and item.item == starterID
         local quest = not (chainStarter or itemStarter) and panel.mount.quest
         if quest or (panel.covenants and #panel.covenants > 0) or hasStats then ui.tooltipLine(" ") end
-        if quest then ui.tooltipLine(L("Квест: %s", quest)) end
+        if quest then ui.tooltipLine(L("UI_QUEST_NAME", quest)) end
         if panel.covenants and #panel.covenants > 0 then
             local names = {}
             for _, covenant in ipairs(panel.covenants) do names[#names + 1] = atlas.displayName(covenant.name) end
-            ui.tooltipLine(L("Ковенант: %s", table.concat(names, ", ")), 1, 1, 1, true)
+            ui.tooltipLine(L("UI_COVENANT", table.concat(names, ", ")), 1, 1, 1, true)
         end
         if progress then
             if progress.item and progress.item ~= item.item then
                 ui.tooltipLine(atlas.sourceItemReference(progress.item, progress.name))
             end
-            if gathered ~= nil then ui.tooltipLine(L("Собрано: %s", gathered), 1, 1, 1) end
             if not collectionOnly and progress.collected ~= nil and progress.required then
-                ui.tooltipLine(L("В наличии: %s / %s", progress.collected, progress.required), 1, 1, 1)
-                ui.tooltipLine(L("Сумки, банк персонажа и банк отряда"), ui.muted[1], ui.muted[2], ui.muted[3], true)
+                ui.tooltipLine(L("UI_AVAILABLE_COUNT", progress.collected, progress.required), 1, 1, 1)
+                ui.tooltipLine(L("UI_INVENTORY_LOCATIONS"), ui.muted[1], ui.muted[2], ui.muted[3], true)
                 if progress.attempts ~= nil or progress.perAttempt ~= nil then ui.tooltipLine(" ") end
             end
-            if not collectionOnly and progress.attempts ~= nil then ui.tooltipLine(L("Попытки: %s", progress.attempts), 1, 1, 1) end
+            if not collectionOnly and progress.attempts ~= nil then ui.tooltipLine(L("UI_ATTEMPTS_VALUE", progress.attempts), 1, 1, 1) end
             if progress.perAttempt ~= nil then
-                local chanceLabel = item.basis == "cage" and "Выпадение клетки: %s" or "За одну попытку: %s"
+                local chanceLabel = item.basis == "cage" and "UI_CAGE_DROP_CHANCE" or "UI_PER_ATTEMPT_VALUE"
                 local guaranteed = progress.perAttempt == 1 and not progress.rateEstimated
                 ui.tooltipChanceLine(chanceLabel, progress.perAttempt, guaranteed)
                 if progress.contentsPerOpening then
-                    ui.tooltipChanceLine("Маунт из клетки: %s", progress.contentsPerOpening)
+                    ui.tooltipChanceLine("UI_MOUNT_FROM_THE_CAGE", progress.contentsPerOpening)
                 end
                 local cumulative = not guaranteed and progress.attempts and progress.attempts > 0 and progress.cumulative or nil
                 if cumulative ~= nil then
-                    ui.tooltipChanceLine("Вероятность за все попытки: %s", cumulative)
+                    ui.tooltipChanceLine("UI_CHANCE_ACROSS_ALL_ATTEMPTS_VALUE", cumulative)
                 end
-                ui.tooltipChanceNotes(progress.perAttempt, cumulative,
+                ui.tooltipChanceNotes(progress.perAttempt,
                     panel.starterFixedRate or not panel.starterChance and not progress.rateEstimated)
-            elseif not progress.collection and not collectionOnly then ui.tooltipLine(L("Шанс добычи самого предмета неизвестен.")) end
+            elseif not progress.collection and not collectionOnly then ui.tooltipLine(L("UI_ITEM_CHANCE_UNKNOWN")) end
         elseif hasStats then
             if item.rate then
-                ui.tooltipLine(L("Шанс: %s", ui.probabilityText(1 / item.rate, item.rate == 1)), 1, 1, 1)
-            else ui.tooltipLine(L("Шанс добычи самого предмета неизвестен.")) end
+                ui.tooltipLine(L("UI_CHANCE_VALUE", ui.probabilityText(1 / item.rate, item.rate == 1)), 1, 1, 1)
+            else ui.tooltipLine(L("UI_ITEM_CHANCE_UNKNOWN")) end
         end
         local reward = atlas.guaranteedRewards and atlas.guaranteedRewards[panel.mount.id]
         local raidLoot = panel.raidLoot
@@ -1152,10 +1150,10 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             ui.tooltipSourceText(text, ui.gold)
         end
         if not chainStarter then
-            instruction(reward and (atlas.getLocale() == "enUS" and reward.englishCondition or L(reward.condition)))
+            instruction(atlas.sourcePointCondition(reward))
         end
         if not chainStarter or panel.mount.note ~= panel.chainGrant.condition then
-            instruction(panel.mount.note and L(panel.mount.note))
+            instruction(panel.mount.note)
         end
         instruction(panel.sourceView and panel.sourceView.conditions and atlas.displaySourceText(panel.sourceView.conditions))
         instruction(raidLoot and atlas.raidLootGuaranteeCondition(raidLoot))
@@ -1165,36 +1163,59 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
     -- Retail can rebuild native item lines asynchronously; append context on
     -- each rebuild, restricted to this card's tooltip rather than all items.
     TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, function(tooltip)
-        if tooltip == GameTooltip and tooltip:IsOwned(itemBox) and itemBox:IsVisible() and panel.item then
+        if tooltip == GameTooltip and tooltip:IsOwned(itemAnchor) and itemAnchor:IsVisible() and panel.item then
             appendItemContext()
         end
     end)
-    local function showItemBox(self)
+    local function showItemBox(target)
         local item = panel.item
-        if not item then return end
+        if not item or target.overLink then return end
+        itemAnchor.hoveredPart = target
         if item.item then
-            showItemTooltip(self, item.item, item.name, nil, appendItemContext, item.quality)
+            showItemTooltip(itemAnchor, item.item, item.name, nil, appendItemContext, item.quality)
         else
-            GameTooltip:SetOwner(self, "ANCHOR_TOP")
+            ui.setTooltipOwner(itemAnchor)
             ui.tooltipTitle(item.name)
             appendItemContext()
-            GameTooltip:Show()
+            ui.showTooltip(itemAnchor)
         end
     end
-    itemBox:SetScript("OnEnter", showItemBox)
-    itemBox:SetScript("OnLeave", hideTooltip)
-    itemBox:SetScript("OnHide", hideTooltip)
-    itemBox:SetScript("OnMouseUp", function(self, button)
-        atlas.cancelPendingLink(self)
-        if button ~= "LeftButton" or not panel.item or not panel.item.item then return end
+    local function leaveItem(target)
+        if itemAnchor.hoveredPart == target then
+            itemAnchor.hoveredPart = nil
+            hideTooltip(itemAnchor)
+        end
+        target.overLink = nil
+    end
+    local function clickItem(self, button)
+        if self.overLink or button ~= "LeftButton" or not panel.item or not panel.item.item then return end
+        atlas.cancelPendingLink(itemAnchor)
         if IsModifiedClick and IsModifiedClick("DRESSUP") then
             local mount = atlas.itemPreviewMount(panel.item.item)
             if mount then atlas.previewMount(mount) end
-        elseif IsShiftKeyDown() then atlas.linkItem(panel.item.item, self) end
+        elseif IsShiftKeyDown() then atlas.linkItem(panel.item.item, itemAnchor) end
+    end
+    for _, target in ipairs({ iconTarget, itemHeading, nameTarget }) do
+        target:EnableMouse(true)
+        target:SetScript("OnEnter", showItemBox)
+        target:HookScript("OnLeave", leaveItem)
+        target:HookScript("OnHide", leaveItem)
+        target:SetScript("OnMouseUp", clickItem)
+        atlas.bindMountPreviewCursor(target, function()
+            return not target.overLink and panel.item and atlas.itemPreviewMount(panel.item.item)
+        end)
+    end
+    itemHeading:SetScript("OnHyperlinkEnter", function(self, ...)
+        leaveItem(self)
+        self.overLink = true
+        atlas.refreshMountPreviewCursor(self)
+        journal:GetScript("OnHyperlinkEnter")(self, ...)
     end)
-
-    atlas.bindMountPreviewCursor(itemBox, function()
-        return panel.item and atlas.itemPreviewMount(panel.item.item)
+    itemHeading:SetScript("OnHyperlinkLeave", function(self)
+        hideTooltip(self)
+        self.overLink = nil
+        atlas.refreshMountPreviewCursor(self)
+        if self:IsVisible() and self:IsMouseOver() then showItemBox(self) end
     end)
     local sourceEmblem = card:CreateTexture(nil, "BACKGROUND", nil, 3)
     local journalEmblem = journal:CreateTexture(nil, "BACKGROUND", nil, 3)
@@ -1287,7 +1308,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             self.achievementRefresh = nil
             hideTooltip(journal)
             hideTooltip(journalContent)
-            hideTooltip(itemBox)
+            hideTooltip(itemAnchor)
             -- Hide the previous source before resolving the next one. A failed
             -- data lookup must not leave an old achievement over a new vendor.
             journal:Hide()
@@ -1304,9 +1325,9 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         self.lastSourcePage = self.sourcePage
         self.covenants = atlas.mountCovenantRequirements and atlas.mountCovenantRequirements(sourceView or mount) or {}
         local requirements = self.sourceRequirements
-        local condition = requirements and (atlas.getLocale() == "enUS" and requirements.englishCondition or requirements.condition)
+        local condition = atlas.sourcePointCondition(requirements)
         local note = atlas.acquisitionNote(mount, self.progressChoice)
-        if note and note.condition then condition = atlas.getLocale() == "enUS" and note.englishCondition or note.condition end
+        if note and note.condition then condition = atlas.sourcePointCondition(note) end
         local contextOnly = sourceView and sourceView.contextOnly
         local route = self.sourceClassification
         local raidLoot = atlas.raidLootReward and atlas.raidLootReward(mount)
@@ -1326,8 +1347,11 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         if choice and choice.islandExpedition and rewardItem and rewardItem.basis == "open" then
             rewardItem = atlas.rewardItem(mount, loc, true)
         end
-        local progress = not self.interaction and not vendor and not mount.availability and not (sourceView and sourceView.trackingCompatible == false)
-            and atlas.itemAttemptProgress and atlas.itemAttemptProgress(mount) or nil
+        local progress
+        if not self.interaction and not mount.availability and not (sourceView and sourceView.trackingCompatible == false) then
+            if ownReward and not self.collected then progress = atlas.cardCollectionProgress(mount, choice, route) end
+            if not progress and not vendor and atlas.itemAttemptProgress then progress = atlas.itemAttemptProgress(mount) end
+        end
         local missingRewardItem = not rewardItem or (not rewardItem.item and (not rewardItem.basis or rewardItem.basis == "drop"))
         local displayItem = not self.interaction and ownReward and missingRewardItem and not (progress and progress.item) and not vendor
             and not self.directQuestReward
@@ -1373,7 +1397,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         if egg and not (egg.ready or egg.incubating) then egg = nil end
         local rowItem, held = heldBag:update(self, sourceItem, egg)
         if egg then self.item = ui.eggItemForRow(sourceItem, egg, held) end
-        if previousItem ~= (self.item and self.item.item) then atlas.cancelPendingLink(itemBox) end
+        if previousItem ~= (self.item and self.item.item) then hideTooltip(itemAnchor) end
         if self.item and self.item.item then
             local item = self.item
             local cachedName, _, quality = atlas.sourceItemInfo(item.item)
@@ -1420,30 +1444,32 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         self.activeSummaryPlace = sourcePages and ui.singleSourcePlace(self.sourceText) or self.summaryPlace
         if self.setSummaryPlace then self.setSummaryPlace(self.activeSummaryPlace) end
         local item = self.item
-        local hasItem = (not vendor or barter) and item and item.name ~= nil
+        local hasItem = (not vendor or barter or progress and progress.collection) and item and item.name ~= nil
         local craftedItem = route and route.key == "profession" and atlas.craftedMountItem(mount)
         self.visibleCovenant = nil
         if hasItem then
-            local label = L((requirements or questItem and item.item == questItem.item) and "Награда"
-                or ({ ingredient="Собрать", egg="Выбить и дождаться созревания", open="Открыть", cage="Открыть",
-                teaching="Предмет маунта", purchase="Покупка" })[item.basis] or route and route.key ~= "loot" and "Награда" or "Добыча")
+            local label = L((requirements or questItem and item.item == questItem.item) and "SOURCE_REWARD"
+                or ({ ingredient="UI_COLLECT", egg="UI_OBTAIN_AND_WAIT_FOR_HATCH", open="UI_OPEN", cage="UI_OPEN",
+                teaching="UI_MOUNT_ITEM", purchase="UI_PURCHASE" })[item.basis] or route and route.key ~= "loot" and "SOURCE_REWARD" or "UI_LOOT")
             if raidLoot then
-                label = raidLoot.quantity == 1 and L("Добыча · 1 маунт на рейд") or L("Добыча · %d маунта на рейд", raidLoot.quantity)
+                label = raidLoot.quantity == 1 and L("UI_RAID_LOOT_SINGLE") or L("UI_RAID_LOOT_COUNT", raidLoot.quantity)
             end
-            if craftedItem then label = L(item.item == craftedItem and "Результат рецепта" or "Собрать") end
+            if craftedItem then label = L(item.item == craftedItem and "SOURCE_RECIPE_OUTPUT" or "UI_COLLECT") end
             if starterID and item.item == starterID then
-                label = L("Предмет для начала цепочки")
+                label = L("SOURCE_QUESTLINE_STARTER_ITEM")
             elseif mount.quest then
                 local reward = atlas.guaranteedRewards and atlas.guaranteedRewards[mount.id]
-                label = reward and reward.reagent and reward.reagent.completionQuest and L("Квест")
-                    or L("Начинает квест %s", mount.quest)
+                label = reward and reward.reagent and reward.reagent.completionQuest and L("UI_QUEST")
+                    or L("UI_STARTS_QUEST", mount.quest)
             end
             local sigils = {}
             for _, covenant in ipairs(self.covenants) do sigils[#sigils + 1] = "|T" .. covenant.texture .. ":16:16:0:0|t" end
             local badges = table.concat(sigils, " ")
             local covenant
-            local rawCondition = loc and type(loc.condition) == "string" and loc.condition or ""
-            if locationCondition and not rawCondition:find("Альянс") and not rawCondition:find("Орда") then
+            local rawCondition = loc and type(loc.englishCondition) == "string" and loc.englishCondition ~= ""
+                and loc.englishCondition or locationCondition
+            if locationCondition and not rawCondition:find("Альянс") and not rawCondition:find("Орда")
+                and not rawCondition:find("Alliance") and not rawCondition:find("Horde") then
                 label = label .. " · " .. (badges ~= "" and (badges .. " ") or "") .. atlas.displaySourceText(locationCondition)
                 if #self.covenants == 1 and atlas.displayName(locationCondition) == atlas.displayName(self.covenants[1].name) then
                     covenant = self.covenants[1]
@@ -1452,14 +1478,14 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
                 label = label .. " · " .. badges
                 if #self.covenants == 1 then
                     covenant = self.covenants[1]
-                    label = label .. " " .. L(atlas.displayName(covenant.name))
+                    label = label .. " " .. atlas.displayName(covenant.name)
                 end
             end
             local headingWidth = ui.showItemAttemptProgress(progress, self.collected, egg) and 286 or width - 74
-            itemHeading:SetWidth(headingWidth)
-            itemHeading:EnableMouse(label:find("|H", 1, true) ~= nil)
             heading:SetText(atlas.cardItemIcons(label))
-            if covenant and heading:GetUnboundedStringWidth() <= headingWidth then self.visibleCovenant = covenant end
+            local labelWidth = heading:GetUnboundedStringWidth()
+            itemHeading:SetWidth(math.max(1, math.min(headingWidth, math.ceil(labelWidth) + 2)))
+            if covenant and labelWidth <= headingWidth then self.visibleCovenant = covenant end
             updateItemName()
         end
         if route and route.state == "historical" then
@@ -1467,25 +1493,25 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
                 self.sourceText = ""
             else
                 self.sourceText = ui.historicalSourceBody(mount, self.sourceText)
-                if self.sourceText == "" and mount.unavailable then self.sourceText = L("Недоступно для получения") end
+                if self.sourceText == "" and mount.unavailable then self.sourceText = L("SOURCE_NO_LONGER_OBTAINABLE") end
             end
         elseif not vendor then
             self.sourceText = ui.compactSourceBody(self.sourceText, route)
         end
         if self.sourceText == "" and not self.collected and mount.unknownSourceNote then
-            self.sourceText = L(mount.unknownSourceNote)
+            self.sourceText = mount.unknownSourceNote
         end
         if hasItem then
             self.sourceText = ui.withoutDisplayedItem(self.sourceText, sourceItem)
             if sourceItem.item ~= item.item then self.sourceText = ui.withoutDisplayedItem(self.sourceText, item) end
         end
-        if self.containerItem then
+        if self.containerItem or progress and progress.questItemGoal then
             local reward = atlas.rewardItem and atlas.rewardItem(mount, loc, true)
-            if reward and reward.item ~= self.containerItem.item and not self.sourceText:find("|Hitem:" .. reward.item .. "%D") then
+            if reward and reward.item ~= sourceItem.item and not self.sourceText:find("|Hitem:" .. reward.item .. "%D") then
                 local name = atlas.dataName(reward) or atlas.itemReferenceName(reward.item)
                 local link = atlas.sourceItemReference(reward.item, name)
                 local prefix = self.sourceText ~= "" and (self.sourceText .. "\n") or ""
-                self.sourceText = prefix .. L("Награда") .. ": " .. link
+                self.sourceText = prefix .. L("SOURCE_REWARD") .. ": " .. link
             end
         end
         if self.questChain and self.chainGrant then
@@ -1514,8 +1540,8 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
             local reagents = atlas.mountCraftReagentText(craftedItem)
             if reagents then self.sourceText = ui.addRouteText(self.sourceText, reagents) end
         end
-        local stockNote = route and (route.stock == "outOfRotation" and "Нет в ассортименте"
-            or route.stock == "unknown" and "Открой Торговую лавку, чтобы проверить ассортимент")
+        local stockNote = route and (route.stock == "outOfRotation" and "SOURCE_OUT_OF_ROTATION"
+            or route.stock == "unknown" and "SOURCE_CHECK_TRADING_POST")
         if stockNote then self.sourceText = self.sourceText ~= "" and self.sourceText .. "\n" .. L(stockNote) or L(stockNote) end
         self.sourceText = self:deduplicatePlace(self.sourceText)
         local upgrade = ui.sanctumProgressLine(mount, self.progressChoice)
@@ -1525,8 +1551,10 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         end
         if self.sourceText == "" then condition = nil end
         for line in (self.sourceText .. "\n"):gmatch("(.-)\n") do
-            if line:find("|Hachievement:", 1, true) or line:match("^%s*Великий подвиг:") or line:match("^%s*Feats of Strength:")
-                or line:match("^%s*Достижение:") or line:match("^%s*Achievement:") then
+            local label = line:match("^%s*([^:]+):")
+            if line:find("|Hachievement:", 1, true) or label == "Великий подвиг" or label == "Feats of Strength"
+                or label == "Достижение" or label == "Achievement" or label == L("SOURCE_FEATS_OF_STRENGTH")
+                or label == L("UI_ACHIEVEMENT") then
                 self.sourceHasAchievement = true
                 break
             end
@@ -1605,7 +1633,7 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         sourcePager:SetPoint("TOPRIGHT", journal, "TOPRIGHT", -rightInset, -7)
         journalHeading:SetShown(condition ~= nil)
         journalIcon:SetShown(condition ~= nil)
-        journalHeading:SetText("Требуется")
+        journalHeading:SetText("SOURCE_REQUIRES")
         journalHeading:SetTextColor(unpack(vendor and ui.muted or ui.gold))
         ui.setIcon(journalIcon, "Scroll")
         journalIcon:ClearAllPoints()
@@ -1720,7 +1748,8 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         ui.place(itemName, itemBox, 49, 20, itemTextWidth - (acquired and 30 or 0) - (besideItem and 42 or 0), 22)
         itemCheck:ClearAllPoints()
         ui.place(itemCheck, itemBox, width - 40, (itemHeight - 20) / 2, 20, 20)
-        itemAttempts:SetShown(showProgress and (not collectionOnly and progress.attempts ~= nil or probability ~= nil or collection))
+        itemAttempts:SetShown(showProgress and (not collectionOnly and progress.attempts ~= nil or probability ~= nil
+            or collection or progress.actionGoal ~= nil))
         itemChanceHelp.hasAttempts = showProgress and atlas.canShareItemAttempts(progress)
         itemChanceHelp.showChance = showProgress and not collection and progress.cumulative ~= nil
             and progress.perAttempt ~= nil and progress.perAttempt < 1
@@ -1728,11 +1757,15 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         itemFill:SetShown(showBar and (collection and progress.collected > 0 or probability ~= nil and probability > 0))
         if showProgress then
             local guaranteed = progress.perAttempt == 1
-            local count = not collectionOnly and progress.attempts ~= nil and L("Попытки: %s",
+            local count = not collectionOnly and progress.attempts ~= nil and L("UI_ATTEMPTS_VALUE",
                 collection and ("|cffe6e9ed" .. progress.attempts .. "|r") or progress.attempts) or ""
-            local value = collection and L("В наличии: %s / %s",
+            local value = collection and L("UI_AVAILABLE_COUNT",
                 "|cffa1d1ba" .. progress.collected, progress.required .. "|r")
                 or probability ~= nil and ui.probabilityText(probability, guaranteed) or ""
+            if progress.actionGoal then
+                count = L(progress.actionGoal.label, "|cffa1d1ba" .. (progress.collected or "—"), progress.required .. "|r")
+                value = L("UI_BAG_STOCK", "|cffe6e9ed" .. (progress.held or "—") .. "|r")
+            end
             itemAttempts:SetText(count .. (value ~= "" and ((count ~= "" and " · " or "") .. value) or ""))
             itemChanceHelp:SetWidth(math.min(302, math.ceil(itemAttempts:GetUnboundedStringWidth()) + 8))
             itemAttempts:SetTextColor(unpack(ui.muted))
@@ -1774,10 +1807,12 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         sourceBodyRule:SetShown(showJournal and row.hasLine)
         itemBox.rule:SetShown(showJournal or row.hasLine)
         self.endsAt = itemY + (hasItem and itemHeight or 0)
-        atlas.refreshMountPreviewCursor(itemBox)
+        local nameWidth = math.min(itemName:GetUnboundedStringWidth(), itemName:GetWidth())
+        local labelWidth = math.max(nameWidth, math.min(heading:GetUnboundedStringWidth(), heading:GetWidth()))
+        nameTarget:SetWidth(math.max(1, math.ceil(nameWidth) + 2))
+        itemAnchor:SetWidth(49 - 16 + math.ceil(labelWidth))
         itemBox:SetShown(hasItem)
         if besideItem then
-            local labelWidth = math.max(itemName:GetStringWidth(), math.min(heading:GetUnboundedStringWidth(), heading:GetWidth()))
             heldBag:SetPoint("LEFT", itemName, "LEFT", math.min(labelWidth, itemName:GetWidth()) + 8, 4)
         elseif rowItem and row.target then
             heldBag:SetPoint("LEFT", row.target, "RIGHT", 2, 0)
@@ -1785,8 +1820,11 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         else
             heldBag:Hide()
         end
-        if GameTooltip:IsShown() and GameTooltip:IsOwned(itemBox) then
-            if itemBox:IsMouseOver() then showItemBox(itemBox) else hideTooltip(itemBox) end
+        local hovered = itemAnchor.hoveredPart
+        if hovered then
+            atlas.refreshMountPreviewCursor(hovered)
+            if not hovered:IsVisible() or not hovered:IsMouseOver() then leaveItem(hovered)
+            elseif GameTooltip:IsOwned(itemAnchor) or not GameTooltip:IsShown() then showItemBox(hovered) end
         end
         return not vendor and rewardItem or nil
     end

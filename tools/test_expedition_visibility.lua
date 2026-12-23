@@ -12,7 +12,8 @@ function tracker:GetHeight() return 102 end
 function tracker:ClearAllPoints() end
 function tracker:SetPoint() end
 
-local atlas = { ui = {}, L = function(value) return value end }
+local atlas = { ui = {} }
+dofile("tools/test_locale_fixture.lua")(atlas)
 function atlas.activePlanID() return "main" end
 function atlas.planTargets() return {}, true end
 

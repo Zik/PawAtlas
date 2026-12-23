@@ -20,13 +20,27 @@ local function safePath(path)
     return path
 end
 
+-- Keep source artwork in Git. Only explicit texture paths in the packager's
+-- ignore list may be absent from an extracted addon.
+local sourceArt, ignoring = {}, false
+local metadata = io.open(root .. "/.pkgmeta", "rb")
+local packaged = not metadata
+if metadata then metadata:close() end
+for line in io.lines(".pkgmeta") do
+    if line:match("^%S") then ignoring = line:match("^ignore:%s*$") end
+    local path = ignoring and line:match("^%s*%-%s+(Media/[%w_/.-]+%.tga)%s*$")
+    if path then sourceArt[safePath(path)] = true end
+end
 local tracked, luaCount = {}, 0
 local listing = assert(io.popen("git ls-files", "r"))
 for path in listing:lines() do
     path = path:gsub("\r$", "")
     tracked[path] = true
     local directory = path:match("^([^/]+)/")
-    if runtime[directory] or path == "PawAtlas.toc" or path:match("^[^/]+%-LICENSE%.txt$") then
+    if sourceArt[path] and packaged then
+        local file = io.open(root .. "/" .. path, "rb")
+        if file then file:close(); error("Unexpected source artwork in package: " .. path) end
+    elseif runtime[directory] or path == "PawAtlas.toc" or path:match("^[^/]+%-LICENSE%.txt$") then
         local source = read(safePath(path))
         if path:match("%.lua$") then
             assert(loadstring(source, "@" .. path))
@@ -35,6 +49,7 @@ for path in listing:lines() do
     end
 end
 listing:close()
+for path in pairs(sourceArt) do assert(tracked[path], "Unknown artwork in .pkgmeta: " .. path) end
 assert(tracked["PawAtlas.toc"] and luaCount > 0, "No tracked addon files; run from the repository root")
 
 local version, icon, entries = nil, nil, 0
@@ -86,10 +101,10 @@ end
 
 -- These controls reference their textures from Lua rather than through the TOC.
 for _, name in ipairs({
-    "FlatButtons.tga", "PlannerButtons.tga", "EventClock.tga", "EventClockGlow.tga",
+    "FlatButtons.tga", "PlannerButtons.tga", "ShareLinks.tga", "BrokerModes.tga", "EventClock.tga", "SoftGlow.tga",
     "EventClockRays.tga", "SpawnWindow.tga", "LimitedOffer.tga", "HeldItemBag.tga", "HeldItemBagOpen.tga",
     "GuideScroll.tga", "GuideScrollGlow.tga", "GuideScrollMotion.tga", "CollectionHeader.tga",
-    "TreeBook.tga", "TreeSections.tga", "TreePages.tga",
+    "TreeBook.tga", "TreeSections.tga", "TreePages.tga", "HuntBlades.tga", "HeaderTrim.tga",
     "Settings/row-mask.tga", "Settings/on.tga", "Settings/off.tga", "Settings/knob.tga",
     "Settings/active.tga", "Settings/inactive.tga", "Settings/locked.tga", "Settings/unlocked.tga",
     "Settings/profiles.tga", "Settings/chevron.tga", "Settings/speaker.tga", "Settings/trash.tga",

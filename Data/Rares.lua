@@ -5,7 +5,7 @@ atlas.rares = {
     { id = 561, name = "Грозовой ониксовый облачный змей", english = "Thundering Onyx Cloud Serpent", expansion = "MistsOfPandaria", odds = 100, npcs = { 73167 }, locations = {
         { map = 554, npc = 73167, x = 0.678, y = 0.59 },
     } },
-    { id = 2176, name = "Алунира", english = "Alunira", expansion = "TheWarWithin", npcs = { 219281 }, note = "Создай {item:224026} и используй его, чтобы снять щит. Цель — {npcID:219281}.", locations = {
+    { id = 2176, name = "Алунира", english = "Alunira", expansion = "TheWarWithin", npcs = { 219281 }, note = atlas.L("SOURCE_REMOVE_SHIELD"), locations = {
         { map = 2248, npc = 219281 },
     } },
     { id = 2760, name = "Аманийский острокоготь", english = "Amani Sharptalon", expansion = "Midnight", odds = 500, npcs = { 242023, 242024, 242025, 242026, 242027, 242028, 242031, 242032, 242033, 242034, 242035, 245691, 245692, 245975, 247976 }, locations = {
@@ -25,7 +25,7 @@ atlas.rares = {
         { map = 2437, npc = 242026 },
         { map = 2437, npc = 245691 },
     } },
-    { id = 1434, name = "Аурелид звездных глубин", english = "Deepstar Aurelid", expansion = "Shadowlands", odds = 100, npcs = { 180978 }, note = "Для игрока, который призвал босса, действуют отдельные условия добычи. Босс — {npcID:180978}.", locations = {
+    { id = 1434, name = "Аурелид звездных глубин", english = "Deepstar Aurelid", expansion = "Shadowlands", odds = 100, npcs = { 180978 }, note = atlas.L("SOURCE_SUMMONER_LOOT"), locations = {
         { map = 1970, npc = 180978, x = 0.52, y = 0.75 },
     } },
     { id = 1506, name = "Багровый кристаллошкур", english = "Crimson Shardhide", expansion = "Shadowlands", odds = 100, npcs = { 179684 }, locations = {
@@ -40,7 +40,7 @@ atlas.rares = {
     { id = 1370, name = "Бронированный костекопытный таурал", english = "Armored Bonehoof Tauralus", expansion = "Shadowlands", odds = 100, npcs = { 168147 }, locations = {
         { map = 1536, npc = 168147, x = 0.5067, y = 0.4737, condition = "Некролорды" },
     } },
-    { id = 622, name = "Бронированный шипастый кабан", english = "Armored Razorback", expansion = "WarlordsOfDraenor", odds = 30, npcs = { 95044, 95053, 95054, 95056 }, note = "Чемпионы в зоне {zone:534} роняют {item:128025}. Открой клетку.", locations = {
+    { id = 622, name = "Бронированный шипастый кабан", english = "Armored Razorback", expansion = "WarlordsOfDraenor", odds = 30, npcs = { 95044, 95053, 95054, 95056 }, note = atlas.L("SOURCE_CHAMPION_CACHE"), locations = {
         { map = 534, npc = 95054, x = 0.326, y = 0.738 },
         { map = 534, npc = 95056, x = 0.47, y = 0.526 },
         { map = 534, npc = 95053, x = 0.232, y = 0.404 },
@@ -52,7 +52,7 @@ atlas.rares = {
     { id = 1327, name = "Верная гончая Жэня", english = "Ren's Stalwart Hound", expansion = "BattleForAzeroth", odds = 33, npcs = { 157160 }, locations = {
         { map = 1530, npc = 157160, x = 0.1, y = 0.33 },
     } },
-    { id = 1391, name = "Верный пожиратель", english = "Loyal Gorger", expansion = "Shadowlands", odds = 100, npcs = { 160821 }, quest = "\"Новая стая\"", note = "Отправляйся в Гиблотопь: проглот подбежит к тебе и начнёт цепочку из семи ежедневных заданий.", locations = {
+    { id = 1391, name = "Верный пожиратель", english = "Loyal Gorger", expansion = "Shadowlands", odds = 100, npcs = { 160821 }, quest = "\"Новая стая\"", note = atlas.L("SOURCE_ENDMIRE_GORGER"), locations = {
         { map = 1525, npc = 160821, x = 0.386, y = 0.72 },
     } },
     { id = 1304, name = "Верный Утробе ловец душ", english = "Mawsworn Soulhunter", expansion = "Shadowlands", odds = 50, npcs = { 174861 }, locations = {
@@ -124,7 +124,7 @@ atlas.rares = {
         { map = 1536, npc = 162874, x = 0.5067, y = 0.4737 },
         { map = 1536, npc = 162872, x = 0.5067, y = 0.4737 },
     } },
-    { id = 265, name = "Затерянный во времени протодракон", english = "Time-Lost Proto-Drake", expansion = "WrathOfTheLichKing", odds = 1, npcs = { 32491 }, note = "Источник гарантированной добычи — {npcID:32491}.", locations = {
+    { id = 265, name = "Затерянный во времени протодракон", english = "Time-Lost Proto-Drake", expansion = "WrathOfTheLichKing", odds = 1, npcs = { 32491 }, note = atlas.L("SOURCE_TIME_LOST_DROP"), locations = {
         { map = 120, npc = 32491 },
     } },
     { id = 955, name = "Злобное отродье", english = "Vile Fiend", expansion = "Legion", odds = 30, npcs = { 127288 }, locations = {
@@ -243,7 +243,7 @@ atlas.rares = {
     { id = 1379, name = "Летун из Гиблотопи", english = "Endmire Flyer", expansion = "Shadowlands", odds = 100, npcs = { 166521 }, locations = {
         { map = 1525, npc = 166521, x = 0.62, y = 0.47 },
     } },
-    { id = 643, name = "Лютоклык клана Песни Войны", english = "Warsong Direfang", expansion = "WarlordsOfDraenor", odds = 30, npcs = { 95044, 95053, 95054, 95056 }, note = "Чемпионы в зоне {zone:534} роняют {item:128025}. Открой клетку.", locations = {
+    { id = 643, name = "Лютоклык клана Песни Войны", english = "Warsong Direfang", expansion = "WarlordsOfDraenor", odds = 30, npcs = { 95044, 95053, 95054, 95056 }, note = atlas.L("SOURCE_CHAMPION_CACHE"), locations = {
         { map = 534, npc = 95054, x = 0.326, y = 0.738 },
         { map = 534, npc = 95056, x = 0.47, y = 0.526 },
         { map = 534, npc = 95053, x = 0.232, y = 0.404 },
@@ -252,12 +252,12 @@ atlas.rares = {
     { id = 1185, name = "Лютокрыл племени Сухокожих", english = "Witherbark Direwing", expansion = "BattleForAzeroth", odds = 33, npcs = { 142692 }, locations = {
         { map = 14, npc = 142692, x = 0.6748, y = 0.6058 },
     } },
-    { id = 975, name = "Манаскат сияющей Скверны", english = "Felglow Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = "Шанс из яйца", locations = {
+    { id = 975, name = "Манаскат сияющей Скверны", english = "Felglow Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = atlas.L("CATALOG_EGG_CHANCE"), locations = {
         { map = 885, npc = 126208, x = 0.6432, y = 0.4862 },
         { map = 830, npc = 126419, x = 0.705, y = 0.337 },
         { map = 882, npc = 126898, x = 0.4355, y = 0.4919 },
     } },
-    { id = 976, name = "Мерцающий манаскат", english = "Scintillating Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = "Шанс из яйца", locations = {
+    { id = 976, name = "Мерцающий манаскат", english = "Scintillating Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = atlas.L("CATALOG_EGG_CHANCE"), locations = {
         { map = 885, npc = 126208, x = 0.6432, y = 0.4862 },
         { map = 830, npc = 126419, x = 0.705, y = 0.337 },
         { map = 882, npc = 126898, x = 0.4355, y = 0.4919 },
@@ -285,9 +285,9 @@ atlas.rares = {
         { map = 2024, npc = 195353, x = 0.27, y = 0.484 },
     } },
     { id = 1182, name = "Ослик", english = "Lil' Donkey", expansion = "BattleForAzeroth", odds = 33, npcs = { 142423 }, locations = {
-        { map = 14, npc = 142423, x = 0.2746, y = 0.5589, condition = "Орда контролирует Стромгард", englishCondition = "Horde controls Stromgarde" },
-        { map = 14, npc = 142423, x = 0.3304, y = 0.3749, condition = "Альянс контролирует Стромгард", englishCondition = "Alliance controls Stromgarde" },
-        { map = 14, npc = 142423, x = 0.3344, y = 0.3694, kind = "caveEntrance", condition = "Альянс контролирует Стромгард", englishCondition = "Alliance controls Stromgarde" },
+        { map = 14, npc = 142423, x = 0.2746, y = 0.5589, condition = atlas.localizedField("CATALOG_CONDITION_HORDE_CONTROLS_STROMGARDE"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_HORDE_CONTROLS_STROMGARDE") },
+        { map = 14, npc = 142423, x = 0.3304, y = 0.3749, condition = atlas.localizedField("CATALOG_CONDITION_ALLIANCE_CONTROLS_STROMGARDE"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_ALLIANCE_CONTROLS_STROMGARDE") },
+        { map = 14, npc = 142423, x = 0.3344, y = 0.3694, kind = "caveEntrance", condition = atlas.localizedField("CATALOG_CONDITION_ALLIANCE_CONTROLS_STROMGARDE"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_ALLIANCE_CONTROLS_STROMGARDE") },
     } },
     { id = 1502, name = "Павший боевой конь", english = "Fallen Charger", expansion = "Shadowlands", odds = 7, npcs = { 179460 }, locations = {
         { map = 1543, npc = 179460 },
@@ -309,7 +309,7 @@ atlas.rares = {
         { map = 2437, npc = 242026 },
         { map = 2437, npc = 245691 },
     } },
-    { id = 1426, name = "Перерожденный небогрив", english = "Ascended Skymane", expansion = "Shadowlands", odds = 20, npcs = { 170832, 170833, 170834, 170835, 170836 }, note = "Открой тайник после победы над Советом Перерожденных.", locations = {
+    { id = 1426, name = "Перерожденный небогрив", english = "Ascended Skymane", expansion = "Shadowlands", odds = 20, npcs = { 170832, 170833, 170834, 170835, 170836 }, note = atlas.L("SOURCE_ASCENDED_COUNCIL"), locations = {
         { map = 1533, npc = 170834, navigation = false, x = 0.535, y = 0.8837 },
         { map = 1533, npc = 170835, navigation = false, x = 0.535, y = 0.8837 },
         { map = 1533, npc = 170833, navigation = false, x = 0.535, y = 0.8837 },
@@ -325,7 +325,7 @@ atlas.rares = {
     { id = 2603, name = "Последний обед Стаарбса", english = "Sthaarbs's Last Lunch", expansion = "TheWarWithin", odds = 10, npcs = { 234845 }, locations = {
         { map = 2371, npc = 234845 },
     } },
-    { id = 974, name = "Пурпурный манаскат", english = "Vibrant Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = "Шанс из яйца", locations = {
+    { id = 974, name = "Пурпурный манаскат", english = "Vibrant Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = atlas.L("CATALOG_EGG_CHANCE"), locations = {
         { map = 885, npc = 126208, x = 0.6432, y = 0.4862 },
         { map = 830, npc = 126419, x = 0.705, y = 0.337 },
         { map = 882, npc = 126898, x = 0.4355, y = 0.4919 },
@@ -337,8 +337,8 @@ atlas.rares = {
         { map = 2512, npc = 258928 },
     } },
     { id = 1229, name = "Ржавый механопаук", english = "Rusty Mechanocrawler", expansion = "BattleForAzeroth", odds = 333, npcs = { 151934, 154342 }, locations = {
-        { map = 1462, npc = 154342, x = 0.526, y = 0.41, condition = "Альтернативная временная линия", englishCondition = "Alternate Timeline" },
-        { map = 1462, npc = 151934, x = 0.526, y = 0.41, condition = "Текущая временная линия", englishCondition = "Current Timeline" },
+        { map = 1462, npc = 154342, x = 0.526, y = 0.41, condition = atlas.localizedField("CATALOG_CONDITION_ALTERNATE_TIMELINE"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_ALTERNATE_TIMELINE") },
+        { map = 1462, npc = 151934, x = 0.526, y = 0.41, condition = atlas.localizedField("CATALOG_CONDITION_CURRENT_TIMELINE"), englishCondition = atlas.localeText("enUS", "CATALOG_CONDITION_CURRENT_TIMELINE") },
     } },
     { id = 3061, name = "Рубиновый скользмей", english = "Ruby Writhe", expansion = "Midnight", odds = 500, npcs = { 255087, 255088, 255927, 256631, 257863, 257906, 258254, 258916, 258920, 261109, 261142, 263456, 264854, 265237, 265262, 268049, 268090 }, locations = {
         { map = 2512, npc = 263456 },
@@ -362,7 +362,7 @@ atlas.rares = {
     { id = 1248, name = "Свалочный скиталец", english = "Junkheap Drifter", expansion = "BattleForAzeroth", odds = 200, npcs = { 152182 }, locations = {
         { map = 1462, npc = 152182, x = 0.658, y = 0.796 },
     } },
-    { id = 400, name = "Серый ездовой верблюд", english = "Grey Riding Camel", expansion = "Cataclysm", odds = 1, npcs = { 50245 }, note = "Источник гарантированной добычи — {npcID:50245}. Путь к нему открывает настоящая {npcID:50409}.", locations = {
+    { id = 400, name = "Серый ездовой верблюд", english = "Grey Riding Camel", expansion = "Cataclysm", odds = 1, npcs = { 50245 }, note = atlas.L("SOURCE_DORMUS_DROP"), locations = {
         { map = 69, npc = 50245, navigation = false },
     } },
     { id = 1328, name = "Синьлао", english = "Xinlao", expansion = "BattleForAzeroth", odds = 33, npcs = { 157466 }, locations = {
@@ -371,7 +371,7 @@ atlas.rares = {
     { id = 973, name = "Сияющий манаскат", english = "Lambent Mana Ray", expansion = "Legion", odds = 30, npcs = { 126867 }, locations = {
         { map = 882, npc = 126867, x = 0.3401, y = 0.4783 },
     } },
-    { id = 2605, name = "Скакун Инария", english = "Inarius' Charger", expansion = "TheWarWithin", odds = 50, npcs = { 205490 }, note = "Источник доступен во время события «Алчный посланец».", locations = {
+    { id = 2605, name = "Скакун Инария", english = "Inarius' Charger", expansion = "TheWarWithin", odds = 50, npcs = { 205490 }, note = atlas.L("SOURCE_GREEDY_EMISSARY"), locations = {
         { map = 84, npc = 205490 },
         { map = 85, npc = 205490 },
         { map = 2025, npc = 205490 },
@@ -381,7 +381,7 @@ atlas.rares = {
         { map = 2022, npc = 205490 },
         { map = 2407, npc = 205490 },
     } },
-    { id = 439, name = "Скакун Тираэля", english = "Tyrael's Charger", expansion = "Cataclysm", odds = 100, npcs = { 205490 }, note = "Источник доступен во время события «Алчный посланец».", locations = {
+    { id = 439, name = "Скакун Тираэля", english = "Tyrael's Charger", expansion = "Cataclysm", odds = 100, npcs = { 205490 }, note = atlas.L("SOURCE_GREEDY_EMISSARY"), locations = {
         { map = 84, npc = 205490 },
         { map = 85, npc = 205490 },
         { map = 2025, npc = 205490 },
@@ -407,7 +407,7 @@ atlas.rares = {
     { id = 1180, name = "Стремительный ящер-альбинос", english = "Swift Albino Raptor", expansion = "BattleForAzeroth", odds = 33, npcs = { 142709 }, locations = {
         { map = 14, npc = 142709, x = 0.6706, y = 0.6589 },
     } },
-    { id = 906, name = "Темный манаскат", english = "Darkspore Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = "Шанс из яйца", locations = {
+    { id = 906, name = "Темный манаскат", english = "Darkspore Mana Ray", expansion = "Legion", odds = 16, npcs = { 126208, 126419, 126898 }, oddsLabel = atlas.L("CATALOG_EGG_CHANCE"), locations = {
         { map = 885, npc = 126208, x = 0.6432, y = 0.4862 },
         { map = 830, npc = 126419, x = 0.705, y = 0.337 },
         { map = 882, npc = 126898, x = 0.4355, y = 0.4919 },
@@ -435,7 +435,7 @@ atlas.rares = {
         { map = 2512, npc = 257863 },
         { map = 2512, npc = 255927 },
     } },
-    { id = 611, name = "Тундровый ледяной копытень", english = "Tundra Icehoof", expansion = "WarlordsOfDraenor", odds = 30, npcs = { 95044, 95053, 95054, 95056 }, note = "Чемпионы в зоне {zone:534} роняют {item:128025}. Открой клетку.", locations = {
+    { id = 611, name = "Тундровый ледяной копытень", english = "Tundra Icehoof", expansion = "WarlordsOfDraenor", odds = 30, npcs = { 95044, 95053, 95054, 95056 }, note = atlas.L("SOURCE_CHAMPION_CACHE"), locations = {
         { map = 534, npc = 95054, x = 0.326, y = 0.738 },
         { map = 534, npc = 95056, x = 0.47, y = 0.526 },
         { map = 534, npc = 95053, x = 0.232, y = 0.404 },

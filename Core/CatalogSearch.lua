@@ -62,8 +62,12 @@ local function clientName(kind, id)
         if not cached(C_Item.IsItemDataCachedByID, id) then return end
         local get = C_Item.GetItemNameByID or C_Item.GetItemInfo
         return get and get(id)
-    elseif kind == "quest" and C_QuestLog and C_QuestLog.GetTitleForQuestID then
-        if cached(HaveQuestData, id) then return C_QuestLog.GetTitleForQuestID(id) end
+    elseif kind == "quest" then
+        local ready = cached(HaveQuestData, id)
+        if atlas.questTitleGaps and atlas.questTitleGaps[id] then
+            return atlas.nativeQuestTitle(id, not ready)
+        end
+        if ready and C_QuestLog and C_QuestLog.GetTitleForQuestID then return C_QuestLog.GetTitleForQuestID(id) end
     elseif kind == "spell" and C_Spell and C_Spell.GetSpellName then
         if cached(C_Spell.IsSpellDataCached, id) then return C_Spell.GetSpellName(id) end
     elseif kind == "achievement" and GetAchievementInfo then
@@ -125,15 +129,18 @@ function atlas.catalogPointIndex(points, query, owners)
             elseif not points[i].npc or points[i].npc ~= points[found].npc then ambiguous = true end
         end
     end
+    local function considerPair(i, value, english, key)
+        consider(i, value)
+        if english ~= value then consider(i, english) end
+        consider(i, atlas.fieldAlias(value, english, key))
+    end
     for i, point in ipairs(points) do
         local npc = point.npc
         local giver = atlas.questGiverNames and atlas.questGiverNames[npc]
         local aliases = atlas.sourceNpcNames and atlas.sourceNpcNames[npc]
         local reference = atlas.referenceNames and atlas.referenceNames.npc and atlas.referenceNames.npc[npc]
-        consider(i, point.boss or point.name)
-        consider(i, point.englishBoss or point.englishName)
-        consider(i, point.npcName)
-        consider(i, point.englishNpcName)
+        considerPair(i, point.boss or point.name, point.englishBoss or point.englishName, point.bossKey)
+        considerPair(i, point.npcName, point.englishNpcName)
         consider(i, names.npc[npc])
         if giver then consider(i, giver.name); consider(i, giver.englishName) end
         if aliases then consider(i, aliases[1]); consider(i, aliases[2]) end
@@ -141,8 +148,7 @@ function atlas.catalogPointIndex(points, query, owners)
     end
     if not found and not owners then
         for i, point in ipairs(points) do
-            consider(i, point.place)
-            consider(i, point.englishPlace)
+            considerPair(i, point.place, point.englishPlace, point.placeKey)
         end
     end
     -- A common word or shared vendor name must not override rotation/faction defaults.
@@ -197,14 +203,23 @@ local function buildRow(mount)
         end
     end
     local function addPair(pair)
-        if pair then addName(pair[1]); addName(pair[2]) end
+        if pair then addName(pair[1]); addName(pair[2]); addName(pair.localized) end
     end
     local function add(kind, id, ...)
         references = references + 1
         if references % 32 == 0 and (references >= 512 or deadline and debugprofilestop() >= deadline) then
             coroutine.yield()
         end
-        for i = 1, select("#", ...) do addName(select(i, ...)) end
+        for i = 1, select("#", ...) do
+            local name = select(i, ...)
+            addName(name)
+            -- Keep numbered captions intact so "Page 9" cannot match "Page 99"
+            -- or a different label followed by an unrelated numeric reference.
+            if kind == "name" and name:find("%f[^%s%z]%d+%f[%s%z]") then
+                row.numberedNames = row.numberedNames or {}
+                row.numberedNames[atlas.searchKey(name)] = true
+            end
+        end
         if not id or kind == "mount" and id == mount.id or kind == "spell" and id == mount.spell then return end
         local prior = row[id]
         if prior == kind then return end
@@ -217,13 +232,16 @@ local function buildRow(mount)
             if other then
                 addName(other.journalName or other.name)
                 addName(other.english)
+                addName(atlas.russianSearchNames and atlas.russianSearchNames[id])
                 if other.spell then add("spell", other.spell) end
             end
             return
         end
         local labels = atlas.referenceNames and atlas.referenceNames[kind]
         addPair(labels and labels[id])
-        if kind == "zone" then
+        if kind == "quest" and atlas.questTitleGaps and atlas.questTitleGaps[id] then
+            addName(atlas.questTitleBackup(id))
+        elseif kind == "zone" then
             addPair(atlas.sourceUiMaps and atlas.sourceUiMaps[id])
         elseif kind == "npc" then
             addPair(atlas.sourceNpcNames and atlas.sourceNpcNames[id])
@@ -268,9 +286,10 @@ end
 
 local function loadName(entry)
     local kind, id = entry.kind, entry.id
+    local owners = names[kind][id]
+    if type(owners) ~= "table" then return end
     local name = entry.name or clientName(kind, id)
     if not validName(name) then return end
-    local owners = names[kind][id]
     names[kind][id] = name
     local normalized = atlas.searchKey(name)
     local function update(mount)
@@ -348,8 +367,14 @@ end
 
 local function queueName(kind, id, name)
     if type(names[kind][id]) ~= "table" then return end
-    pending[kind .. ":" .. id] = { kind = kind, id = id, name = name }
+    local key = kind .. ":" .. id
+    if not name and pending[key] then return end
+    pending[key] = { kind = kind, id = id, name = name }
     schedule()
+end
+
+function atlas.catalogQuestNameLoaded(id, name)
+    queueName("quest", id, name)
 end
 
 function atlas.catalogNpcNameLoaded(id, name)

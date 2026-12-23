@@ -1,9 +1,9 @@
 local addonName, atlas = ...
 local ui, L = atlas.ui, atlas.L
-local russian = atlas.getLocale() == "ruRU"
 local width, columns, perLine = 1040, 4, 5
 local listInset, listTop, rowStep, visibleRows = 16, 62, 42, 13
-local height = listTop + rowStep * visibleRows + 12
+local footerHeight = 18
+local height = listTop + rowStep * visibleRows + footerHeight
 local rowWidth, rowHeight = width - 2 * listInset - 8, rowStep - 4
 local columnInset, columnGap, barX, barWidth = 10, 20, 422, 192
 local columnWidth = (rowWidth - 2 * columnInset - (columns - 1) * columnGap) / columns
@@ -12,8 +12,8 @@ local media = "Interface\\AddOns\\PawAtlas\\Media\\"
 local overlay, offsetX, offsetY
 local sectionIcons = { Ready = 0, PvP = 1, Professions = 2, Racial = 3, Events = 4, Shop = 5,
     Unavailable = 6, Other = 7, Collections = 10, Unknown = 11, Remix = 12 }
-local treeTitle = L("Древо коллекции")
-local reputationLabel = russian and "Репутации" or "Reputations"
+local treeTitle = L("SETTINGS_COLLECTION_TREE")
+local reputationLabel = L("UI_TREE_REPUTATIONS")
 local reputationKey = atlas.searchKey(reputationLabel)
 
 local function treeText(parent, x, y, w, h, size, value, color)
@@ -142,10 +142,10 @@ local function makeExpansion(row, list)
         status:SetShown(complete or available > 0)
         if complete then
             status:SetWidth(84)
-            status:SetText(russian and "Собрано" or "Complete")
+            status:SetText(L("UI_TREE_COMPLETE"))
         elseif available > 0 then
             status:SetWidth(111)
-            status:SetText(russian and "Доступно: " .. available or available .. " to get now")
+            status:SetText(L("UI_TREE_AVAILABLE", available))
         end
         -- Right-align up to three offers. Clear old bindings when a row is recycled.
         local visible = math.min(3, available)
@@ -186,7 +186,7 @@ local function openPlanMenu(button)
     if not target then return end
     local included = atlas.isPlanned(target, plan)
     MenuUtil.CreateContextMenu(button, function(_, menu)
-        local action = menu:CreateButton(L(included and "Убрать из плана" or "Добавить в план"), function()
+        local action = menu:CreateButton(L(included and "UI_REMOVE_FROM_PLAN_BUTTON" or "UI_ADD_TO_PLAN"), function()
             local current = currentTarget()
             if not current or atlas.isPlanned(current, plan) ~= included then return end
             atlas.togglePlan(current, plan)
@@ -203,10 +203,10 @@ end
 local function showMountActions(owner, mount)
     if atlas.mountByID(mount.id) then
         ui.tooltipLine(" ")
-        ui.tooltipLine(L("ЛКМ - Открыть карточку"), unpack(ui.muted))
+        ui.tooltipLine(L("UI_OPEN_CARD_HINT"), unpack(ui.muted))
         if (mount.collected and ui.mountFavorite(mount.id) ~= nil)
             or (mount.collected == false and planTarget(mount)) then
-            ui.tooltipLine(L("ПКМ - Действия"), unpack(ui.muted))
+            ui.tooltipLine(L("UI_ACTIONS_HINT"), unpack(ui.muted))
         end
     end
     ui.showTooltip(owner)
@@ -497,37 +497,8 @@ local function jumpBack(list, section)
 end
 
 local function addBackToTop(list)
-    local jump = CreateFrame("Button", nil, list)
-    jump:SetSize(36, 16)
-    jump:SetPoint("CENTER", list, "BOTTOM", -4, -4)
-    jump:SetFrameLevel(list:GetFrameLevel() + 6)
-    jump:Hide()
-    local arrow = ui.dropdownArrow(jump, 0, 0, 24)
-    arrow:SetUp(true)
-    local bright, lift = { 1, .9, .62 }, 0
-    local function draw(value)
-        lift = value
-        arrow:ClearAllPoints()
-        arrow:SetPoint("CENTER", jump, "CENTER", 0, value)
-    end
-    local function hover(active)
-        arrow:SetColor(active and bright or ui.gold)
-        if ui.reduceMotion then return end
-        local from, goal = lift, active and 2 or 0
-        ui.transition(arrow, .12, function(t) draw(from + (goal - from) * t) end)
-    end
-    draw(0)
-    jump:SetScript("OnEnter", function() hover(true) end)
-    jump:SetScript("OnLeave", function() hover(false) end)
-    jump:SetScript("OnHide", function()
-        ui.stopTransition(jump)
-        ui.stopTransition(arrow)
-        jump:SetAlpha(1)
-        arrow:SetColor(ui.gold)
-        draw(0)
-    end)
-    jump:EnableMouseWheel(true)
-    jump:SetScript("OnMouseWheel", list:GetScript("OnMouseWheel"))
+    local jump = ui.backToTopButton(list, footerHeight)
+    jump:SetPoint("CENTER", list, "BOTTOM", -4, -footerHeight / 2)
     jump:SetScript("OnClick", function()
         -- A second click during the animation skips directly to the top.
         if list.jumpKey then jumpBack(list); return end
@@ -547,10 +518,7 @@ local function addBackToTop(list)
         local target = self.headers[self.jumpKey]
         if not target or position <= target.index - 1 or position > previous then self.jumpKey = nil end
         previous = position
-        if position <= 0 then jump:Hide(); return end
-        if jump:IsShown() then return end
-        jump:Show()
-        if not ui.reduceMotion then ui.transition(jump, .14, function(t) jump:SetAlpha(t) end) end
+        jump:update(position)
     end
 end
 
@@ -618,7 +586,7 @@ local function createTree()
     local panelBook = ui.treeBook(panel, 40)
     panelBook:SetPoint("TOPLEFT", panel, "TOPLEFT", 16, -7)
     treeText(panel, 65, 7, 293, 40, 22, treeTitle, ui.gold)
-    ui.crossButton(handle, width - 46, 12, 30, 30, function() overlay:Hide() end, "Закрыть", true, 28)
+    ui.crossButton(handle, width - 46, 12, 30, 30, function() overlay:Hide() end, "UI_CLOSE", true, 28)
     ui.fill(panel, 16, 53, width - 32, 1, ui.rule)
     -- One shortcut plus all twelve expansions fit before the cross-expansion sections.
     local list = ui.scrollingList(panel, listInset, listTop, width - 2 * listInset, rowStep, visibleRows, true)
@@ -636,7 +604,7 @@ local function createTree()
     hooksecurefunc(atlas, "onMountFavoritesChanged", function() updateMarks(true) end)
     addBackToTop(list)
     local empty = treeText(panel, 20, (height - 36) / 2, width - 40, 36, 16,
-        russian and "Ничего не найдено" or "No results found", ui.muted)
+        L("UI_TREE_NO_RESULTS"), ui.muted)
     empty:SetJustifyH("CENTER")
     local searchWidth, gap, filterSize = 265, 6, 20
     -- Center the field itself over the progress bars, including the track's one-pixel border.
@@ -651,16 +619,16 @@ local function createTree()
     rim:SetAllPoints(search)
     rim:SetTexture(media .. "Controls\\PlannerButtons.tga")
     local loupe = ui.icon(search, 7, 6, 17, "Search")
-    local hint = treeText(search, 29, 0, searchWidth - 60, 29, 13, russian and "Поиск по древу" or "Search tree", ui.muted)
+    local hint = treeText(search, 29, 0, searchWidth - 60, 29, 13, L("UI_TREE_SEARCH"), ui.muted)
     local clear = ui.crossButton(search, searchWidth - 26, 0, 26, 29, function()
         search:SetText("")
         search:SetFocus()
-    end, "Очистить", false, 15)
+    end, "SETTINGS_CLEAR", false, 15)
     local filter = CreateFrame("Button", nil, handle)
     filter:SetSize(filterSize, filterSize)
     filter:SetPoint("LEFT", search, "RIGHT", gap, 0)
     local paintMissing = ui.filterIndicator(filter)
-    buttonHint(filter, russian and "Только недостающие" or "Missing only")
+    buttonHint(filter, L("UI_TREE_MISSING_ONLY"))
 
     local data, expanded, collapsed, missing = nil, {}, {}, false
     local snapshot, holidays, pending, results, query
@@ -676,6 +644,11 @@ local function createTree()
         snapshot, holidays, results = atlas.collection, active, nil
         return true
     end
+    local function cancelSearch()
+        if not search.pending then return end
+        search.pending:Cancel()
+        search.pending = nil
+    end
     local redraw
     local function searchChanged()
         if overlay:IsVisible() then
@@ -684,8 +657,16 @@ local function createTree()
         end
     end
     redraw = function(reset)
+        -- New names, collection data and font changes can arrive while typing.
+        -- Leave the displayed query and its rows together until the next search.
+        if search.pending then
+            if not reset then return end
+            cancelSearch()
+        end
         local text = search:GetText()
-        if not query or query.text ~= text then query = atlas.searchQuery(text) end
+        if not query or query.text ~= text then
+            query, results = atlas.searchQuery(text), nil
+        end
         if query.key ~= "" then atlas.setTreeSearchActive(query, searchChanged)
         else atlas.setTreeSearchActive(nil) end
         local rows, headers = {}, {}
@@ -745,7 +726,12 @@ local function createTree()
         if not item or not item.expansion or item.total == 0 then return end
         search:ClearFocus()
         local key = item.expansion.key
-        if atlas.searchKey(search:GetText()) == "" then expanded[key] = not item.open
+        if search.pending then
+            redraw(true)
+            item = self.headers[key]
+            if not item or item.total == 0 then return end
+        end
+        if query.key == "" then expanded[key] = not item.open
         else collapsed[key] = item.open end
         if not item.open then self.lastOpened = key end
         if not item.open and item.index > self.offset + 6 then self.offset = item.index - 1 end
@@ -786,12 +772,25 @@ local function createTree()
     end
     search:SetScript("OnEditFocusGained", updateField)
     search:SetScript("OnEditFocusLost", updateField)
-    search:SetScript("OnEnterPressed", function(self) self:ClearFocus() end)
-    search:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
-    search:SetScript("OnTextChanged", function()
+    local function finishSearch(self)
+        if self.pending then redraw(true) end
+        self:ClearFocus()
+    end
+    search:SetScript("OnEnterPressed", finishSearch)
+    search:SetScript("OnEscapePressed", finishSearch)
+    search:SetScript("OnTextChanged", function(self, userInput)
         updateField()
         collapsed = {}
-        redraw(true)
+        cancelSearch()
+        local text = self:GetText()
+        if not userInput or text == "" or text:find("|H", 1, true) or not overlay:IsVisible() then
+            redraw(true)
+            return
+        end
+        self.pending = C_Timer.NewTimer(.1, function()
+            self.pending = nil
+            if overlay:IsVisible() then redraw(true) end
+        end)
     end)
     filter:SetScript("OnClick", function()
         search:ClearFocus()
@@ -807,6 +806,7 @@ local function createTree()
         panelBook:play()
     end)
     overlay:HookScript("OnHide", function()
+        cancelSearch()
         atlas.setTreeSearchActive(nil)
         button.book:stop()
         overlay.stopDrag()
@@ -874,7 +874,7 @@ function atlas.toggleCollectionTree()
 end
 
 -- The settings tab and tree are both hidden for shared collections.
-function atlas.createCollectionTreeButton(settingsTab, frame)
+function atlas.createCollectionTreeButton(settingsTab)
     local button = CreateFrame("Button", nil, settingsTab)
     atlas.collectionTreeButton = button
     -- Copy each existing preference only once, before the journal can be customized.
@@ -890,7 +890,6 @@ function atlas.createCollectionTreeButton(settingsTab, frame)
         if type(settings) ~= "table" or settings.treeWindowScale == nil then atlas.setTreeWindowScale(atlas.windowScale()) end
     end)
     button:SetSize(46, 46)
-    button:SetPoint("TOPRIGHT", frame, "TOP", -102, -11)
     button.book = ui.treeBook(button, 46)
     button.book:SetPoint("CENTER")
     buttonHint(button, treeTitle)

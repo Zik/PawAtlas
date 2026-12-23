@@ -14,18 +14,18 @@ end
 
 local function saddleVendor(offer)
     local merchant = offer.merchant
-    local english = atlas.getLocale() == "enUS"
+    local english = atlas.getLocale() ~= "ruRU"
     return {
         name = english and merchant.englishName or merchant.name,
         place = english and merchant.englishPlace or merchant.place,
         faction = offer.faction, npc = merchant.npc, map = merchant.map, x = merchant.x, y = merchant.y,
-        conditions = ("%s: 1 {item:103533}"):format(atlas.L("Цена")),
+        conditions = ("%s: 1 {item:103533}"):format(atlas.L("SOURCE_COST")),
     }
 end
 
 function atlas.vendorTargetLabel(vendor, formatFallback)
     if not vendor then return end
-    local english = atlas.getLocale() == "enUS"
+    local english = atlas.getLocale() ~= "ruRU"
     local fallback = english and (vendor.englishName or vendor.englishBoss) or vendor.name or vendor.boss
     if fallback and formatFallback then fallback = formatFallback(fallback) end
     return atlas.sourceNpcLabel and atlas.sourceNpcLabel(vendor.npc, fallback) or fallback
@@ -34,17 +34,17 @@ end
 function atlas.vendorPlaceLabel(vendor, formatFallback)
     if not vendor then return end
     local name = atlas.sourcePlaceLabel and atlas.sourcePlaceLabel(vendor.map, vendor.place, vendor.englishPlace, formatFallback)
-    return name or atlas.getLocale() == "enUS" and vendor.englishPlace or vendor.place
+    return name or atlas.getLocale() ~= "ruRU" and vendor.englishPlace or vendor.place
 end
 
 function atlas.saddlePurchaseSource(offer)
     local vendor = saddleVendor(offer)
-    return atlas.L("Торговец") .. ": " .. vendor.name .. "\n" .. atlas.L("Место") .. ": "
+    return atlas.L("UI_VENDOR") .. ": " .. vendor.name .. "\n" .. atlas.L("UI_LOCATION") .. ": "
         .. vendor.place .. "\n" .. vendor.conditions
 end
 
 local function reviewedVendorConditions(offer)
-    local english = atlas.getLocale() == "enUS"
+    local english = atlas.getLocale() ~= "ruRU"
     local price
     if offer.itemCosts then
         local parts = {}
@@ -59,16 +59,16 @@ local function reviewedVendorConditions(offer)
     end
     if offer.offerings then
         price = price .. (" + %d |Hcurrency:1885|h[%s]|h"):format(offer.offerings,
-            english and "Grateful Offering" or "Благодарственное подношение")
+            atlas.L("SOURCE_GRATEFUL_OFFERING"))
     end
     local lines = {}
     if offer.covenant then lines[#lines + 1] = atlas.covenantRenownSource(offer.covenant, offer.renown) end
-    lines[#lines + 1] = atlas.L("Цена") .. ": " .. price
+    lines[#lines + 1] = atlas.L("SOURCE_COST") .. ": " .. price
     local achievement = offer.achievement
     if achievement then
-        lines[#lines + 1] = ("%s: |Hachievement:%d|h%s|h"):format(atlas.L("Достижение"), achievement.id, atlas.dataName(achievement))
+        lines[#lines + 1] = ("%s: |Hachievement:%d|h%s|h"):format(atlas.L("UI_ACHIEVEMENT"), achievement.id, atlas.dataName(achievement))
     end
-    if offer.condition then lines[#lines + 1] = english and offer.englishCondition or offer.condition end
+    if offer.condition then lines[#lines + 1] = atlas.getLocale() == "enUS" and offer.englishCondition or offer.condition end
     return table.concat(lines, "\n")
 end
 
@@ -76,6 +76,7 @@ local function covenantVendorMatches(raw, offer)
     local covenant, vendor, zone
     for line in raw:gmatch("[^\n]+") do
         local label, value = line:match("^([^:]+):%s*(.+)$")
+        label = atlas.sourceHeading(label)
         if label == "Ковенант" or label == "Covenant" then
             if covenant then return end
             covenant = atlas.covenantSourceID(value)
@@ -119,14 +120,14 @@ function atlas.reviewedVendorSource(mount)
     end
     if offer.covenant and not matches then matches = covenantVendorMatches(raw, offer) end
     if not matches then return end
-    local english = atlas.getLocale() == "enUS"
+    local english = atlas.getLocale() ~= "ruRU"
     local lines = {}
     for _, merchant in ipairs(offer.merchants or { offer }) do
         if #lines > 0 then lines[#lines + 1] = "" end
-        lines[#lines + 1] = atlas.L("Торговец") .. ": " .. (english and merchant.englishName or merchant.name)
-        lines[#lines + 1] = atlas.L("Место") .. ": " .. (english and merchant.englishPlace or merchant.place)
+        lines[#lines + 1] = atlas.L("UI_VENDOR") .. ": " .. (english and merchant.englishName or merchant.name)
+        lines[#lines + 1] = atlas.L("UI_LOCATION") .. ": " .. (english and merchant.englishPlace or merchant.place)
         if merchant.timewalking then
-            lines[#lines + 1] = atlas.L("Событие") .. ": " .. atlas.L("Путешествия во времени")
+            lines[#lines + 1] = atlas.L("SOURCE_EVENT") .. ": " .. atlas.L("SOURCE_TIMEWALKING")
                 .. " · " .. atlas.dataName(atlas.timewalkingEvents[merchant.timewalking])
         end
         if offer.individualPrices then lines[#lines + 1] = reviewedVendorConditions(merchant) end
@@ -143,7 +144,7 @@ end
 function atlas.extraCovenantPurchase(mount)
     local offer = (atlas.covenantPurchaseAlternatives or {})[mount.id]
     if not offer or mount.spell ~= offer.spell then return end
-    local english = atlas.getLocale() == "enUS"
+    local english = atlas.getLocale() ~= "ruRU"
     return { name = atlas.dataName(offer), place = english and offer.englishPlace or offer.place,
         npc = offer.npc, map = offer.map, x = offer.x, y = offer.y, conditions = reviewedVendorConditions(offer) }
 end
@@ -168,7 +169,7 @@ function atlas.vendorTokenSource(mount)
     end
     local source = normalized(mount.journalSourceRaw)
     if source ~= normalized(offer.journalSource) and source ~= normalized(offer.englishJournalSource) then return end
-    local english = atlas.getLocale() == "enUS"
+    local english = atlas.getLocale() ~= "ruRU"
     local vendor = english and rule.englishVendor or rule.vendor
     local place = english and rule.englishPlace or rule.place
     local item = english and rule.englishName or rule.name
@@ -178,11 +179,11 @@ function atlas.vendorTokenSource(mount)
         itemLink = "|cffffd200|Hitem:" .. rule.item .. "|h[" .. item .. "]|h|r"
     end
     local achievement = english and rule.englishAchievementName or rule.achievementName
-    return table.concat({ atlas.L("Торговец") .. ": " .. vendor,
-        atlas.L("Место") .. ": " .. place,
-        atlas.L("Цена") .. ": " .. rule.amount .. " " .. itemLink,
-        atlas.L("Достижение") .. ": |Hachievement:" .. rule.achievement .. "|h" .. achievement .. "|h",
-        atlas.L(rule.condition), atlas.L(rule.expiry) }, "\n"), offer
+    return table.concat({ atlas.L("UI_VENDOR") .. ": " .. vendor,
+        atlas.L("UI_LOCATION") .. ": " .. place,
+        atlas.L("SOURCE_COST") .. ": " .. rule.amount .. " " .. itemLink,
+        atlas.L("UI_ACHIEVEMENT") .. ": |Hachievement:" .. rule.achievement .. "|h" .. achievement .. "|h",
+        atlas.L(atlas.labelKey(rule.condition)), atlas.L(atlas.labelKey(rule.expiry)) }, "\n"), offer
 end
 
 local factionHeaders = { ["Орда"] = "Horde", ["Альянс"] = "Alliance", Horde = "Horde", Alliance = "Alliance" }
@@ -199,7 +200,7 @@ local sharedLabels = {
 
 local function field(line)
     local label, value = line:match("^%s*([^:]+):%s*(.-)%s*$")
-    return label and label:match("^%s*(.-)%s*$"), value
+    return atlas.sourceHeading(label and label:match("^%s*(.-)%s*$")), value
 end
 
 function atlas.isTimeRiftDropLine(id, label, value)
@@ -210,7 +211,7 @@ end
 
 local function factionHeader(line)
     local text = line:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):match("^%s*(.-)%s*$")
-    return factionHeaders[text]
+    return factionHeaders[atlas.sourceHeading(text)]
 end
 
 local function vendorName(value)
@@ -278,7 +279,7 @@ local function addVendorWaypoints(mount, group)
                     local mapName = #row[5] > 1 and atlas.mapName and atlas.mapName(coords[2])
                     points[#points + 1] = { npc = coords[1], map = coords[2], x = coords[3], y = coords[4],
                         npcName = coords[5], englishNpcName = coords[6],
-                        boss = atlas.getLocale() == "enUS" and coords[6] or coords[5], place = mapName or group.place }
+                        boss = atlas.getLocale() ~= "ruRU" and coords[6] or coords[5], place = mapName or group.place }
                 end
             end
             if #points == 1 then
@@ -329,7 +330,7 @@ local function correctVendorRoute(mount, group)
     local review = (atlas.journalVendorCorrections or {})[mount.id]
     if not review or review.spell ~= mount.spell then return end
     local name, place = atlas.searchKey(group.name), atlas.searchKey(group.place or "")
-    local english = atlas.getLocale() == "enUS"
+    local english = atlas.getLocale() ~= "ruRU"
     for _, route in ipairs(review.variants or { review }) do
         local known = vendorIdentityMatches(name, route.name, route.englishName)
         local former = vendorIdentityMatches(name, route.formerName, route.formerEnglishName)
@@ -343,7 +344,7 @@ local function correctVendorRoute(mount, group)
             group.replacedBy = route.replacedBy
             if route.garrison then group.x, group.y = atlas.garrisonVendorPosition(route)
             else group.x, group.y = route.x, route.y end
-            return route, english and review.englishEvent or review.event
+            return route, atlas.getLocale() == "enUS" and review.englishEvent or review.event
         end
     end
 end
@@ -487,7 +488,7 @@ function atlas.merchantPriceSource(mount, source, vendor, ignoreLive)
             elseif missingPrices then
                 price = missingPrices[seller]
             end
-            if price then lines[#lines + 1] = atlas.L("Цена") .. ": " .. price end
+            if price then lines[#lines + 1] = atlas.L("SOURCE_COST") .. ": " .. price end
         end
         seller, sellerPriced = nil, false
     end
@@ -599,6 +600,27 @@ local function matchingMerchantQuote(mount, groups)
     end
     if exactCount == 1 then return exact, exactPoint end
     if sellerCount == 1 then return sole end
+end
+
+-- The card explains both prices. Other consumers, including the collection
+-- tree, need one payable amount, with the current merchant taking precedence.
+local function applyQuestPriceChange(group, renown, quote, journal)
+    local change = renown.alternative
+    if not change or group.npc ~= change.npc then return end
+    -- On MERCHANT_SHOW the amount or item link may still be loading.
+    local pending = quote and (not quote.complete or quote.text:find("|Hpawatlascost:", 1, true))
+    local label, price = field(pending and journal or group.conditions)
+    if not priceLabels[label] then return end
+    local known = price:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[%w_]+:", ""):gsub("|r", "")
+        :gsub("(%d+)%s*|Hitem:(%d+)[^|]*|h.-|h", "%1 {item:%2}")
+    if known ~= change.price and known ~= change.journalPrice then return end
+    local cost = atlas.L("SOURCE_COST") .. ": "
+    local both = atlas.L("SOURCE_QUEST_PRICE_CHANGE", change.price, change.journalPrice, change.quest)
+    group.cardConditions = atlas.appendMajorRenown(cost .. both, renown)
+    if not quote then
+        local done = atlas.characterQuestCompleted(change.quest)
+        if done ~= nil then group.conditions = cost .. (done and change.journalPrice or change.price) end
+    end
 end
 
 local function vendorWaypoint(group)
@@ -733,7 +755,7 @@ function atlas.vendorSources(mount)
         -- Shared requirements are explicit separate paragraphs, never copied
         -- from another vendor's individual price/reputation block.
         local lines = {}
-        if event then lines[#lines + 1] = atlas.L("Событие") .. ": " .. event end
+        if event then lines[#lines + 1] = atlas.L("SOURCE_EVENT") .. ": " .. event end
         for _, line in ipairs(shared) do lines[#lines + 1] = line end
         for _, line in ipairs(group.lines) do lines[#lines + 1] = line end
         if corrected and corrected.marksOfHonor then
@@ -758,14 +780,14 @@ function atlas.vendorSources(mount)
             end
             if #lines == 0 then
                 group.redemption = "tcg"
-                lines[1] = atlas.L("Нужен код награды коллекционной карточной игры WoW (TCG).")
+                lines[1] = atlas.L("SOURCE_TCG_LOOT_CODE")
             end
         end
         group.conditions, group.lines = table.concat(lines, "\n"), nil
     end
     -- Share the corrected journal terms before applying a live quote to its seller.
     if additionalVendors then
-        local english = atlas.getLocale() == "enUS"
+        local english = atlas.getLocale() ~= "ruRU"
         for _, seller in ipairs(additionalVendors) do
             groups[#groups + 1] = { name = english and seller.englishName or seller.name,
                 place = english and seller.englishPlace or seller.place, faction = seller.faction,
@@ -778,7 +800,7 @@ function atlas.vendorSources(mount)
         group.npc, group.map, group.x, group.y = merchant.npc, merchant.map, merchant.x, merchant.y
     elseif reviewed then
         local merchants = reviewed.merchants or { reviewed }
-        local english = atlas.getLocale() == "enUS"
+        local english = atlas.getLocale() ~= "ruRU"
         if #groups == #merchants then
             for index, group in ipairs(groups) do
                 local merchant = merchants[index]
@@ -809,8 +831,8 @@ function atlas.vendorSources(mount)
             local plain = source:gsub("|Hcurrency:%d+|h|T.-|t|h", "")
             for _, expected in ipairs(detail.replacesSource) do
                 if plain == atlas.normalizeSource(expected) then
-                    local title = atlas.getLocale() == "enUS" and extra.englishName or extra.name
-                    local line = atlas.L("Достижение") .. ": |Hachievement:" .. extra.achievement .. "|h" .. title .. "|h"
+                    local title = atlas.getLocale() ~= "ruRU" and extra.englishName or extra.name
+                    local line = atlas.L("UI_ACHIEVEMENT") .. ": |Hachievement:" .. extra.achievement .. "|h" .. title .. "|h"
                     group.conditions = group.conditions:gsub("^[^\n]+", "%0\n" .. line, 1)
                     break
                 end
@@ -830,6 +852,7 @@ function atlas.vendorSources(mount)
         if renown and renown.spell == mount.spell then
             for _, seller in ipairs(renown.sellers) do
                 if atlas.searchKey(group.name) == atlas.searchKey(seller) then
+                    applyQuestPriceChange(group, renown, group == quoteGroup and merchantPrices[mount.id], terms[group])
                     group.conditions = atlas.appendMajorRenown(group.conditions, renown)
                     break
                 end

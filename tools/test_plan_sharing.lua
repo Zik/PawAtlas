@@ -44,10 +44,10 @@ local journal = {
     end,
 }
 C_MountJournal = journal
-local atlas = {
+local withLocale = dofile("tools/test_locale_fixture.lua")
+local atlas = withLocale({
     mounts = { { id = 1, name = "One" }, { id = 2, name = "Two" }, { id = 3, name = "Three" },
         { id = 7, name = "Seven" }, { id = 8, name = "Eight" } },
-    L = function(text) return text end,
     isExcludedJournalMount = function(id) return id == 5 end,
     achievementRouteChoices = function() end,
     verifiedRewardDropRoute = function() end,
@@ -55,7 +55,7 @@ local atlas = {
     extraCovenantPurchase = function() end,
     refreshBossLockouts = function() end,
     isWarbandCharacterHidden = function() return false end,
-}
+})
 local refreshes, trackerRefreshes = 0, 0
 local catalogByID = {}
 for _, mount in ipairs(atlas.mounts) do catalogByID[mount.id] = mount end
@@ -115,10 +115,11 @@ local ok, tag, version, name, csv, extra = serializer:Deserialize(export)
 assert(ok and tag == "PawAtlasPlan" and version == 1 and name == "" and not extra)
 assert(csv == "2,1,999,8" and not export:find("private", 1, true))
 assert(#atlas.planTargets() == 3 and personalBytes() == personalBefore, "read removed a collected personal target")
-local localized = atlas.L
-atlas.L = function(key) return key == "Личный план" and "Personal plan" or key end
+local originalLocale = atlas.getLocale
+atlas.getLocale = function() return "enUS" end
+assert(atlas.activePlanName() == "Personal plan")
 assert(atlas.exportPlan() == export, "personal export contains a localized name")
-atlas.L = localized
+atlas.getLocale = originalLocale
 
 local input = payload("2,3,3,4,4,5,6,999", "Общий план")
 local preview = assert(atlas.previewPlanImport(" \n" .. input .. "\n"))
@@ -379,7 +380,7 @@ for _, legacyName in ipairs({ "Личный план", "Personal plan" }) do
 end
 
 do
-    local originalCreateFrame, originalCreateColor, originalUI, originalL = CreateFrame, CreateColor, atlas.ui, atlas.L
+    local originalCreateFrame, originalCreateColor, originalUI = CreateFrame, CreateColor, atlas.ui
     local originalPreview = atlas.previewPlanImport
     local edits, labels, buttons, previewCalls = {}, {}, {}, 0
     local previewList, skipIcon
@@ -425,14 +426,14 @@ do
     function methods:CreateAnimationGroup() return self end
     function methods:CreateAnimation() return self end
     function methods:SetText(value)
-        self.text = value
+        self.text = self.kind == "FontString" and not self.atlasGameText and atlas.L(value) or value
         if self.scripts.OnTextChanged then self.scripts.OnTextChanged(self, false) end
     end
     function methods:SetFocus() self.focused = true end
     function methods:ClearFocus() self.focused = false end
     function methods:SetEnabled(value) self.enabled = value end
     local function widget(kind, parent)
-        local object = setmetatable({ parent = parent, scripts = {}, shown = true }, { __index = methods })
+        local object = setmetatable({ kind = kind, parent = parent, scripts = {}, shown = true }, { __index = methods })
         if kind == "EditBox" then edits[#edits + 1] = object end
         return object
     end
@@ -485,7 +486,8 @@ do
         end,
         text = function(parent, x, y, _, _, _, text)
             local label = widget("FontString", parent)
-            label.x, label.y, label.text = x, y, text
+            label.x, label.y = x, y
+            label:SetText(text)
             labels[#labels + 1] = label
             return label
         end,
@@ -496,7 +498,7 @@ do
             button.glyph = icon and { icon = icon }
             button.caption = widget("FontString", button)
             button.caption:SetText(text)
-            buttons[text] = button
+            buttons[button.caption:GetText()] = button
             return button
         end,
     }
@@ -508,7 +510,6 @@ do
     atlas.displayMountName = function(mount) return mount.name end
     atlas.mountDisplayQuality = function() return 4 end
     atlas.qualityColor = function() return 1, 1, 1 end
-    atlas.L = function(text, ...) return string.format(text, ...) end
     atlas.previewPlanImport = function(value)
         previewCalls = previewCalls + 1
         return originalPreview(value)
@@ -679,8 +680,8 @@ do
     dialog:open({ id = "personal" }, true)
     assert(not dialog:IsShown())
 
-    CreateFrame, CreateColor, atlas.ui, atlas.L, atlas.previewPlanImport =
-        originalCreateFrame, originalCreateColor, originalUI, originalL, originalPreview
+    CreateFrame, CreateColor, atlas.ui, atlas.previewPlanImport =
+        originalCreateFrame, originalCreateColor, originalUI, originalPreview
     atlas.displayMountName, atlas.mountDisplayQuality, atlas.qualityColor = oldDisplay, oldQuality, oldColor
 end
 
@@ -712,22 +713,23 @@ do
         C_DateAndTime = { GetSecondsUntilDailyReset = function() return 500 end },
     }, { __index = _G })
     local refreshes, tracker, broker, questNodes = 0, 0, 0, 0
-    local warband = {
+    local warband = withLocale({
         mounts = { mount }, killStatistics = {}, lootFrequencies = { [42] = "daily" },
         lootFrequency = function() return "daily" end,
-        addTranslations = function() end,
         refreshBossLockouts = function() end,
         refreshDetails = function() refreshes = refreshes + 1 end,
         refreshOpenWarbandQuestNodes = function() questNodes = questNodes + 1 end,
         queueExpeditionStatsRefresh = function() tracker = tracker + 1 end,
         queuePlanBrokerStatsRefresh = function() broker = broker + 1 end,
-    }
+    })
     for _, path in ipairs({ "Core/Tracking.lua", "Core/WarbandPlan.lua" }) do
         setfenv(assert(loadfile(path)), environment)("PawAtlas", warband)
     end
     local planEvents = frames[#frames]
     local counts = warband.planSummary(mount)
     assert(counts.total == 2 and counts.done == 1 and counts.completedAttempts == 3 and counts.totalAttempts == 4)
+    local done, total, expires = warband.planDisplayProgress(mount, { { guid = "Alt" } })
+    assert(done == 1 and total == 2 and expires == 1400, "rows must use the supplied character list")
     assert(warband.setWarbandCharacterHidden("Player-fixture", true) and warband.isWarbandCharacterHidden("Player-fixture"))
     assert(settings.plannerCharacterGUID == nil and settings.plannerPinnedCharacters["Player-fixture"])
     assert(refreshes == 1 and tracker == 1 and broker == 1, "hiding the selection refreshes visible views")
@@ -820,7 +822,7 @@ end
 -- per-NPC snapshots. Their existing attempt keys must remain independent.
 do
     local faction, now, completed = "Horde", 1000, {}
-    local testAtlas = { L = function(text, ...) return text:format(...) end, addTranslations = function() end }
+    local testAtlas = withLocale({})
     local environment = setmetatable({
         UnitGUID = function() return "Player-faction" end,
         UnitFactionGroup = function() return faction end,
@@ -991,7 +993,7 @@ do
     local day, now = 86400, 1796342400 + 7 * 3600 -- EU, dormant Dec 4
     local player, flags, hunt, marker = "Main", { [75334] = true, [63180] = true }, false, false
     local weekly, huntEnd = now + 5 * day, now + day
-    local a = { mounts = { karokta, hound }, addTranslations = function() end, refreshBossLockouts = function() end }
+    local a = withLocale({ mounts = { karokta, hound }, refreshBossLockouts = function() end })
     local env = setmetatable({
         UnitGUID = function() return player end, GetCurrentRegion = function() return 3 end,
         GetServerTime = function() return now end, IsLoggedIn = function() return true end,
@@ -1005,8 +1007,8 @@ do
         MountAtlasDB = { planMigrated = true, lastAttempts = {}, kills = {} },
         MountAtlasAccountDB = { characters = { Main = {}, Alt = {} } },
     }, { __index = _G })
-    for _, path in ipairs({ "Data/JournalData.lua", "Data/LootSources.lua", "Core/Tracking.lua",
-        "Core/WarbandPlan.lua", "Core/SourceDetails.lua" }) do
+    for _, path in ipairs({ "Data/JournalData.lua", "Data/ReferenceNames.lua", "Data/LootSources.lua",
+        "Core/Tracking.lua", "Core/WarbandPlan.lua", "Core/SourceDetails.lua" }) do
         setfenv(assert(loadfile(path)), env)("PawAtlas", a)
     end
     local function expect(mount, state, deadline, guid)
@@ -1062,7 +1064,7 @@ do
     local player, now, completed = "Alliance", 1000, {}
     local phases = { [11] = { 1, 100 }, [118] = { 2, 200 } }
     local characters = { Alliance = { faction = "Alliance" }, Horde = { faction = "Horde" }, Legacy = {} }
-    local a = { mounts = {}, addTranslations = function() end, refreshBossLockouts = function() end }
+    local a = withLocale({ mounts = {}, refreshBossLockouts = function() end })
     local env = setmetatable({
         UnitGUID = function() return player end, UnitFactionGroup = function() return player end,
         GetServerTime = function() return now end, IsLoggedIn = function() return true end,
@@ -1074,7 +1076,8 @@ do
         MountAtlasDB = { planMigrated = true, lastAttempts = {}, kills = {} },
         MountAtlasAccountDB = { characters = characters },
     }, { __index = _G })
-    for _, path in ipairs({ "Data/JournalData.lua", "Data/LootSources.lua", "Core/Tracking.lua", "Core/WarbandPlan.lua" }) do
+    for _, path in ipairs({ "Data/JournalData.lua", "Data/ReferenceNames.lua", "Data/LootSources.lua",
+        "Core/Tracking.lua", "Core/WarbandPlan.lua" }) do
         setfenv(assert(loadfile(path)), env)("PawAtlas", a)
     end
     local count, checked = 0, 0
@@ -1140,7 +1143,7 @@ do
     local now, reset, player = 1000, 8000, "Main"
     local flags = { Main = { [90492] = true }, Alt = { [91293] = true, [85010] = true } }
     local characters = { Main = {}, Alt = {} }
-    local testAtlas = { mounts = { spy, lunch }, addTranslations = function() end, refreshBossLockouts = function() end }
+    local testAtlas = withLocale({ mounts = { spy, lunch }, refreshBossLockouts = function() end })
     local env = setmetatable({
         UnitGUID = function() return player end,
         GetServerTime = function() return now end,
@@ -1150,7 +1153,8 @@ do
         MountAtlasDB = { planMigrated = true, lastAttempts = {}, kills = {} },
         MountAtlasAccountDB = { characters = characters },
     }, { __index = _G })
-    for _, path in ipairs({ "Data/JournalData.lua", "Data/LootSources.lua", "Core/Tracking.lua", "Core/WarbandPlan.lua" }) do
+    for _, path in ipairs({ "Data/JournalData.lua", "Data/ReferenceNames.lua", "Data/LootSources.lua",
+        "Core/Tracking.lua", "Core/WarbandPlan.lua" }) do
         setfenv(assert(loadfile(path)), env)("PawAtlas", testAtlas)
     end
     testAtlas.capturePlanSnapshot(true)
@@ -1171,8 +1175,8 @@ do
     local now, reset, covenant, reads = 1000, 1500, 1, 0
     local completed = { [64529] = true, [60933] = true }
     local characters = { Current = {}, Kyrian = {}, Venthyr = {}, Legacy = {} }
-    local testAtlas = { mounts = { deathroc, aquilon, ratstallion, ascended, gravewing }, addTranslations = function() end,
-        refreshBossLockouts = function() end }
+    local testAtlas = withLocale({ mounts = { deathroc, aquilon, ratstallion, ascended, gravewing },
+        refreshBossLockouts = function() end })
     local environment = setmetatable({
         UnitGUID = function() return "Current" end,
         GetServerTime = function() return now end,
@@ -1187,7 +1191,8 @@ do
         MountAtlasDB = { planMigrated = true, lastAttempts = {} },
         MountAtlasAccountDB = { characters = characters },
     }, { __index = _G })
-    for _, path in ipairs({ "Data/JournalData.lua", "Data/LootSources.lua", "Core/Tracking.lua", "Core/WarbandPlan.lua" }) do
+    for _, path in ipairs({ "Data/JournalData.lua", "Data/ReferenceNames.lua", "Data/LootSources.lua",
+        "Core/Tracking.lua", "Core/WarbandPlan.lua" }) do
         setfenv(assert(loadfile(path)), environment)("PawAtlas", testAtlas)
     end
     local function state(mount, guid) return testAtlas.planCharacterStatus(mount, guid or "Current") end
@@ -1260,7 +1265,7 @@ do
     testAtlas.ui = {}
     testAtlas.isBossLockoutSource = function(mount) return mount.encounter ~= nil end
     setfenv(assert(loadfile("UI/PlannerSources.lua")), environment)("PawAtlas", testAtlas)
-    local label = testAtlas.ui.planStatusLabel
+    local function label(state, mount) return testAtlas.L(testAtlas.ui.planStatusLabel(state, mount)) end
     assert(label(state(aquilon, "Kyrian"), aquilon) == "Можно идти", "expired alt mark yields an open planner target")
     assert(label("unknown", deathroc) == "Можно идти" and label("attempt", deathroc) == "Попытка использована")
     assert(label(state(ratstallion), ratstallion) == "В процессе", "ongoing achievement has no lockout")
@@ -1286,8 +1291,7 @@ do
             calls=calls+1
             return id==14
         end}
-    local locks={mounts={mount},worldBossLocks={},lootFrequency=function() return "weekly" end,
-        L=function(value) return value end}
+    local locks=withLocale({mounts={mount},worldBossLocks={},lootFrequency=function() return "weekly" end})
     setfenv(assert(loadfile("Core/Lockouts.lua")),env)("PawAtlas",locks)
     setfenv(assert(loadfile("Core/WarbandPlan.lua")),env)("PawAtlas",locks)
     local rows=locks.bossDifficultyLockouts(mount)
@@ -1377,6 +1381,7 @@ do
         end,
     }
     local locks = { mounts = { mount }, worldBossLocks = {}, lootFrequency = function() return "weekly" end }
+    withLocale(locks)
     setfenv(assert(loadfile("Data/JournalData.lua")), env)("PawAtlas", locks)
     setfenv(assert(loadfile("Core/Lockouts.lua")), env)("PawAtlas", locks)
     setfenv(assert(loadfile("Core/WarbandPlan.lua")), env)("PawAtlas", locks)
@@ -1427,6 +1432,7 @@ do
         end,
     }
     local locks = { worldBossLocks = {}, lootFrequency = function() return "weekly" end }
+    withLocale(locks)
     setfenv(assert(loadfile("Data/JournalData.lua")), env)("PawAtlas", locks)
     setfenv(assert(loadfile("Core/Lockouts.lua")), env)("PawAtlas", locks)
     setfenv(assert(loadfile("Core/WarbandPlan.lua")), env)("PawAtlas", locks)
@@ -1520,6 +1526,7 @@ do
         end,
     }
     local locks = { worldBossLocks = {}, lootFrequency = function() return "weekly" end }
+    withLocale(locks)
     setfenv(assert(loadfile("Data/JournalData.lua")), env)("PawAtlas", locks)
     setfenv(assert(loadfile("Core/Lockouts.lua")), env)("PawAtlas", locks)
     assert(locks.raidLootLockKey(2070, 17) == "2070:lock:0", "Dazar'alor LFR's zero LockID is a verified weekly lock")
@@ -1570,7 +1577,6 @@ do
         end },
     }, { __index = _G })
     local season = {
-        L = function(text) return text end,
         mounts = { sha, mammoth, hordeMammoth, frostwolf },
         anniversaryActive = function() return active, occurrence end,
         anniversaryRoutes = {
@@ -1594,6 +1600,7 @@ do
         for _, mount in ipairs(season.mounts) do if mount.id == id then return mount end end
     end
     season.resolveJournalMount = season.mountByID
+    withLocale(season)
     setfenv(assert(loadfile("Core/WarbandPlan.lua")), env)("PawAtlas", season)
 
     local holiday = assert(season.planTargetMount(473, "anniversary"))

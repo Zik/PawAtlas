@@ -156,7 +156,7 @@ function atlas.planTargetMount(id, routeKind, baseMount)
 end
 
 function atlas.planProfiles()
-    local result = { { id = personalPlanID, name = atlas.L("Личный план") } }
+    local result = { { id = personalPlanID, name = atlas.L("UI_PERSONAL_PLAN") } }
     local db = savedAccount()
     local store = profileStore(db)
     if not store then return result end
@@ -203,7 +203,7 @@ end
 
 function atlas.activePlanName()
     local id = atlas.activePlanID()
-    return id == personalPlanID and atlas.L("Личный план") or planRecord(savedAccount(), id).name
+    return id == personalPlanID and atlas.L("UI_PERSONAL_PLAN") or planRecord(savedAccount(), id).name
 end
 
 local function setActivePlan(db, id)
@@ -672,7 +672,7 @@ function atlas.planShareData(profileID)
     local personal = not profileID or profileID == personalPlanID
     local record = planRecord(savedAccount(), profileID)
     if not record and not personal then return nil, "profile" end
-    local name = personal and atlas.L("Личный план") or record.name
+    local name = personal and atlas.L("UI_PERSONAL_PLAN") or record.name
     local ids, seen = {}, {}
     if not record then return ids, name end
     local function append(value)
@@ -1184,7 +1184,7 @@ function atlas.planCharacterStatus(mount, guid)
     return status.state, status.updated, status.expires
 end
 
-function atlas.planSummary(mount)
+function atlas.planSummary(mount, characters)
     local counts = { done = 0, available = 0, unknown = 0, total = 0,
         completedAttempts = 0, totalAttempts = 0, unknownAttempts = 0, availableAttempts = 0 }
     if mount.planRoute ~= "anniversary" and accountLootSources[mount.id] then
@@ -1194,7 +1194,7 @@ function atlas.planSummary(mount)
         return counts
     end
     local withoutAttempts = 0
-    for _, character in ipairs(atlas.accountCharacters()) do
+    for _, character in ipairs(characters or atlas.accountCharacters()) do
         local state, _, expires, progress = atlas.planCharacterStatus(mount, character.guid)
         if state ~= "ineligible" then
             if expires and (state == "boss" or state == "attempt" or state == "partial")
@@ -1224,8 +1224,8 @@ function atlas.planSummary(mount)
     return counts
 end
 
-function atlas.planDisplayProgress(mount)
-    local counts = atlas.planSummary(mount)
+function atlas.planDisplayProgress(mount, characters)
+    local counts = atlas.planSummary(mount, characters)
     if not counts.incompleteAttemptTotal and counts.totalAttempts > counts.total then
         return counts.completedAttempts, counts.totalAttempts, counts.expires
     end
