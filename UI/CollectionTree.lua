@@ -32,6 +32,51 @@ local function progressText(item)
     return item.owned .. " |cff9aa8ad/ " .. item.total .. "|r"
 end
 
+local function showProgress(target)
+    local item = target.progressItem
+    if not item then return end
+    local percent = ("%.1f"):format(item.total > 0 and item.owned / item.total * 100 or 0)
+    if atlas.getLocale() == "ruRU" then percent = percent:gsub("%.", ",") end
+    ui.setTooltipOwner(target)
+    ui.tooltipTitle(L("UI_TREE_PROGRESS"), unpack(ui.gold))
+    GameTooltip:AddDoubleLine(L("UI_ITEMS_COLLECTED"), L("UI_TREE_PROGRESS_VALUE", item.owned, item.total, percent),
+        ui.mint[1], ui.mint[2], ui.mint[3], unpack(ui.paper))
+    GameTooltip:AddDoubleLine(L("UI_TREE_REMAINING"), tostring(item.total - item.owned),
+        ui.paper[1], ui.paper[2], ui.paper[3], unpack(ui.gold))
+    if target.filtered ~= nil then
+        ui.tooltipLine(" ")
+        GameTooltip:AddDoubleLine(L("UI_TREE_FILTERED"), tostring(target.filtered),
+            ui.muted[1], ui.muted[2], ui.muted[3], unpack(ui.paper))
+    end
+    ui.showTooltip(target)
+end
+
+local function progressTarget(count, list, opensSection)
+    local target = ui.textTarget(count)
+    target:ClearAllPoints()
+    target:SetPoint("RIGHT", count, "RIGHT")
+    target:EnableMouseWheel(true)
+    target:SetScript("OnMouseWheel", list:GetScript("OnMouseWheel"))
+    local function hide(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+    end
+    target:SetScript("OnEnter", showProgress)
+    target:SetScript("OnLeave", hide)
+    target:SetScript("OnHide", hide)
+    if target.SetPropagateMouseMotion then target:SetPropagateMouseMotion(true) end
+    if opensSection then
+        target:SetScript("OnClick", function(self) list:onClick(self.progressItem) end)
+    else
+        target:RegisterForClicks()
+        target:SetMouseClickEnabled(false)
+    end
+    function target:bind(item, filtered)
+        self.progressItem, self.filtered = item, filtered
+        self:updateBounds(item ~= nil)
+    end
+    return target
+end
+
 -- The two Remix events each occupy half of the same four-column grid.
 local function addGroups(rows, groups, span)
     local nextLine, reputationStart = {}, false
@@ -103,6 +148,7 @@ local function makeExpansion(row, list)
     fill:SetDrawLayer("ARTWORK")
     local count = treeText(header, rowWidth - 141, 0, 101, rowHeight, 16, "", ui.gold)
     count:SetJustifyH("RIGHT")
+    local progress = progressTarget(count, list, true)
     local status = treeText(header, rowWidth - 124, 0, 111, rowHeight, 14, "", ui.gold)
     status:SetJustifyH("RIGHT")
     status:SetMaxLines(1)
@@ -118,7 +164,7 @@ local function makeExpansion(row, list)
         name:SetWidth(ready and 304 or barX - 136)
         name:SetText(exp.name)
         logo:SetShown(exp.logo ~= nil)
-        if exp.logo then logo:SetTexture(media .. "Expansions\\" .. exp.logo .. ".tga") end
+        if exp.logo then ui.setFilteredTexture(logo, media .. "Expansions\\" .. exp.logo .. ".tga") end
         local animate = ready and item.total > 0 and not ui.reduceMotion
         icon:bind(sectionIcons[exp.key], animate, name)
         if not animate then name:SetTextColor(unpack((ready or item.open) and ui.gold or ui.paper)) end
@@ -133,6 +179,7 @@ local function makeExpansion(row, list)
         count:ClearAllPoints()
         count:SetPoint("TOPLEFT", header, "TOPLEFT", ready and rowWidth - 141 or barX + barWidth + 1, 0)
         count:SetText(ready and tostring(item.total) or progressText(item))
+        progress:bind(not ready and item or nil, item.filtered)
         local complete = not ready and item.total > 0 and item.owned == item.total
         if complete and not completionLight then completionLight = ui.treeCompletionLight(track, barWidth) end
         if completionLight then completionLight:SetShown(complete) end
@@ -451,6 +498,7 @@ local function makeColumn(row, column, list)
     count:SetPoint("BOTTOMRIGHT", heading, "BOTTOMRIGHT", 0, 1)
     count:SetWordWrap(false)
     count:SetJustifyH("RIGHT")
+    local progress = progressTarget(count, list)
     local rule = ui.fill(heading, 0, rowHeight - 1, columnWidth, 1, ui.rule)
     local icons = {}
     function cell:bind(part)
@@ -475,6 +523,7 @@ local function makeColumn(row, column, list)
             title:SetWidth(layout.titleWidth)
             title:SetText(layout.text)
             count:SetSize(layout.countWidth, layout.countHeight)
+            progress:bind(group, list.filterActive and #group.mounts or nil)
             for _, button in ipairs(icons) do button:Hide() end
         else
             local capacity = perLine * part.span
@@ -669,6 +718,7 @@ local function createTree()
         end
         if query.key ~= "" then atlas.setTreeSearchActive(query, searchChanged)
         else atlas.setTreeSearchActive(nil) end
+        list.filterActive = query.key ~= "" or missing
         local rows, headers = {}, {}
         if reset or not results then
             results = {}
@@ -693,12 +743,19 @@ local function createTree()
                             for _, mount in ipairs(group.mounts) do rows[#rows + 1] = { offer = mount } end
                         end
                     end
-                elseif open then addGroups(rows, groups, exp.key == "Remix" and 2 or 1) end
+                else
+                    if list.filterActive then
+                        section.filtered = 0
+                        for _, group in ipairs(groups) do section.filtered = section.filtered + #group.mounts end
+                    end
+                    if open then addGroups(rows, groups, exp.key == "Remix" and 2 or 1) end
+                end
             end
         end
         empty:SetShown(#rows == 0)
-        local owner = not reset and ui.tooltipOwnerIn(overlay)
-        local id = owner and owner.updateMark and owner.item and owner.item.id
+        local owner = ui.tooltipOwnerIn(overlay)
+        local refreshProgress = owner and owner.progressItem
+        local id = not reset and owner and owner.updateMark and owner.item and owner.item.id
         local link = id and owner.activePriceLink
         local moving = list.headers and list.headers[list.jumpKey]
         list.items, list.headers = rows, headers
@@ -713,7 +770,9 @@ local function createTree()
         end
         list:redraw()
         -- Rebinding hides recycled buttons even when the offer under the pointer did not move.
-        if id and owner.item and owner.item.id == id and owner:IsVisible() and owner:IsMouseOver() then
+        if refreshProgress and owner.progressItem and owner:IsVisible() and owner:IsMouseOver() then
+            showProgress(owner)
+        elseif id and owner.item and owner.item.id == id and owner:IsVisible() and owner:IsMouseOver() then
             if link and owner.item.price and owner.item.price:find(link, 1, true) then
                 owner:GetScript("OnHyperlinkEnter")(owner, link)
             else owner:GetScript("OnEnter")(owner) end

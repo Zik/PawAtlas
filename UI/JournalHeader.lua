@@ -1,6 +1,62 @@
 local _, atlas = ...
 local ui = atlas.ui
 
+function ui.bindCollectionCounter(badge, count, label)
+    local function centeredTarget(text)
+        local target = ui.textTarget(text)
+        target:ClearAllPoints()
+        target:SetPoint("CENTER", text, "CENTER")
+        return target
+    end
+    local progress, share = centeredTarget(count), centeredTarget(label)
+    local collection
+    local function onClick()
+        if collection and IsShiftKeyDown() then atlas.shareCollectionLink() end
+    end
+    local function onEnter(self)
+        if not collection then return end
+        ui.setTooltipOwner(self)
+        if self == share then
+            ui.tooltipTitle(atlas.L("UI_SHARE_COLLECTION"), unpack(ui.gold))
+        else
+            ui.tooltipTitle(atlas.L("UI_TREE_PROGRESS"), unpack(ui.gold))
+            local function line(key, value, color)
+                GameTooltip:AddDoubleLine(atlas.L(key), tostring(value or "—"),
+                    ui.paper[1], ui.paper[2], ui.paper[3], unpack(color))
+            end
+            line("UI_COLLECTION_WARBAND", collection.collected, ui.mint)
+            line("UI_COLLECTION_CHARACTER", collection.characterCollected, ui.gold)
+            line("UI_COLLECTION_HIDDEN", collection.hiddenCollected, ui.muted)
+        end
+        ui.showTooltip(self)
+        ui.journalShareHint:showFor(self)
+    end
+    local function hide(self)
+        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        ui.journalShareHint:hideFor(self)
+    end
+    for _, target in ipairs({ progress, share }) do
+        target:SetScript("OnClick", onClick)
+        target:SetScript("OnEnter", onEnter)
+        target:SetScript("OnLeave", hide)
+        target:SetScript("OnHide", hide)
+    end
+    function badge:updateCollection(snapshot, characterOnly, shared)
+        collection = not shared and snapshot or nil
+        if shared then
+            self:setProgress(not shared.status and shared.collected or nil, #atlas.mounts)
+        elseif not collection then
+            self:setProgress()
+        else
+            -- The catalog is the same in both modes. Only the collected count changes.
+            self:setProgress(characterOnly and collection.characterCollected or collection.collected, collection.total)
+        end
+        progress:updateBounds(collection ~= nil)
+        share:updateBounds(collection ~= nil)
+        if collection and GameTooltip:IsOwned(progress) and GameTooltip:IsShown() then onEnter(progress) end
+    end
+end
+
 -- Horizontal coordinates in the 435 px before the collection counter.
 -- Buttons are positioned by their centres so the animated art stays intact.
 local layouts = {

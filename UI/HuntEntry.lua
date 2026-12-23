@@ -13,7 +13,6 @@ local modeOptions = {
 }
 local errors = {
     duplicate = "HUNT_ENTRY_DUPLICATE",
-    limit = "HUNT_ENTRY_LIMIT",
     time = "HUNT_ENTRY_INVALID_TIME",
 }
 
@@ -65,8 +64,8 @@ local function targetTooltip(row)
     ui.setTooltipOwner(row)
     ui.tooltipTitle(atlas.huntTargetName(target))
     for _, id in ipairs(target.mountIDs) do
-        local mount = atlas.mountByID(id)
-        if mount then ui.tooltipLine(ui.coloredMountName(mount)) end
+        local name = ui.huntMountName(id)
+        if name then ui.tooltipLine(name) end
     end
     ui.showTooltip(row)
 end
@@ -201,7 +200,10 @@ function atlas.makeHuntEntry(parent, onSaved)
         local at = refresh()
         if not list.selected or not at then return end
         local entry, reason = atlas.addHuntEntry(list.selected.id, at, warMode.value, chromie.value)
-        if not entry then refresh(errors[reason] or "HUNT_ENTRY_FAILED"); return end
+        if not entry then
+            refresh(reason == "limit" and L("HUNT_ENTRY_LIMIT", atlas.huntLimit()) or errors[reason] or "HUNT_ENTRY_FAILED")
+            return
+        end
         close()
         onSaved(entry)
     end

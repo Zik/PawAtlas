@@ -499,4 +499,76 @@ bnAddon(bnAlice, "Q:804", 402)
 assert(#packets == before and not bnBob.atlas.requestSharedCollection("Bnalice-Realm~BN401", bnCallback),
     "BN publication and displayed routes expire")
 
+do
+    local user = client("Counter", { [1] = true, [2] = true, [3] = false })
+    local packetCount = #packets
+    local addon, env, tip, shift = user.atlas, user.env, {}
+    user.target = "bob-realm"
+    local function noop() end
+    local function button()
+        return { RegisterForClicks = noop, ClearAllPoints = noop, SetPoint = noop,
+            SetScript = function(self, script, fn) self[script] = fn end,
+            SetShown = function(self, shown)
+                if self.shown and not shown then self:OnHide() end
+                self.shown = shown
+            end }
+    end
+    local badge, progress, share = button(), button(), button()
+    local count, label = {}, {}
+    function badge:setProgress(count, total) self.count, self.total = count, total end
+    function progress:updateBounds(visible)
+        self.measured = badge.count
+        self:SetShown(visible)
+    end
+    share.updateBounds = share.SetShown
+    function tip:IsOwned(owner) return self.owner == owner end
+    function tip:IsShown() return self.owner ~= nil end
+    function tip:Hide() self.owner = nil end
+    function tip:AddDoubleLine(key, value) self[key] = value end
+    env.GameTooltip, env.IsShiftKeyDown = tip, function() return shift end
+    addon.mounts = { 1, 2, 3 }
+    addon.L = function(key) return key end
+    addon.ui = {
+        gold = {}, mint = {}, paper = {}, muted = {},
+        textTarget = function(text) return assert(({ [count]=progress, [label]=share })[text]) end,
+        journalShareHint = { showFor = noop, hideFor = noop },
+        setTooltipOwner = function(owner) tip.owner = owner end, showTooltip = noop,
+        tooltipTitle = function(title) tip.title = title end,
+    }
+    setfenv(assert(loadfile("UI/JournalHeader.lua")), env)("PawAtlas", addon)
+    addon.ui.bindCollectionCounter(badge, count, label)
+    local c = addon.collection
+    c.collected, c.total, c.characterCollected, c.hiddenCollected = 2, 3, 1, 1
+    badge:updateCollection(c, false)
+    assert(badge.count == 2 and badge.total == 3 and progress.shown and share.shown)
+    assert(progress.measured == 2 and not badge.OnClick and not badge.OnEnter,
+        "only the two text targets accept input, leaving the bar and margins passive")
+    progress:OnEnter()
+    assert(tip.UI_COLLECTION_WARBAND == "2" and tip.UI_COLLECTION_CHARACTER == "1" and tip.UI_COLLECTION_HIDDEN == "1")
+    badge:updateCollection(c, true)
+    assert(badge.count == 1 and badge.total == 3 and progress.measured == 1,
+        "remeasure the new count after switching to character progress without changing the total")
+    badge:updateCollection({ collected = 2, total = 3, characterCollected = 0, hiddenCollected = 2 }, true)
+    assert(badge.count == 0 and badge.total == 3 and tip.UI_COLLECTION_CHARACTER == "0" and tip.UI_COLLECTION_HIDDEN == "2",
+        "a new snapshot refreshes the open tooltip without requiring another hover")
+    badge:updateCollection(c, true)
+    share:OnEnter()
+    progress:OnLeave()
+    assert(tip:IsOwned(share) and tip.title == "UI_SHARE_COLLECTION", "the label has a separate sharing tooltip")
+    share:OnClick()
+    assert(user.draft == "")
+    shift = true
+    share:OnClick()
+    assert(user.draft == "[PawAtlas-Counter]" and #packets == packetCount, "Shift-click only inserts a link")
+    assert(addon.requestSharedCollection(user.name, function(snapshot)
+        assert(snapshot.count == 2 and snapshot.collected[2], "sharing always includes the full Warband")
+    end))
+    user.draft = ""
+    badge:updateCollection(c, true, { collected = 2 })
+    progress:OnClick()
+    assert(badge.count == 2 and badge.total == 3 and not progress.shown
+        and not share.shown and not tip:IsShown() and user.draft == "", "a friend's counter has no personal controls")
+    badge:updateCollection(nil)
+    assert(badge.count == nil and not progress.shown and not share.shown)
+end
 print("PASS: collection chat consent, WIM and Battle.net, public channels, raid subgroups, transfer, validation, and expiry")

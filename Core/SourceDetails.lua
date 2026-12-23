@@ -330,8 +330,8 @@ function atlas.shadehoundHuntWindow(source)
     return true
 end
 
--- warfrontLoot uses the Horde collectors. Read the attacking side's own
--- Building/Active state for the phase and its deadline, independent of loot.
+-- warfrontLoot is keyed by the Horde collector. Either side can have an
+-- expired snapshot while the other still reports a live siege.
 -- https://github.com/StevenSeegal/WarfrontRareTracker/blob/HEAD/WarfrontRareTracker.lua
 local allianceFront = { [11] = 116, [118] = 117 }
 local function warfrontState(getState, id, now)
@@ -351,15 +351,42 @@ function atlas.warfrontRotationInfo(front)
     local getState = C_ContributionCollector and C_ContributionCollector.GetState
     if not getState or not allianceFront[front] then return end
     local now = GetServerTime and GetServerTime()
-    local state, remaining = warfrontState(getState, front, now)
-    if not state then return end
-    local owner = state <= 2 and "Alliance" or "Horde"
-    if owner == "Horde" then
-        state, remaining = warfrontState(getState, allianceFront[front], now)
-        if not state then return { owner = owner } end
-        if state > 2 then return end -- Both collectors claim control during a swap.
+    local horde, hordeLeft = warfrontState(getState, front, now)
+    local alliance, allianceLeft = warfrontState(getState, allianceFront[front], now)
+    -- Building and Active belong to the attacking side. During a swap
+    -- neither two attackers nor two defenders establish control.
+    if horde and alliance and (horde <= 2) == (alliance <= 2) then return end
+    if horde and horde <= 2 then
+        return { owner = "Alliance", phase = horde == 1 and "contribution" or "assault", remaining = hordeLeft }
+    elseif alliance and alliance <= 2 then
+        return { owner = "Horde", phase = alliance == 1 and "contribution" or "assault", remaining = allianceLeft }
+    elseif horde or alliance then
+        return { owner = horde and "Horde" or "Alliance" }
     end
-    return { owner = owner, phase = state == 1 and "contribution" or "assault", remaining = remaining }
+end
+
+local function sideIcon(side)
+    if side == "Alliance" or side == "Horde" then
+        return ("|TInterface\\AddOns\\PawAtlas\\Media\\Controls\\%s.tga:16:16|t\194\160"):format(side)
+    end
+end
+
+function atlas.warfrontLabel(side, text)
+    return (sideIcon(side) or "") .. text
+end
+
+function atlas.warfrontPhaseText(front, faction)
+    local patrol = front.owner == faction and atlas.L("UI_WARFRONT_PATROL")
+    if not front.phase then return patrol end
+    local hordeAttacks = front.owner == "Alliance"
+    local action
+    if front.phase == "contribution" then
+        action = atlas.L(hordeAttacks and "UI_HORDE_CONTRIBUTING" or "UI_ALLIANCE_CONTRIBUTING")
+    else
+        action = atlas.L(hordeAttacks and "UI_HORDE_SIEGE" or "UI_ALLIANCE_SIEGE")
+    end
+    action = atlas.warfrontLabel(hordeAttacks and "Horde" or "Alliance", action)
+    return patrol and patrol .. " · " .. action or action
 end
 
 function atlas.sourceWindowStatus(key)
@@ -1432,11 +1459,7 @@ local function guideLinks(mountID, text, points)
         end
     end)
     text = atlas.sourceInlineLinks(text)
-    text = text:gsub("{side:(%a+)} ?", function(side)
-        if side == "Alliance" or side == "Horde" then
-            return ("|TInterface\\AddOns\\PawAtlas\\Media\\Controls\\%s.tga:16:16|t\194\160"):format(side)
-        end
-    end)
+    text = text:gsub("{side:(%a+)} ?", sideIcon)
     text = text:gsub("{gold:(%d+)}", function(amount)
         return coinLink(tonumber(amount) * 10000, amount .. " |TInterface\\MoneyFrame\\UI-GoldIcon:14:14|t")
     end)
@@ -2045,6 +2068,14 @@ local function covenantData(id)
     local name = guideLabel(data and data.name) or atlas.L(atlas.labelKey(fallback.name))
     local kit = data and readable(data.textureKit) and validCovenantKits[data.textureKit] and data.textureKit or fallback.kit
     return { id = id, name = name, texture = "Interface\\Icons\\UI_Sigil_" .. kit }
+end
+
+function atlas.covenantLabel(covenant, label)
+    local data = type(covenant) == "table" and covenant or covenantData(covenant)
+    if not data then return label end
+    local text = label or data.name
+    if not data.texture or text:find("|T", 1, true) or text:find("|A", 1, true) then return text end
+    return ("|T%s:16:16:0:0:64:64:5:59:5:59|t\194\160%s"):format(data.texture, text)
 end
 
 -- Preserve inflection and keep the sigil and name on the same line.

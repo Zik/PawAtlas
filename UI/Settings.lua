@@ -330,11 +330,12 @@ local function settingsIcon(parent, x, y, size, tile)
     return icon
 end
 
-local function settingTooltip(control, label, description)
+local function settingTooltip(control, label, description, detail)
     control:HookScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         ui.tooltipTitle(L(label))
         ui.tooltipLine(L(description), 1, 1, 1, true)
+        if detail then ui.tooltipLine(L(detail), 1, 1, 1, true) end
         GameTooltip:Show()
     end)
     local function hide(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end
@@ -620,10 +621,27 @@ local function makeRow(panel, page, parent, spec, width, apply, first, last)
     local limit = spec.kind == "range" and width-390 or spec.kind == "choice" and width-364 or width-102
     local title = ui.text(row, left, 0, limit, 0, 16, spec.title)
     title:SetWordWrap(true)
-    local hint
+    local hints = {}
     if spec.hint then
-        hint = ui.text(row, left, 0, limit, 0, 13, "", ui.muted)
-        hint:SetWordWrap(true)
+        local lines = type(spec.hint) == "table" and spec.hint or { { spec.hint } }
+        for i, line in ipairs(lines) do
+            local label = ui.text(row, left, 0, limit, 0, 13, "", ui.muted)
+            label:SetWordWrap(true)
+            local mark = line[2]
+            local icon
+            if mark then
+                icon = ui.check(row, 0, 0)
+                icon:ClearAllPoints()
+                icon:SetPoint("RIGHT", label, "LEFT", -4, 0)
+                if mark == "warband" then
+                    icon:SetAtlas("warband-completed-icon", false)
+                else
+                    icon:SetDesaturated(true)
+                    icon:SetVertexColor(unpack(mark == "manual" and ui.gold or ui.completedStatus))
+                end
+            end
+            hints[i] = { label=label, text=line[1], icon=icon, warband=mark=="warband" }
+        end
     end
     local focus = ui.fill(row, 2, 1, width-4, rowHeight-2, { .99,.72,.23,.16 })
     focus:Hide()
@@ -694,6 +712,7 @@ local function makeRow(panel, page, parent, spec, width, apply, first, last)
             limit = room
         end
     end
+    if spec.tooltip then settingTooltip(row, unpack(spec.tooltip)) end
     local extra, lock, lockButton
     local right = spec.kind=="switch" and 76 or 338
     if spec.extra then
@@ -702,12 +721,17 @@ local function makeRow(panel, page, parent, spec, width, apply, first, last)
         center(extra, row, -right, "RIGHT")
     end
     if spec.lock then lock, lockButton = makeLock(row, extra, spec.lock, apply) end
-    local blockHeight, titleHeight, hintHeight
+    local blockHeight, titleHeight
     function row:refresh(clicked)
         self.available = not spec.when or not not spec.when()
         self:SetEnabled(self.available)
         self:SetAlpha(self.available and 1 or .45)
-        if extra then extra:fit(); extra:SetEnabled(self.available) end
+        if extra then
+            extra:fit()
+            local enabled = self.available and (not spec.extra.when or spec.extra.when())
+            extra:SetEnabled(enabled)
+            if spec.extra.when then extra:SetAlpha(enabled and 1 or .5) end
+        end
         if lock then lock() end
         update(clicked)
         if extra then
@@ -719,17 +743,26 @@ local function makeRow(panel, page, parent, spec, width, apply, first, last)
         local room = math.max(1, limit)
         title:SetWidth(room)
         titleHeight = math.ceil(title:GetStringHeight())
-        hintHeight = 0
-        if hint then
-            local text = spec.hint
+        blockHeight = titleHeight
+        for _, line in ipairs(hints) do
+            local hint, text = line.label, line.text
             if type(text) == "function" then text = text() end
             hint:SetText(text or "")
-            hint:SetWidth(room)
+            local size = line.icon and math.ceil(select(2, hint:GetFont()) * 1.2) or 0
+            line.inset = line.icon and size+4 or 0
+            hint:SetWidth(math.max(1, room-line.inset))
             hint:SetShown(text ~= nil and text ~= "")
-            if hint:IsShown() then hintHeight = math.ceil(hint:GetStringHeight()) end
+            if line.icon then
+                line.icon:SetSize(line.warband and size*6/7 or size, size)
+                line.icon:SetShown(hint:IsShown())
+            end
+            if hint:IsShown() then
+                line.top = blockHeight + textGap
+                line.height = math.max(size, math.ceil(hint:GetStringHeight()))
+                blockHeight = line.top + line.height
+            end
         end
-        blockHeight = titleHeight + (hintHeight>0 and textGap + hintHeight or 0)
-        self.minHeight = math.max(hintHeight>0 and detailHeight or rowHeight, blockHeight+12)
+        self.minHeight = math.max(blockHeight>titleHeight and detailHeight or rowHeight, blockHeight+12)
     end
     function row:layout(x, y, height)
         self:ClearAllPoints()
@@ -741,10 +774,13 @@ local function makeRow(panel, page, parent, spec, width, apply, first, last)
         title:ClearAllPoints()
         title:SetPoint("TOPLEFT", self, "TOPLEFT", left, -top)
         title:SetHeight(titleHeight)
-        if hint and hintHeight>0 then
-            hint:ClearAllPoints()
-            hint:SetPoint("TOPLEFT", self, "TOPLEFT", left, -top-titleHeight-textGap)
-            hint:SetHeight(hintHeight)
+        for _, line in ipairs(hints) do
+            local hint = line.label
+            if hint:IsShown() then
+                hint:ClearAllPoints()
+                hint:SetPoint("TOPLEFT", self, "TOPLEFT", left+line.inset, -top-line.top)
+                hint:SetHeight(line.height)
+            end
         end
     end
     page.rows[#page.rows+1] = row
@@ -1273,6 +1309,58 @@ local function importActions(panel, ask, refresh)
     }
 end
 
+-- A section reset and its retention change share a single confirmation.
+function ui.confirmHuntStorage(ask, limit, resetInterface)
+    if resetInterface then limit = atlas.defaultHuntLimit end
+    if not resetInterface and limit == atlas.huntLimit() then return end
+    local entries, keep = atlas.huntEntries(), limit or 0
+    local removed = {}
+    for i = keep + 1, #entries do removed[i - keep] = entries[i] end
+    if not resetInterface and #removed == 0 then
+        if limit then atlas.setHuntLimit(limit, entries) end
+        return
+    end
+    local function confirm()
+        -- New events can change the tail even if the journal is at capacity.
+        local current = atlas.huntEntries()
+        if math.max(0, #current - keep) ~= #removed then
+            return ui.confirmHuntStorage(ask, limit, resetInterface)
+        end
+        for i, entry in ipairs(removed) do
+            if current[keep + i] ~= entry then return ui.confirmHuntStorage(ask, limit, resetInterface) end
+        end
+        if not limit then return atlas.clearHuntJournal() end
+        if not atlas.setHuntLimit(limit, current) then return end
+        if resetInterface then resetInterface() end
+    end
+    local warning = L(limit and "SETTINGS_HUNT_TRIM_CONFIRM" or "SETTINGS_HUNT_CLEAR_CONFIRM", #removed)
+    if resetInterface then
+        local message = L("SETTINGS_RESTORE_SECTION_CONFIRM", L("SETTINGS_INTERFACE"))
+        if limit ~= atlas.huntLimit() then message = message .. "\n" .. L("SETTINGS_HUNT_LIMIT") .. ": " .. limit end
+        if #removed > 0 then message = message .. "\n" .. warning end
+        ask(L("SETTINGS_RESET_SECTION_CONFIRM"), message, L("SETTINGS_RESET"), confirm, "Reset")
+    else
+        ask(limit and "SETTINGS_HUNT_LIMIT" or "SETTINGS_HUNT_CLEAR", warning,
+            limit and "SETTINGS_DELETE" or "SETTINGS_CLEAR", confirm)
+    end
+end
+
+local function huntStorage(ask)
+    local items, byLimit = {}, {}
+    for i, limit in ipairs(atlas.huntLimits) do
+        items[i] = { id=limit, name=tostring(limit) }
+        byLimit[limit] = items[i]
+    end
+    local function change(limit)
+        ui.confirmHuntStorage(ask, limit)
+    end
+    local spec = choice("SETTINGS_HUNT_LIMIT", function() return byLimit[atlas.huntLimit()] end,
+        change, function() return items end)
+    spec.extra = { "SETTINGS_HUNT_CLEAR", function() change(nil) end, icon="Settings\\trash",
+        when=function() return #atlas.huntEntries() > 0 end }
+    return spec
+end
+
 local function sections(panel, ask, refresh)
     local fade = flag("windowMovementFade")
     local expedition = flag("expeditionEnabled")
@@ -1351,6 +1439,9 @@ local function sections(panel, ask, refresh)
     end, atlas.setHeaderLayout, function() return headerLayouts end)
     headerLayout.visibleChoices = #headerLayouts
     headerLayout.keywords = L("SETTINGS_SEARCH_HEADER")
+    local mountCount = switch("SETTINGS_CHARACTER_MOUNT_COUNT", "characterMountCount", false, atlas.refreshCollectionCounter)
+    mountCount.tooltip = { "SETTINGS_COLLECTION_COUNTER", "SETTINGS_CHARACTER_MOUNT_COUNT_ON", "SETTINGS_CHARACTER_MOUNT_COUNT_OFF" }
+    mountCount.keywords = L("SETTINGS_COLLECTION_COUNTER")
     local popup = switch("SETTINGS_MOUNT_COLLECTION_POPUP","rewardToast",true,function()
         if not toast() and not options.locked() then atlas.setNotificationPositionUnlocked(false) end
     end,nil,nil,{"SETTINGS_PREVIEW",atlas.previewMountNotification,icon="VisibilityOn"})
@@ -1365,6 +1456,8 @@ local function sections(panel, ask, refresh)
         atlas.setWindowMovementTransparency(50)
         atlas.setWindowScale(100)
         atlas.setHeaderLayout(0)
+        prefs().characterMountCount = nil
+        atlas.refreshCollectionCounter()
         atlas.setTreeWindowScale(100)
         ui.applyTreeFont(ui.fonts[1].id)
         ui.applyTreeFontScale(100)
@@ -1383,6 +1476,7 @@ local function sections(panel, ask, refresh)
             { name=L("SETTINGS_ADDON_WINDOW"), resetPosition=atlas.centerWindow,
               range("SETTINGS_WINDOW_SCALE",75,125,atlas.windowScale,atlas.setWindowScale,100,nil,windowHint),
               headerLayout,
+              mountCount,
               switch("SETTINGS_TRANSPARENCY_WHILE_MOVING","windowMovementFade",false,atlas.refreshWindowMovementAlpha,nil,
                   L("SETTINGS_FADE_WHILE_MOVING_HINT")),
               range("SETTINGS_TRANSPARENCY_LEVEL",0,atlas.windowMovementTransparencyMax,transparency,atlas.setWindowMovementTransparency,50,fade) },
@@ -1394,7 +1488,8 @@ local function sections(panel, ask, refresh)
               resetPosition=function() if atlas.resetHuntWindowPositions then atlas.resetHuntWindowPositions() end end,
               range("SETTINGS_WINDOW_SCALE",75,125,atlas.huntWindowScale,atlas.setHuntWindowScale,100,nil,huntWindowHint),
               choice("SETTINGS_INTERFACE_FONT",ui.selectedHuntFont,ui.applyHuntFont,font.items),
-              range("SETTINGS_FONT_SIZE",ui.fontScales[1],ui.fontScales[#ui.fontScales],ui.selectedHuntFontScale,ui.applyHuntFontScale,100) },
+              range("SETTINGS_FONT_SIZE",ui.fontScales[1],ui.fontScales[#ui.fontScales],ui.selectedHuntFontScale,ui.applyHuntFontScale,100),
+              huntStorage(ask) },
         }},
         { key="tooltips", title="SETTINGS_IN_GAME_TOOLTIPS", tile=2, groups={
             { name=L("SETTINGS_GAME_TOOLTIPS"),
@@ -1406,9 +1501,9 @@ local function sections(panel, ask, refresh)
               switch("SETTINGS_BLANK_LINE_BEFORE_THE_BLOCK","tooltipBlankLine",true,nil,tooltips) },
             { name=L("SETTINGS_GUIDES_AND_QUESTS"),
               switch("SETTINGS_AUTOMATIC_GUIDE_CHECKMARKS","guideAutoMarks",false,atlas.applyGuideAutoMarks,nil,
-                  L("SETTINGS_GUIDE_CHECKMARKS_HINT")),
+                  { {"SETTINGS_GUIDE_CHECKMARKS_HINT", "auto"}, {"SETTINGS_GUIDE_MANUAL_MARKS_HINT", "manual"} }),
               switch("SETTINGS_SHOW_WARBAND_QUEST_PROGRESS","showWarbandQuestProgress",false,atlas.refreshWarbandQuestProgress,nil,
-                  "SETTINGS_QUEST_COMPLETION_HINT") },
+                  { {"SETTINGS_QUEST_COMPLETION_HINT", "warband"} }) },
         }},
         { key="expedition", title="SETTINGS_EXPEDITION_MODE", tile=3, groups={
             { name=L("SETTINGS_PLAN_TRACKER"),
@@ -1526,6 +1621,7 @@ function atlas.makeSettings(parent)
     local reset = ui.resetButton(panel, 966, 7, function()
         local page = active
         if page and page.reset then
+            if page.key == "interface" then return ui.confirmHuntStorage(ask, nil, page.reset) end
             local message = L("SETTINGS_RESTORE_SECTION_CONFIRM", L(page.title))
             ask(L("SETTINGS_RESET_SECTION_CONFIRM"), message, L("SETTINGS_RESET"), page.reset, "Reset")
         end
@@ -1632,6 +1728,9 @@ function atlas.makeSettings(parent)
                     if group.columns then words[#words+1] = group.name end
                     if group.keywords then words[#words+1] = group.name .. " " .. group.keywords end
                     if type(spec.hint)=="string" then words[#words+1] = L(spec.hint) end
+                    if type(spec.hint)=="table" then
+                        for _, line in ipairs(spec.hint) do words[#words+1] = L(line[1]) end
+                    end
                     if spec.extra then words[#words+1] = L(spec.extra[1]) end
                     if spec.lock or spec.kind=="lock" then words[#words+1] = L("SETTINGS_SEARCH_LOCK_POSITION") end
                     for _, button in ipairs(spec.buttons or {}) do words[#words+1] = L(button[1]) end

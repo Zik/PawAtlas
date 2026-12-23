@@ -1444,14 +1444,27 @@ function atlas.classifyMountSource(mount, choice)
     else
         local tag = sourceTypes[kind]
         result = tag and sourceResult(choice, unpack(tag)) or sourceResult(choice)
+        local review = mount.sourceReview
+        if review and review.spell ~= mount.spell then review = nil end
         if barePromotion(view) then
             result.state = "unknown"
             result.unconfirmedPromotion = true
-            local review = mount.sourceReview
-            if review and review.spell == mount.spell then
+            if review then
                 local english = atlas.getLocale() == "enUS"
                 result.promotionText = english and (review.englishPromotionNote or review.englishHistory)
                     or review.promotionNote or review.history
+            end
+        end
+        -- Close only the reviewed route. A new named offer or regional shop
+        -- must not inherit the old promotion's lock.
+        if primary and result.key == "promotion" and review and review.promotionEnded then
+            local matches = result.unconfirmedPromotion
+            if review.promotionEvent then
+                matches = (view.journalSource or ""):gsub("^[^:\n]+:%s*", "") == review.promotionEvent
+            end
+            local region = review.promotionReturnRegion and GetCurrentRegion and GetCurrentRegion()
+            if matches and (not review.promotionReturnRegion or region and region ~= review.promotionReturnRegion) then
+                result.state = "unavailable"
             end
         end
     end

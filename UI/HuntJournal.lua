@@ -96,11 +96,14 @@ local function modeIcon(parent, center, isWarMode)
     end
 end
 
-local function mountInfo(id)
+function ui.huntMountName(id)
     local mount = atlas.mountByID(id)
-    if mount and mount.icon then return atlas.displayMountName(mount), mount.icon end
-    local name, _, icon = C_MountJournal.GetMountInfoByID(id)
-    return name or atlas.englishNames[id], icon
+    if not mount then
+        local name = C_MountJournal.GetMountInfoByID(id) or atlas.englishNames[id]
+        if not name then return end
+        mount = { id = id, journalName = name }
+    end
+    return ui.coloredMountName(mount)
 end
 
 local function detail(key, value, color)
@@ -122,11 +125,11 @@ local function showDetails(item)
     detail("UI_CHROMIE_TIME", modeName(entry.chromie), entry.chromie and ui.mint or ui.muted)
     GameTooltip:AddLine(" ")
     if #target.mountIDs == 1 then
-        detail("SETTINGS_MOUNT", mountInfo(target.mountID) or L("HUNT_UNKNOWN"), ui.gold)
+        detail("SETTINGS_MOUNT", ui.huntMountName(target.mountID) or L("HUNT_UNKNOWN"))
     else
         ui.tooltipLine(L("HUNT_MOUNTS"), unpack(ui.gold))
         for _, id in ipairs(target.mountIDs) do
-            local name = mountInfo(id)
+            local name = ui.huntMountName(id)
             if name then ui.tooltipLine(name, unpack(ui.paper)) end
         end
     end
@@ -237,7 +240,8 @@ local function renderRow(_, row, item, index)
         return
     end
     local character, target = not entry.manual and item.character or nil, item.target
-    local _, icon = mountInfo(target.mountID)
+    local mount = atlas.mountByID(target.mountID)
+    local icon = mount and mount.icon or select(3, C_MountJournal.GetMountInfoByID(target.mountID))
     row.art:SetTexture(icon or 134400)
     row.source:SetText(atlas.huntTargetName(target))
     row.event:SetText(item.event)
@@ -467,7 +471,7 @@ local function makeJournal(frame)
             elseif #target.mountIDs > 1 then
                 MenuUtil.CreateContextMenu(self, function(_, menu)
                     for _, id in ipairs(target.mountIDs) do
-                        local name = mountInfo(id)
+                        local name = ui.huntMountName(id) or L("HUNT_UNKNOWN")
                         menu:CreateButton(name, function()
                             if atlas.openMountCard(id) then overlay:Hide() end
                         end)

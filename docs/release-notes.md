@@ -1,21 +1,19 @@
-# PawAtlas 0.4.1
+# PawAtlas 0.4.2
 
 ## Русский
 
-- ⚔️ **Журнал охоты.** Нажми на скрещённые мечи в шапке, чтобы увидеть последние убийства редких существ и находки отряда.
-- 🎨 **Оформление.** Выбирай один из восьми вариантов шапки в настройках. Изменения видны сразу.
-- 🌱 **Семена Сна.** Попытки для семи маунтов зависят от твоего вклада в каждую грядку. Повторное открытие сундука не добавляет попытку.
-- 🎯 **Учёт попыток.** Исправили пропуски на рыбалке, при автолуте и после `/reload`.
-- 🪙 **Карточки маунтов.** Добавили подсказки для цены в золоте и недостающей суммы.
-- 🌐 **Локализация.** Интерфейс, карточки и свитки теперь используют единую систему ключей перевода.
+- ⚔️ **Журнал охоты.** В настройках можно выбрать лимит от 100 до 2 000 событий и очистить журнал.
+- 📖 **Коллекция.** Счётчик можно переключить на текущего персонажа. В древе появились подсказки с прогрессом и числом совпадений по фильтрам.
+- 🗺️ **Планнер.** Если зона не указана, над именем маунта показывается занятие или способ получения.
+- 🛡️ **Фронты.** Подсказки в Арати и на Тёмных берегах показывают, кто контролирует территорию и какая фаза сейчас у твоей фракции.
+- 💬 **Подсказки.** Убрали лишние строки у предметов, которые сразу добавляют маунта в коллекцию. Исправили статусы завершившихся акций.
 
 ---
 
 ## English
 
-- ⚔️ **Hunt Log.** Click the crossed swords in the header to see your Warband’s recent rare kills and finds.
-- 🎨 **Appearance.** Choose from eight header layouts in Settings. Changes take effect immediately.
-- 🌱 **Dreamseeds.** Attempts for seven mounts depend on your contribution to each plot. Reopening a cache doesn’t add another attempt.
-- 🎯 **Attempt tracking.** Fixed missed attempts while fishing, when using auto loot, and after `/reload`.
-- 🪙 **Mount cards.** Added tooltips for prices in gold and the amount you still need.
-- 🌐 **Localization.** The interface, mount cards, and guides now share a single set of translation keys.
+- ⚔️ **Hunt Log.** Choose how many events to keep, from 100 to 2,000, or clear the log in Settings.
+- 📖 **Collection.** Switch the counter to your current character. Collection Tree tooltips now show overall progress and how many mounts match your filters.
+- 🗺️ **Planner.** When no zone is listed, the activity or source appears above the mount’s name.
+- 🛡️ **Warfronts.** Arathi Highlands and Darkshore tooltips show who controls the zone and your faction’s current phase.
+- 💬 **Tooltips.** Removed duplicate information on items that teach mounts directly. Fixed availability for expired promotions.

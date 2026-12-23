@@ -1,5 +1,6 @@
 local _, atlas = ...
-local limit = 500
+atlas.huntLimits = { 100, 250, 500, 1000, 2000 }
+atlas.defaultHuntLimit = 500
 local entries, seen
 
 local function readable(value)
@@ -8,6 +9,20 @@ end
 
 local function positiveInteger(value)
     return readable(value) and type(value) == "number" and value > 0 and value < math.huge and value % 1 == 0
+end
+
+local function validLimit(value)
+    if not positiveInteger(value) then return false end
+    for _, limit in ipairs(atlas.huntLimits) do
+        if limit == value then return true end
+    end
+    return false
+end
+
+function atlas.huntLimit()
+    local settings = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.settings
+    local value = type(settings) == "table" and settings.huntLimit
+    return validLimit(value) and value or atlas.defaultHuntLimit
 end
 
 local function validMode(value)
@@ -25,7 +40,7 @@ local function spawnID(guid)
 end
 
 -- A saved spawn is the deduplication key across characters and reloads. Keep
--- it with the event so the index can never outlive the 500 retained entries.
+-- it with the event so the index can never outlive the retained entries.
 local function restore(row, now)
     local target = positiveInteger(row.id) and atlas.huntTarget(row.id)
     if not target or row.at > now or not validMode(row.warMode) or not validMode(row.chromie) then return end
@@ -59,6 +74,7 @@ local function journal(now)
             if saved[a].at == saved[b].at then return a < b end
             return saved[a].at > saved[b].at
         end)
+        local limit = atlas.huntLimit()
         for _, i in ipairs(indices) do
             local entry = restore(saved[i], now)
             if entry and not seen[entry.spawn] then
@@ -76,17 +92,43 @@ function atlas.huntEntries()
     return journal() or {}
 end
 
+local function changed()
+    if atlas.refreshHuntJournal then atlas.refreshHuntJournal() end
+    if atlas.refreshAccountSettings then atlas.refreshAccountSettings() end
+end
+
+local function trim(limit)
+    while #entries > limit do
+        local expired = table.remove(entries)
+        if expired.spawn then seen[expired.spawn] = nil end
+    end
+end
+
+function atlas.setHuntLimit(limit, expected)
+    if not validLimit(limit) or not journal() or (expected and entries ~= expected) then return false end
+    local account = MountAtlasAccountDB
+    if type(account.settings) ~= "table" then account.settings = {} end
+    account.settings.huntLimit = limit
+    trim(limit)
+    changed()
+    return true
+end
+
+function atlas.clearHuntJournal()
+    if not journal() or #entries == 0 then return false end
+    trim(0)
+    changed()
+    return true
+end
+
 local function insert(entry)
-    local index = 1
+    local index, limit = 1, atlas.huntLimit()
     while entries[index] and entries[index].at > entry.at do index = index + 1 end
     if index > limit then return nil, "limit" end
     table.insert(entries, index, entry)
     if entry.spawn then seen[entry.spawn] = true end
-    if #entries > limit then
-        local expired = table.remove(entries)
-        if expired.spawn then seen[expired.spawn] = nil end
-    end
-    if atlas.refreshHuntJournal then atlas.refreshHuntJournal() end
+    trim(limit)
+    changed()
     return entry
 end
 
@@ -112,7 +154,7 @@ function atlas.removeManualHuntEntry(entry)
     for index, row in ipairs(entries) do
         if row == entry then
             table.remove(entries, index)
-            if atlas.refreshHuntJournal then atlas.refreshHuntJournal() end
+            changed()
             return true
         end
     end

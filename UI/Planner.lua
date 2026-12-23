@@ -19,21 +19,12 @@ local function targetStatusLabel(state, mount)
     return ui.planStatusLabel(state, mount)
 end
 
-local function rosterIcon(parent, centerX, size)
+local function warbandIcon(parent, centerX, size)
     local icon = parent:CreateTexture(nil, "ARTWORK")
     icon:SetPoint("CENTER", parent, "LEFT", centerX, 0)
     icon:SetHeight(size)
+    ui.setWarbandIcon(icon)
     return icon
-end
-
-local function setRosterIcon(icon, character)
-    local size = icon:GetHeight()
-    if character and character.guid then
-        icon:SetWidth(size)
-        ui.setCharacterClassIcon(icon, character)
-    else
-        ui.setWarbandIcon(icon)
-    end
 end
 
 local function showExpansionTooltip(tile)
@@ -114,7 +105,7 @@ local function expansionBoard(page, openExpansion)
                 if exp.logoUV then tile.logo:SetTexCoord(unpack(exp.logoUV))
                 else tile.logo:SetTexCoord(0, 1, 0, 1) end
                 local logo = exp.id == "Other" and "Brand\\MountAtlas" or ("Expansions\\" .. (exp.logo or exp.id))
-                tile.logo:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\" .. logo .. ".tga")
+                ui.setFilteredTexture(tile.logo, "Interface\\AddOns\\PawAtlas\\Media\\" .. logo .. ".tga")
                 tile.name:SetText(exp.name)
                 tile.count:SetText(owned .. " / " .. total)
                 tile:SetEnabled(total > 0)
@@ -132,31 +123,6 @@ local function showPlanTooltip(owner, name)
     ui.setTooltipOwner(owner)
     ui.tooltipTitle(name)
     ui.showTooltip(owner)
-end
-
-local function achievementLabel(mount)
-    local function currentLabel(route)
-        if route.key == "achievement" and route.state == "current" and not route.requirement then
-            return L(atlas.labelKey(route.label))
-        end
-    end
-
-    local primary = atlas.classifyMountSource(mount)
-    if primary.state == "historical" then return end
-    local label = currentLabel(primary)
-    if label then return label end
-
-    local grant = atlas.extraDirectGrantSource(mount)
-    label = grant and currentLabel(atlas.classifyMountSource(mount, grant))
-    if label then return label end
-
-    for _, step in ipairs(mount.achievementSteps or {}) do
-        if not step.purchase then
-            return currentLabel(atlas.classifyMountSource(mount, {
-                view = { kind = "Достижение" },
-            }))
-        end
-    end
 end
 
 local function updateChoiceTint(row)
@@ -417,7 +383,8 @@ function atlas.makePlanner(parent, openMount, openExpansion)
         menu:SetShown(not menu:IsShown())
     end, 97)
     picker:SetFrameLevel(page:GetFrameLevel() + 13)
-    local pickerIcon = rosterIcon(picker, 18, 18)
+    local pickerIcon, pickerBorder = ui.squareIcon(picker, 9, 5, 18, { 0, 0, 0, 1 })
+    local pickerWarband = warbandIcon(picker, 18, 18)
     local pickerName = ui.text(picker, 36, 0, characterWidth - 70, fieldHeight, 13, "UI_ENTIRE_WARBAND")
     pickerName:SetMaxLines(1)
     pickerName:SetWordWrap(false)
@@ -517,7 +484,10 @@ function atlas.makePlanner(parent, openMount, openExpansion)
             atlas.selectPlanCharacter(nil)
         end
         pickerName:SetText(selected and selected.name or choices[1].label)
-        setRosterIcon(pickerIcon, selected)
+        pickerIcon:SetShown(selected ~= nil)
+        pickerBorder:SetShown(selected ~= nil)
+        pickerWarband:SetShown(not selected)
+        if selected then ui.setCharacterClassIcon(pickerIcon, selected, true) end
         picker.characterLabel = selected and selected.label or choices[1].label
         characterList.items = choices
     end
@@ -576,8 +546,7 @@ function atlas.makePlanner(parent, openMount, openExpansion)
         if character.guid then
             ui.setCharacterClassIcon(row.icon, character, true)
         elseif not row.warbandIcon then
-            row.warbandIcon = rosterIcon(row, 24, 24)
-            ui.setWarbandIcon(row.warbandIcon)
+            row.warbandIcon = warbandIcon(row, 24, 24)
         end
         if row.warbandIcon then row.warbandIcon:SetShown(not character.guid) end
         row.chosen = character.guid == selectedGUID
@@ -1051,7 +1020,7 @@ function atlas.makePlanner(parent, openMount, openExpansion)
         row:showHover(row.hoverOwner)
         sourceButton.hasPlanSources = mount.planRoute ~= nil or mount.kind == "Рарка" or atlas.planOpportunityProgress(mount) ~= nil
         local place, map = ui.planSourcePlace(mount, nil, atlas.eventSourceForMount(mount))
-        local subtitle = place ~= "" and place or achievementLabel(mount) or ""
+        local subtitle = place ~= "" and place or ui.planSourceLabel(mount)
         local frequency = mount.planFrequency
         if not mount.planRoute then frequency = atlas.lootFrequency(mount) end
         if frequency == "daily" or frequency == "weekly" then

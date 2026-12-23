@@ -56,6 +56,7 @@ assert(loadfile("Core/Tracking.lua"))("PawAtlas", atlas)
 assert(loadfile("Core/AttemptStages.lua"))("PawAtlas", atlas)
 loadJournal()
 assert(#atlas.huntEntries() == 0 and not MountAtlasAccountDB, "reading before login cannot replace account data")
+assert(atlas.huntLimit() == 500 and not atlas.setHuntLimit(100) and not atlas.clearHuntJournal() and not MountAtlasAccountDB)
 MountAtlasAccountDB = { settings = { chatMessages = false } }
 atlas.initializeTracking()
 atlas.initializeAttemptStages()
@@ -292,6 +293,7 @@ MountAtlasAccountDB.huntJournal = saved
 local clock = now
 now = 0
 assert(#entries() == 0 and MountAtlasAccountDB.huntJournal == saved, "an unavailable server clock cannot erase saved history")
+assert(not atlas.setHuntLimit(100) and not atlas.clearHuntJournal() and MountAtlasAccountDB.huntJournal == saved)
 now = clock
 assert(#entries() == 500 and entries()[1].spawn == recent.spawn and entries()[500].at == now - 499 * 60,
     "invalid, duplicate, sparse and unsorted saved data is normalized to the 500 newest")
@@ -327,5 +329,81 @@ do
     assert(ui.huntEventTime("yesterday", date("%H:%M", previous), now + 2 * 86400, previous) == previous)
     assert(ui.huntDate("%H:%M", previous) == date("%H:%M", previous) and latest.at == entries()[1].at)
     date, time, C_DateAndTime = oldDate, oldTime, oldCalendar
+end
+do
+    local account = MountAtlasAccountDB
+    assert(atlas.huntLimit() == 500 and not atlas.setHuntLimit(0) and not atlas.setHuntLimit(2001))
+    account.settings.huntLimit = "100"
+    assert(atlas.huntLimit() == 500 and #entries() == 500)
+    assert(atlas.setHuntLimit(1000) and #entries() == 500)
+    assert(atlas.setHuntLimit(2000))
+    local history = {}
+    for i = 1, 2001 do
+        history[i] = { id=32491, at=now-i, spawn=spawn(32491,i) }
+    end
+    account.huntJournal = history
+    loadJournal()
+    assert(#entries() == 2000 and entries()[2000].spawn == history[2000].spawn)
+    assert(atlas.addHuntEntry(3868, now) and #entries() == 2000 and entries()[2000].at == now-1999)
+    assert(atlas.setHuntLimit(250) and #entries() == 250 and entries()[250].at == now-249)
+    assert(not atlas.recordHuntTarget(targets[32491], history[249].spawn), "retained spawns stay indexed")
+    assert(atlas.recordHuntTarget(targets[32491], history[250].spawn), "trimmed spawns leave the index")
+    assert(atlas.setHuntLimit(100) and #entries() == 100)
+    rejected("limit", 3868, now - 300)
+    loadJournal()
+    assert(atlas.huntLimit() == 100 and #entries() == 100 and entries()[2].manual)
+    local stats = { [265] = 18 }
+    account.acquisitionAttempts = stats
+    local before = refreshes
+    assert(atlas.clearHuntJournal() and #entries() == 0 and not atlas.clearHuntJournal())
+    assert(refreshes == before + 1 and account.acquisitionAttempts == stats and stats[265] == 18)
+    assert(atlas.recordHuntTarget(targets[32491], history[250].spawn), "clearing also resets spawn tracking")
+    loadJournal()
+    assert(atlas.huntLimit() == 100 and #entries() == 1 and account.settings.chatMessages == false)
+end
+do
+    local env = setmetatable({ StaticPopupDialogs = {}, CLOSE = "Close" }, { __index = _G })
+    atlas.ui = {}
+    dofile("tools/test_locale_fixture.lua")(atlas)
+    setfenv(assert(loadfile("UI/Settings.lua")), env)("PawAtlas", atlas)
+    local prompts, resets, body, accept = 0, 0
+    local function ask(_, text, _, action)
+        prompts, body, accept = prompts + 1, text, action
+    end
+    local function reset() resets = resets + 1 end
+    local change = atlas.ui.confirmHuntStorage
+    change(ask, nil, reset)
+    assert(prompts == 1 and body:find("500") and atlas.huntLimit() == 100 and resets == 0)
+    accept()
+    assert(prompts == 1 and resets == 1 and atlas.huntLimit() == 500 and #entries() == 1)
+    assert(atlas.setHuntLimit(1000))
+    for i = 1, 999 do assert(atlas.recordHuntTarget(targets[32491], spawn(32491, 3000 + i))) end
+    change(ask, nil, reset)
+    assert(prompts == 2 and body:find(atlas.L("SETTINGS_HUNT_TRIM_CONFIRM", 500), 1, true))
+    assert(atlas.addHuntEntry(3868, now) and #entries() == 1000)
+    accept()
+    assert(prompts == 3 and resets == 1 and #entries() == 1000, "a different tail needs an updated warning")
+    local newest, last = entries()[1], entries()[500]
+    accept()
+    assert(prompts == 3 and resets == 2 and atlas.huntLimit() == 500 and #entries() == 500)
+    assert(entries()[1] == newest and entries()[500] == last and MountAtlasAccountDB.acquisitionAttempts[265] == 18)
+    change(ask, 250)
+    assert(prompts == 4 and #entries() == 500)
+    accept()
+    assert(#entries() == 250 and atlas.huntLimit() == 250)
+    change(ask, nil)
+    assert(prompts == 5 and #entries() == 250)
+    accept()
+    assert(#entries() == 0 and atlas.huntLimit() == 250 and resets == 2)
+    assert(atlas.setHuntLimit(1000))
+    loadJournal()
+    local clock = GetServerTime
+    GetServerTime = function() return 0 end
+    change(ask, nil, reset)
+    accept()
+    assert(resets == 2 and atlas.huntLimit() == 1000, "an unreadable journal cannot partially reset the section")
+    local unavailable = entries()
+    GetServerTime = clock
+    assert(not atlas.setHuntLimit(500, unavailable), "a newly loaded journal needs a fresh review before trimming")
 end
 print("Hunt journal tests passed")

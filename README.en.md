@@ -10,6 +10,7 @@
 - 📖 **Collection Tree** — compare progress across expansions and see which mounts you can get now.
 - ⭐ **Filters** — narrow the list by expansion, source, or Mount Journal favorites.
 - 🗺️ **Mount cards** — compare routes, vendor prices, and requirements.
+- 💬 **In-game tooltips** — hover over a creature, chest or material to see related mounts and your attempt count.
 - 📜 **Guides** — check off steps and see who in your Warband has completed each quest.
 - 🎲 **Attempts and drop rates** — track attempts automatically, check drop chances, and import compatible Rarity history.
 - ⚔️ **Hunt Log** — see how much time has passed since each rare kill or find across your Warband.

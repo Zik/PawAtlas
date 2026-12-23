@@ -86,6 +86,22 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
         assert(#search("|Hitem:60002|h[Time-Lost Proto-Drake]|h") == 0)
         atlas.mountByID = oldLookup
     end
+    do
+        local oldLookup = atlas.mountByID
+        env.C_MountJournal = { GetMountInfoByID = function(id) return atlas.englishNames[id] end }
+        for _, file in ipairs({ "Core/SourceDetails", "UI/Theme", "UI/HuntJournal" }) do
+            setfenv(assert(loadfile(file .. ".lua")), env)("PawAtlas", atlas)
+        end
+        for id in pairs(mounts) do
+            local mount = { id=id, journalName=(locale == "ruRU" and atlas.russianSearchNames or atlas.englishNames)[id] }
+            atlas.mountByID = function() return mount end
+            local color = atlas.mountDisplayQuality(id)
+            assert(atlas.ui.huntMountName(id) == atlas.qualityText(atlas.ui.inlineName(mount.journalName), color))
+            atlas.mountByID = function() end
+            assert(atlas.ui.huntMountName(id) == atlas.qualityText(atlas.ui.inlineName(atlas.englishNames[id]), color))
+        end
+        atlas.mountByID = oldLookup
+    end
     if locale == "ruRU" then
         -- JournalIndex keeps the native name instead of the Russian index on ruRU.
         atlas.russianSearchNames = nil

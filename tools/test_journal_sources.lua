@@ -589,8 +589,10 @@ do
     local function noop() end
     local methods = {
         SetScript = function(self, script, fn) self[script] = fn end,
+        GetScript = function(self, script) return rawget(self, script) end,
         GetFrameLevel = function() return 1 end,
         IsVisible = function(self) return self.shown end,
+        IsMouseOver = function(self) return self.mouseOver end,
         IsForbidden = function() return false end,
         Show = function(self) self.shown = true end,
         Hide = function(self)
@@ -615,8 +617,13 @@ do
     function container:EnumerateValidItems() return ipairs(slots) end
     container:Hide()
     local changes, linked, shift, nextFrame = 0, nil, false, nil
+    local tooltip = {
+        IsOwned = function(self, owner) return self.owner == owner end,
+        IsShown = function(self) return self.shown end,
+        Hide = function(self) self.shown, self.owner = false, nil end,
+    }
     local env = setmetatable({
-        CreateFrame = frame, CreateColor = noop, GameTooltip = { IsOwned = noop },
+        CreateFrame = frame, CreateColor = noop, GameTooltip = tooltip,
         NUM_TOTAL_BAG_FRAMES = 5, IsShiftKeyDown = function() return shift end,
         ContainerFrameUtil_EnumerateContainerFrames = function() return ipairs({ container }) end,
         C_Container = { GetContainerItemID = function(_, slot) return items[slot] end },
@@ -624,11 +631,54 @@ do
         ToggleAllBags = function() changes = changes + 1; container.shown = not container.shown end,
     }, { __index = _G })
     local probe = {
-        ui = { icon = frame, reduceMotion = true, stopTransition = noop, journalShareHint = { hideFor = noop } },
+        ui = {
+            icon = frame, reduceMotion = true, stopTransition = noop,
+            mint = {}, gold = {}, muted = {}, journalShareHint = { showFor = noop, hideFor = noop },
+            setTooltipOwner = function(owner) tooltip.owner, tooltip.lines = owner, {} end,
+            tooltipTitle = noop,
+            tooltipLine = function(line) tooltip.lines[line] = true end,
+            showTooltip = function() tooltip.shown = true end,
+        },
+        L = function(key) return key end,
+        dataName = function(stage) return tostring(stage.item) end,
+        sourceGuideText = function(_, text) return text end,
+        hasBagItem = function(item) return item == items[1] or item == items[2] end,
         cancelPendingLink = noop, linkItem = function(item) linked = item end,
     }
     setfenv(assert(loadfile("UI/Inventory.lua")), env)("PawAtlas", probe)
     setfenv(assert(loadfile("UI/CardDetails.lua")), env)("PawAtlas", probe)
+    do
+        -- The Stonevault reward quest also has a waypoint in the guide.
+        local opened, marked, shared
+        local mount = { id = 2119, spell = 442358 }
+        local guideData = setmetatable({ mountGuides = {} }, { __index = atlas })
+        assert(loadfile("Data/RecentMountGuides.lua"))("PawAtlas", guideData)
+        probe.mountGuides = guideData.mountGuides
+        probe.mountGuidePoints = function(m) return probe.mountGuides[m.id].points end
+        probe.openSourceReference = function(link) opened = link end
+        probe.linkSource = function(link) shared = link end
+        probe.ui.waypointAction = function(_, point) marked = point end
+        probe.ui.sourceLinkText = atlas.ui.sourceLinkText
+        probe.ui.place = function(widget) return widget end
+        probe.ui.text, probe.ui.fill, probe.ui.rule = frame, frame, {}
+        probe.ui.squareIcon = function() return frame(), frame() end
+        probe.ui.criteriaProgressBar, probe.bindMountPreviewCursor = frame, noop
+        env.TooltipDataProcessor, env.Enum = { AddTooltipPostCall = noop }, { TooltipDataType = { Item = 0 } }
+        function card:GetWidth() return 700 end
+        local panel = probe.cardDetails(card, noop, noop)
+        panel.mount, panel.directQuestReward = mount, assert(atlas.questMountRewards[mount.id])
+        local owner, link = frame(), "quest:84025:0"
+        panel:bindSourceLinks(owner)
+        owner:OnHyperlinkClick(link, "[Repurposed, Restored]", "LeftButton")
+        assert(opened == link and not marked, "the card opens the quest even when the guide has a waypoint")
+        opened, shift = nil, true
+        owner:OnHyperlinkClick(link, "[Repurposed, Restored]", "LeftButton")
+        assert(shared == link and not marked and not opened, "Shift-click only shares the quest")
+        shift, owner.guideMount = false, mount
+        panel:bindSourceLinks(owner, true)
+        owner:OnHyperlinkClick(link, "[Repurposed, Restored]", "LeftButton")
+        assert(marked and marked.npc == 213875 and not opened, "the guide still navigates to Speaker Jurlax")
+    end
     local egg, hatching = probe.ui.heldItemBadge(card, bags), probe.ui.heldItemBadge(card, bags)
     egg.stage, hatching.stage = { item = items[1] }, { item = items[2] }
     egg:Show()
@@ -807,6 +857,53 @@ do
         assert(bags.flash.slot == slots[1] and not bags.flash.native, "fall back to the regular glow when native flash is unavailable")
         egg:OnClick("LeftButton")
     end
+
+    local function expectMissing(expected)
+        local lines = tooltip.lines
+        assert(tooltip.shown and tooltip.owner == egg and lines.SETTINGS_TOGGLE_ADDON_HINT,
+            "the bag tooltip keeps its click action")
+        equal(lines.UI_ITEM_SLOT_NOT_FOUND == true, expected, "the failed highlight has a status")
+        equal(lines.UI_ITEM_SLOT_HINT == true, expected, "the failed highlight has a filter and scrolling hint")
+    end
+    local function exhaustHiddenSlot(hoverDuringClick, removed)
+        slots[1].y = 240
+        egg.mouseOver = hoverDuringClick
+        egg:OnClick("LeftButton")
+        assert(backpack.shown and bags.pending, "a hidden slot starts the usual retries")
+        if not hoverDuringClick then
+            egg:OnEnter()
+            expectMissing(false)
+        end
+        local original = items[1]
+        if removed then items[1] = nil end
+        for _ = 1, 8 do
+            if not bags.pending then break end
+            nextFrame()
+        end
+        assert(not bags.pending and not bags.active, "the retries finish without highlighting")
+        expectMissing(not removed)
+        items[1] = original
+        egg.mouseOver = nil
+    end
+    exhaustHiddenSlot(true)
+    slots[1].y = 120
+    next(bags.visible):OnUpdate(.2)
+    expectMissing(false)
+    egg:OnClick("LeftButton")
+    exhaustHiddenSlot()
+    backpack:Hide()
+    next(bags.visible):OnUpdate(.2)
+    expectMissing(false)
+    exhaustHiddenSlot()
+    egg:setItem({}, hatching.stage)
+    expectMissing(false)
+    egg:setItem({}, { item = items[1] })
+    egg:OnClick("LeftButton")
+    exhaustHiddenSlot(false, true) -- Consumed while waiting for the inventory layout.
+    egg:OnLeave()
+    slots[1].y = 120
+    backpack:Hide()
+    next(bags.visible):OnUpdate(.2)
     env.Baganator = nil
 
     local function expectSlot(window, button)
@@ -1525,7 +1622,9 @@ C_MountJournal = {
         journalCalls.info = journalCalls.info + 1
         journalCalls.lastID = id
         local entry = entries[id]
-        if entry then return entry.name, entry.spell, nil, false, true, entry.category, false, false, nil, false, entry.collected, id end
+        if entry then
+            return entry.name, entry.spell, nil, false, true, entry.category, false, false, nil, entry.hidden, entry.collected, id
+        end
     end,
     GetMountInfoExtraByID = function(id)
         journalCalls.extra = journalCalls.extra + 1
@@ -2109,6 +2208,12 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
             if not sample then error("collector unavailable") end
             return sample[1], 0.6, sample[2], sample[3]
         end }
+        local blue = "|TInterface\\AddOns\\PawAtlas\\Media\\Controls\\Alliance.tga:16:16|t\194\160"
+        local red = "|TInterface\\AddOns\\PawAtlas\\Media\\Controls\\Horde.tga:16:16|t\194\160"
+        equal(atlas.warfrontLabel("Alliance", atlas.L("UI_ALLIANCE_CONTROL")),
+            blue .. atlas.L("UI_ALLIANCE_CONTROL"), "Alliance owner crest")
+        equal(atlas.warfrontLabel("Horde", atlas.L("UI_HORDE_CONTROL")),
+            red .. atlas.L("UI_HORDE_CONTROL"), "Horde owner crest")
         for _, pair in ipairs({ { 11, 116 }, { 118, 117 } }) do
             local horde, alliance = unpack(pair)
             states = { [horde] = { 1, nil, now - 60 } }
@@ -2133,6 +2238,32 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
             equal(info.remaining, 240, "the Alliance collector supplies its own timer")
             states[alliance] = { 3 }
             equal(atlas.warfrontRotationInfo(horde), nil, "conflicting control at a swap")
+            states[horde], states[alliance] = { 1 }, { 2, now + 240 }
+            equal(atlas.warfrontRotationInfo(horde), nil, "two live attackers cannot confirm a front")
+            states[horde] = { 4, now - 60, now - 61 }
+            info = atlas.warfrontRotationInfo(horde)
+            equal(info.owner, "Horde", "expired Horde data does not mask an Alliance siege")
+            equal(info.remaining, 240, "the current siege supplies the deadline")
+            equal(atlas.warfrontPhaseText(info, "Alliance"), blue .. atlas.L("UI_ALLIANCE_SIEGE"), "attacking player")
+            equal(atlas.warfrontPhaseText(info, "Horde"), atlas.L("UI_WARFRONT_PATROL") .. " · "
+                .. blue .. atlas.L("UI_ALLIANCE_SIEGE"), "defending player")
+            states[horde], states[alliance] = { 2, now + 120 }, { 4, now - 20 }
+            info = atlas.warfrontRotationInfo(horde)
+            equal(info.remaining, 120, "an expired Alliance snapshot is ignored")
+            equal(atlas.warfrontPhaseText(info, "Alliance"), atlas.L("UI_WARFRONT_PATROL") .. " · "
+                .. red .. atlas.L("UI_HORDE_SIEGE"), "Alliance patrol during a Horde siege")
+            equal(atlas.warfrontPhaseText(info, "Horde"), red .. atlas.L("UI_HORDE_SIEGE"), "Horde attacker")
+            states[horde] = { 1 }
+            equal(atlas.warfrontPhaseText(atlas.warfrontRotationInfo(horde), "Horde"),
+                red .. atlas.L("UI_HORDE_CONTRIBUTING"), "Horde contributions")
+            states[horde], states[alliance] = nil, { 1 }
+            equal(atlas.warfrontPhaseText(atlas.warfrontRotationInfo(horde), "Alliance"),
+                blue .. atlas.L("UI_ALLIANCE_CONTRIBUTING"), "Alliance contributions without the Horde collector")
+            states[alliance] = { 3, now + 60 }
+            info = atlas.warfrontRotationInfo(horde)
+            equal(atlas.warfrontPhaseText(info, "Alliance"), atlas.L("UI_WARFRONT_PATROL"), "known patrol only")
+            equal(info.remaining, nil, "a defender's timer does not predict the attacker's deadline")
+            states[alliance] = nil
         end
         for _, sample in ipairs({ { 0 }, { hidden }, { 2, now }, { 1, nil, now + 1 } }) do
             states[11] = sample
@@ -3542,6 +3673,29 @@ equal(atlas.ui.waypointGroupSize(testPoints), 2, "the waypoint action counts dis
 local previousTomTom = TomTom
 TomTom = nil
 assert(loadfile("UI/PlannerSources.lua"))("PawAtlas", atlas)
+do
+    local originalLanguage = language
+    local function checkLabel(mount, key)
+        equal(atlas.ui.planSourceLabel(mount), atlas.L(key), "planner subtitle " .. mount.id .. " " .. language)
+    end
+    for _, locale in ipairs({ "ruRU", "enUS" }) do
+        language = locale
+        local vendor = locale == "ruRU" and "Торговец: Чель Щербинка|nРежим: Изобилие"
+            or "Vendor: Chel the Chip|nFeature: Abundance"
+        checkLabel({ id = 2693, spell = 1251433, kind = "Торговец", journalSourceRaw = vendor }, "UI_ABUNDANCE")
+        checkLabel({ id = 2772, spell = 1261348, kind = "Торговец", journalSourceRaw = vendor }, "UI_ABUNDANCE")
+        checkLabel(assert(atlas.mountByID(2779)), "UI_BROKEN_THRONE")
+        checkLabel(assert(atlas.mountByID(2961)), "UI_BROKEN_THRONE")
+        checkLabel({ id = 2964, spell = 1287357, kind = "Добыча" }, "UI_DAGGERSPINE_POINT")
+        checkLabel(assert(atlas.mountByID(1645)), "UI_DREAMSURGE")
+        checkLabel({ id = 1635, spell = 374196, kind = "Событие" }, "UI_GRAND_HUNT")
+        checkLabel({ id = 2779, spell = 0, kind = "Добыча" }, "UI_LOOT")
+        checkLabel({ id = 999991, kind = "Квест" }, "SOURCE_QUEST_LABEL")
+        checkLabel({ id = 999992, kind = "Достижение" }, "UI_ACHIEVEMENT")
+        checkLabel({ id = 999993, kind = "Добыча", achievementSteps = { {} } }, "UI_ACHIEVEMENT")
+    end
+    language = originalLanguage
+end
 equal(atlas.ui.planWaypointReason(true), "Для нескольких меток нужен TomTom",
     "the planner explains a missing TomTom even with usable points")
 equal(atlas.ui.waypointAction({}, testPoints[1], testPoints, "RightButton"), nil,
@@ -4955,6 +5109,13 @@ do
     end
     timers = { [6991] = 125, [6989] = 0 }
     local kyrian = atlas.mawAssault()
+    local sigilSize = ":16:16:0:0:64:64:5:59:5:59|t\194\160"
+    equal(atlas.covenantLabel(kyrian, kyrian.title), "|TInterface\\Icons\\UI_Sigil_Kyrian" .. sigilSize
+        .. (kyrian.title or kyrian.name), "keep the native assault title with its own sigil")
+    local required = atlas.covenantLabel(4)
+    equal(required, "|TInterface\\Icons\\UI_Sigil_Necrolord" .. sigilSize .. atlas.covenantName(4),
+        "the required covenant can differ from the active assault")
+    equal(atlas.covenantLabel(4, required), required, "one sigil per covenant")
     equal(kyrian.atlas, "kyrianassaults-64x64", "use the live attacker even for another covenant's chest")
     equal(kyrian.description, "Cocyrus", "native map description")
     timers[6990] = 1
@@ -5084,6 +5245,7 @@ do
     equal(atlas.collection, initialCollection, "idle refresh preserves snapshot identity")
 
     local collected = atlas.collection.collected
+    local characterCollected, catalogTotal = atlas.collection.characterCollected, atlas.collection.total
     local expansionCollected = atlas.collection.expansions.Other.collected
     journalEvent("NEW_MOUNT_ADDED", id)
     journalEvent("NEW_MOUNT_ADDED", id)
@@ -5092,6 +5254,7 @@ do
     equal(journalCalls.info, infoCalls + 1, "acquisition reads one mount")
     equal(journalCalls.lastID, id, "acquisition uses the event's mount ID")
     equal(atlas.collection.collected, collected, "stale ownership cannot increase totals")
+    equal(atlas.collection.characterCollected, characterCollected, "stale ownership cannot increase the character count")
     equal(notifications, 0, "stale ownership does not refresh the UI")
     entries[id].collected = true
     flush(.25)
@@ -5100,6 +5263,8 @@ do
     equal(journalCalls.extra, extraCalls, "acquisition keeps the original resolved source")
     equal(atlas.collection.byID[id], true, "acquisition updates the collection even while the UI is hidden")
     equal(atlas.collection.collected, collected + 1, "collection total increases once")
+    equal(atlas.collection.characterCollected, characterCollected + 1, "visible acquisition increases the character count once")
+    equal(atlas.collection.total, catalogTotal, "learning a listed mount keeps the catalog total")
     equal(atlas.collection.expansions.Other.collected, expansionCollected + 1, "expansion total increases once")
     assert(atlas.collection ~= initialCollection, "ownership change publishes a new snapshot identity")
     equal(atlas.journalSourceRevision, sourceRevision, "acquisition keeps resolved source caches intact")
@@ -5116,23 +5281,39 @@ do
     equal(atlas.mountByID(newID), nil, "unconfirmed placeholder remains filtered")
     equal(journalCalls.extra, extraCalls, "the placeholder is filtered before reading extra info")
     entries[newID].collected = true
+    infoCalls = journalCalls.info
     flush(.25)
     assert(atlas.mountByID(newID), "confirmed acquisition can expose a previously filtered mount")
     equal(journalCalls.extra, extraCalls + 1, "the collected placeholder has its extra info indexed")
     equal(atlas.collection.total, total + 1, "new mount updates membership by ID")
     equal(atlas.collection.collected, collected + 2, "new mount counts once")
+    equal(atlas.collection.characterCollected, characterCollected + 1, "ownership outside the native list does not change its count")
     assert(atlas.journalSourceRevision > sourceRevision, "new catalog membership invalidates source caches")
-    equal(journalCalls.list, listCalls, "new membership from acquisition still avoids a full scan")
+    equal(journalCalls.list, listCalls + 1, "new IDs verify native membership")
+    equal(journalCalls.info, infoCalls + 1, "membership check only samples the new mount")
+    flush(.25)
+    equal(atlas.collection.characterCollected, characterCollected + 1, "an absent ID is still excluded after the retry")
+    equal(journalCalls.list, listCalls + 2, "one deferred membership lookup")
+    equal(journalCalls.info, infoCalls + 2, "the retry only samples the new mount")
+    equal(#timers, 0, "delayed membership does not start a polling loop")
+    ids[#ids + 1] = newID
+    journalEvent("MOUNT_JOURNAL_SEARCH_UPDATED")
+    flush(.25)
+    equal(atlas.collection.characterCollected, characterCollected + 2, "a later journal notification confirms membership")
+    equal(journalCalls.list, listCalls + 3, "the notification rechecks the list once")
+    equal(journalCalls.info, infoCalls + 3, "only the newly listed ID is sampled")
+    table.remove(ids)
 
     entries[id].collected = false
     journalEvent("COMPANION_UNLEARNED", "CRITTER")
     equal(#timers, 0, "pet removal does not affect mount ownership")
     journalEvent("COMPANION_UNLEARNED", "MOUNT")
     flush(0)
-    equal(journalCalls.list, listCalls + 1, "mount removal invalidates the catalog")
+    equal(journalCalls.list, listCalls + 4, "mount removal invalidates the catalog")
     equal(atlas.collection.byID[id], false, "mount removal refreshes ownership")
     equal(atlas.collection.collected, collected + 1, "mount removal reduces the collected total")
-    equal(notifications, 3, "only visible changes notify consumers")
+    equal(atlas.collection.characterCollected, characterCollected, "rescanning removes entries absent from the native view")
+    equal(notifications, 4, "only visible changes notify consumers")
 
     sourceRevision = atlas.journalSourceRevision
     entries[newID].collected = false
@@ -5176,8 +5357,10 @@ do
     add(2186, 12, nil, atlas.unreleasedMounts[2186])
     entries[2186].name = "Reviewed unreleased mount"
     extraCalls = journalCalls.extra
+    local nativeCollected = atlas.collection.characterCollected
     atlas.syncJournal()
     equal(atlas.mountByID(222), nil, "ownership cannot turn a movement ability into a mount")
+    equal(atlas.collection.characterCollected, nativeCollected + 1, "the native count includes entries outside PawAtlas")
     equal(atlas.mountByID(2186), nil, "unreleased mount waits for a current source")
     equal(journalCalls.extra, extraCalls + 1, "only the source-dependent exclusion reads extra info")
     entries[2186].source = "Vendor: New source"
@@ -5241,6 +5424,70 @@ do
     C_Timer, atlas.onJournalChanged = nil, nil
 end
 do
+    local secret, oldIsSecret, oldTimer = {}, issecretvalue, C_Timer
+    local callbacks = {}
+    issecretvalue = function(value) return value == secret end
+    C_Timer = { After = function(delay, callback)
+        equal(delay, .25, "unknown visibility is retried once")
+        callbacks[#callbacks + 1] = callback
+    end }
+    local visible, total = atlas.collection.characterCollected, atlas.collection.total
+    local lateVisible, stillUnknown = 990004, 990005
+    add(lateVisible, 1, "")
+    add(stillUnknown, 1, "")
+    entries[lateVisible].hidden, entries[stillUnknown].hidden = secret, secret
+    entries[lateVisible].collected, entries[stillUnknown].collected = true, true
+    assert(atlas.syncJournal(), "secret visibility does not delay catalog publication")
+    equal(atlas.collection.characterCollected, visible, "unknown visibility does not raise the character count")
+    equal(atlas.collection.total, total + 2, "the catalog counts both mounts regardless of visibility")
+    equal(#callbacks, 1, "visibility retries are batched")
+    entries[lateVisible].hidden = false
+    local lists, reads = journalCalls.list, journalCalls.info
+    table.remove(callbacks, 1)()
+    equal(atlas.collection.characterCollected, visible + 1, "late visibility updates the character count")
+    equal(atlas.collection.total, total + 2, "late visibility does not change the catalog total")
+    equal(journalCalls.list, lists, "visibility retries do not reload membership")
+    equal(journalCalls.info, reads + 2, "only unknown visibility is retried")
+    equal(#callbacks, 0, "persistently secret visibility cannot loop")
+    entries[stillUnknown].hidden = false
+    journalEvent("PLAYER_REGEN_ENABLED")
+    table.remove(callbacks, 1)()
+    equal(atlas.collection.characterCollected, visible + 2, "leaving combat resolves late visibility")
+    equal(atlas.collection.total, total + 2, "leaving combat keeps the same catalog total")
+    equal(journalCalls.info, reads + 3, "only the still-unknown slot gets a second read")
+    equal(#callbacks, 0, "a completed retry leaves no timers")
+    entries[lateVisible].collected, entries[stillUnknown].collected = false, false
+    table.remove(ids)
+    table.remove(ids)
+    issecretvalue, C_Timer = oldIsSecret, oldTimer
+    atlas.syncJournal()
+end
+do
+    local id = 90002
+    local entry = entries[id]
+    local snapshot = {}
+    for key, value in pairs(atlas.collection) do snapshot[key] = value end
+    entry.collected = true
+    assert(atlas.syncJournal(), "learning a visible mount publishes new totals")
+    equal(atlas.collection.characterCollected, snapshot.characterCollected + 1, "the character sees the learned mount")
+    equal(atlas.collection.total, snapshot.total, "learning alone keeps the catalog total")
+    entry.hidden = true
+    assert(atlas.syncJournal(), "visibility changes publish a new snapshot without ownership changes")
+    equal(atlas.collection.characterCollected, snapshot.characterCollected, "the native view excludes the hidden mount")
+    equal(atlas.collection.hiddenCollected, snapshot.hiddenCollected + 1, "the hidden mount appears in the breakdown")
+    equal(atlas.collection.collected, snapshot.collected + 1, "hidden mount still counts toward the account")
+    equal(atlas.collection.total, snapshot.total, "visibility does not remove a catalog entry")
+    local secret, oldIsSecret = {}, issecretvalue
+    issecretvalue = function(value) return value == secret end
+    entry.hidden, entry.collected = secret, nil
+    assert(not atlas.syncJournal(), "partial data retains the last complete visibility and ownership")
+    equal(atlas.collection.hiddenCollected, snapshot.hiddenCollected + 1, "unreadable visibility cannot reveal the hidden mount")
+    entry.hidden, entry.collected, issecretvalue = nil, false, oldIsSecret
+    assert(atlas.syncJournal(), "a readable visibility and ownership change updates the totals")
+    equal(atlas.collection.total, snapshot.total, "the catalog total stays fixed when visibility returns")
+    equal(atlas.collection.hiddenCollected, snapshot.hiddenCollected, "the hidden count is restored")
+end
+do
     local tiger = assert(atlas.mountByID(32), "Bengal Tiger is visible even outside GetMountIDs")
     local strider = assert(atlas.mountByID(61), "historical mechanostrider is visible without journal data")
     local total = atlas.collection.total
@@ -5266,11 +5513,23 @@ do
     equal(atlas.collection.byID[32], true, "the exact live Tiger can be collected")
     equal(atlas.collection.total, total, "journal and archive contribute a single entry per mount")
 
-    add(61, 3, "Vendor: A different mount", 990061)
+    add(61, 3, "Vendor: An archive mount", strider.spell)
+    entries[61].collected = true
+    atlas.syncJournal()
+    local beforeCollected = atlas.collection.characterCollected
+    local secret, oldIsSecret = {}, issecretvalue
+    issecretvalue = function(value) return value == secret end
+    entries[61] = { name = "Replacement mount", spell = 990061, category = 3, source = "", hidden = secret }
     atlas.syncJournal()
     local replacement = assert(atlas.mountByID(61))
     equal(replacement.spell, 990061, "a reused historical ID follows the native spell")
     assert(not replacement.unavailable and not replacement.availability, "an unrelated mount cannot inherit a unique history")
+    equal(atlas.collection.characterCollected, beforeCollected - 1, "a replacement spell cannot inherit the old native ownership")
+    entries[61].hidden = false
+    atlas.syncJournal()
+    equal(atlas.collection.characterCollected, beforeCollected - 1, "learning visibility cannot restore the old spell's ownership")
+    entries[61].collected, issecretvalue = false, oldIsSecret
+    atlas.syncJournal()
     assert(not atlas.mountByID(57).availability, "the normal Green Mechanostrider keeps its vendor route")
 end
 do
@@ -5686,6 +5945,7 @@ do
     local reviewedIDs = { 1517, 1579, 1602, 1946, 2232, 2255, 2262, 2478, 2612, 2832, 2837, 2838, 2843, 2849,
         2914, 2949, 2951, 3044 }
     local regional = { [2255] = true, [2612] = true, [2949] = true, [2951] = true, [3044] = true }
+    local uncertain = { [1579] = true, [1946] = true, [2849] = true }
     for _, id in ipairs(reviewedIDs) do add(id, 8, "Промоакция:", atlas.legacySources[id].spell) end
     local originalOffer, originalRegion = atlas.tradingPostOffer, GetCurrentRegion
     for _, locale in ipairs({ "ruRU", "enUS" }) do
@@ -5727,14 +5987,40 @@ do
             local body = locale == "enUS" and (info.englishHistory or info.englishPromotionNote)
                 or info.history or info.promotionNote
             local route = atlas.mountSourceChoices(mount)[1].classification
-            equal(route.state, "unknown", "a past offer or teaching item is not a live acquisition " .. id)
+            equal(route.state, uncertain[id] and "unknown" or "unavailable", "reviewed promotion status " .. id)
+            equal(route.key, "promotion", "the closed offer keeps its source filter " .. id)
             assert(not mount.unavailable and body and body ~= "")
             equal(atlas.ui.compactSourceBody(mount.journalSource, route), body, "the promotion is explained on the card " .. id)
             if info.history then equal(atlas.ui.sourceHistory(mount), body, "history is available with other routes " .. id) end
         end
+        local hawk = atlas.mountByID(2914)
+        local review = hawk.sourceReview
+        equal(classify({ kind = "Акция", spell = review.spell + 1, sourceReview = review,
+            journalSource = title }).state, "unknown", "a different spell cannot inherit a closed promotion")
+        equal(classify({ kind = "Акция", spell = review.spell, sourceReview = review,
+            journalSource = title .. ": New offer" }).state, "current", "a named replacement supersedes a closed giveaway")
+        for _, id in ipairs({959, 960, 2984}) do
+            local info = atlas.legacySources[id]
+            local mount = { id = id, kind = "Акция", spell = info.spell, sourceReview = info,
+                journalSource = id == 2984 and title .. ": BlizzCon 2026" or "Blizzcon 2017" }
+            equal(classify(mount).state, "unavailable", "closed BlizzCon bundle " .. id)
+            mount.journalSource = title .. ": New offer"
+            equal(classify(mount).state, "current", "a newer event has independent availability " .. id)
+        end
+        local function regionalReturns(expected)
+            for _, id in ipairs({2199, 2203}) do
+                local info = atlas.legacySources[id]
+                equal(classify({ id = id, kind = "Акция", spell = info.spell, sourceReview = info,
+                    journalSource = title }).state, expected, "regional promotion return " .. id)
+            end
+        end
+        regionalReturns("unavailable")
         local noReview = classify({ kind = "Акция", journalSourceRaw = title })
         equal(atlas.ui.compactSourceBody(title, noReview), atlas.L("SOURCE_SOURCE_UNKNOWN"), "an unreviewed heading has no method")
         atlas.tradingPostOffer = function() return { bonus = true } end
+        local replacement = atlas.mountSourceChoices(hawk)
+        equal(#replacement, 1, "a live offer replaces the closed promotion")
+        equal(replacement[1].classification.state, "current", "a new offer unlocks the hawk")
         local active = atlas.mountSourceChoices(unspecified)
         equal(#active, 1, "the current bonus takes the place of an empty promotion heading")
         equal(active[1].classification.key, "progress", "show the traveler's log reward as the primary route")
@@ -5743,12 +6029,14 @@ do
         equal(classify(confirmed).state, "current", "verified Hearthstone reward remains available")
         assert(confirmed.journalSourceOverride:find("Hearthstone", 1, true))
         GetCurrentRegion = function() return 5 end
+        regionalReturns("unknown")
         for id in pairs(regional) do atlas.mountByID(id).indexed = false end
         atlas.syncJournal()
         for id in pairs(regional) do
             local mount = atlas.mountByID(id)
             local choice = atlas.mountSourceChoices(mount)[1]
             equal(choice.classification.key, "purchase", "mainland China store or player trade " .. id)
+            equal(choice.classification.state, "current", "the regional purchase remains open " .. id)
             local details = atlas.journalSourceDetails[id]
             equal(mount.journalSourceOverride, locale == "enUS" and details.englishSource or details.source,
                 "mainland China buying instructions in the active locale " .. id)

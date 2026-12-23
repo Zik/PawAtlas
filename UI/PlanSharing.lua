@@ -1,6 +1,18 @@
 local _, atlas = ...
 local ui, L = atlas.ui, atlas.L
 
+local function hideTooltip(self)
+    if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+end
+
+local function showMountName(self)
+    local name = self:GetParent().name
+    local r, g, b = name:GetTextColor()
+    GameTooltip:SetOwner(self, "ANCHOR_TOP")
+    ui.tooltipTitle(name:GetText(), r, g, b, 1, true)
+    GameTooltip:Show()
+end
+
 local function makeSkipHint(parent, caption, top, width)
     local row = ui.place(CreateFrame("Frame", nil, parent), parent, 0, top, width, 20)
     row:EnableMouse(true)
@@ -14,9 +26,6 @@ local function makeSkipHint(parent, caption, top, width)
     fade:SetDuration(.12)
     fade:SetSmoothing("OUT")
 
-    local function hideTooltip(self)
-        if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
-    end
     row:SetScript("OnEnter", function(self)
         if not self.reasons then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
@@ -81,7 +90,15 @@ function atlas.makePlanSharing(parent, changed)
         row.icon:SetTexCoord(.08, .92, .08, .92)
         row.name = ui.text(row, 39, 0, leftWidth - 51, 31, 14, "", ui.paper)
         row.name.atlasGameText = true
+        row.name:SetWordWrap(false)
         row.name:SetMaxLines(1)
+        local target = ui.textTarget(row.name)
+        target:EnableMouseWheel(true)
+        target:SetScript("OnMouseWheel", list:GetScript("OnMouseWheel"))
+        target:SetScript("OnEnter", showMountName)
+        target:SetScript("OnLeave", hideTooltip)
+        target:SetScript("OnHide", hideTooltip)
+        row.nameTarget = target
     end
     function list:render(row, id)
         local mount = atlas.mountByID(id)
@@ -92,6 +109,11 @@ function atlas.makePlanSharing(parent, changed)
         if not r then r, g, b = unpack(ui.paper) end
         row.rim:SetColorTexture(r, g, b, .75)
         row.name:SetTextColor(r, g, b)
+        local clipped = row.name:IsTruncated() or row.name:GetUnboundedStringWidth() > row.name:GetWidth()
+        row.nameTarget:updateBounds(clipped)
+        if clipped and GameTooltip:IsOwned(row.nameTarget) and GameTooltip:IsShown() then
+            showMountName(row.nameTarget)
+        end
     end
     local empty = ui.text(sharing, inset, 188, leftWidth, 30, 15, L("UI_PLANNED", 0), ui.muted)
     empty:SetJustifyH("CENTER")

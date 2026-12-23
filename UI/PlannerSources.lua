@@ -29,6 +29,34 @@ function ui.planSourcePlace(mount, point, source)
     return name or "", map
 end
 
+-- Used only when there is no location. A descriptive label is not a map link.
+function ui.planSourceLabel(mount)
+    local primary = atlas.classifyMountSource(mount)
+    if primary.state == "historical" then return L("UI_UNAVAILABLE") end
+    local function achievement(route)
+        return route.key == "achievement" and route.state == "current" and not route.requirement
+    end
+    if achievement(primary) then return L("UI_ACHIEVEMENT") end
+    local grant = atlas.extraDirectGrantSource(mount)
+    if grant and achievement(atlas.classifyMountSource(mount, grant)) then return L("UI_ACHIEVEMENT") end
+    for _, step in ipairs(mount.achievementSteps or {}) do
+        if not step.purchase then return L("UI_ACHIEVEMENT") end
+    end
+
+    local choice = { classification = primary }
+    if primary.subtype == "Торговец" and (atlas.journalVendorRoutes[mount.id]
+        or mount.reviewedVendorOffer and mount.reviewedVendorOffer.waypointRoute) then
+        local vendors = atlas.vendorSources(mount)
+        if vendors and #vendors == 1 then choice.vendor = vendors[1] end
+    end
+    local key = atlas.sourceWindowKey(mount, choice)
+    local activity = key == "ritualSite" and ui.ritualSites[atlas.sourceWindows[mount.id].entrance]
+        or ui.rotationTitles[key]
+    if activity then return L(activity) end
+    local label = ui.sourceAppearance(primary)
+    return L(label == "UI_QUEST" and "SOURCE_QUEST_LABEL" or label)
+end
+
 local function complete(state) return state == "attempt" or state == "boss" end
 local located = atlas.hasSourceCoordinates
 
@@ -239,7 +267,7 @@ function atlas.makePlannerSources(parent)
         row.stripe = row:CreateTexture(nil, "BACKGROUND")
         row.stripe:SetAllPoints()
         row.stripe:SetColorTexture(.55, .68, .76, .075)
-        row.icon = ui.icon(row, 4, 8, 24, "Unknown")
+        row.icon = ui.squareIcon(row, 4, 8, 24, { 0, 0, 0, 1 })
         row.name = ui.text(row, 36, 1, 205, 20, 13, "")
         row.name.atlasGameText = true
         row.name:SetMaxLines(1)
@@ -288,7 +316,7 @@ function atlas.makePlannerSources(parent)
         row.stripe:SetShown(index % 2 == 1)
         row.name:SetText(ui.characterRealmLabel(character))
         row.name:SetTextColor(unpack(used and ui.muted or ui.characterClassColor(character)))
-        ui.setCharacterClassIcon(row.icon, character)
+        ui.setCharacterClassIcon(row.icon, character, true)
         row.icon:SetDesaturated(used)
         row.state:SetText(ui.planStatusLabel(state, mount))
         row.state:SetTextColor(unpack(used and ui.completedStatus or ui.paper))

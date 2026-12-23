@@ -386,7 +386,7 @@ do
     local previewList, skipIcon
     local methods = {}
     for _, method in ipairs({ "SetToplevel", "EnableMouse", "Raise", "SetPoint", "ClearAllPoints",
-        "SetMultiLine", "SetAutoFocus", "SetTextColor", "SetMaxLetters", "SetMaxLines", "SetJustifyH", "SetJustifyV", "HighlightText",
+        "SetMultiLine", "SetAutoFocus", "SetMaxLetters", "SetMaxLines", "SetWordWrap", "SetJustifyH", "SetJustifyV", "HighlightText",
         "SetAlpha", "setActive", "SetVertexColor", "SetColorTexture", "SetAllPoints",
         "SetFromAlpha", "SetToAlpha", "SetDuration", "SetSmoothing", "Play", "Stop",
         "SetTexCoord", "AddMaskTexture", "SetDrawLayer", "SetGradient" }) do methods[method] = function() end end
@@ -411,8 +411,10 @@ do
     function methods:Hide() self:SetShown(false) end
     function methods:IsShown() return self.shown end
     function methods:IsVisible() return self.shown and (not self.parent or self.parent:IsVisible()) end
+    function methods:EnableMouseWheel(value) self.mouseWheelEnabled = value end
     function methods:SetSize(width, height) self.width, self.height = width, height end
     function methods:SetWidth(value) self.width = value end
+    function methods:GetWidth() return self.width end
     function methods:SetHeight(value) self.height, self.heightWrites = value, (self.heightWrites or 0) + 1 end
     function methods:GetHeight() return self.height end
     function methods:SetScrollChild(value) self.child = value end
@@ -420,6 +422,10 @@ do
     function methods:SetVerticalScroll(value) self.scroll = value end
     function methods:GetText() return self.text or "" end
     function methods:GetStringWidth() return 100 end
+    function methods:GetUnboundedStringWidth() return #self:GetText() * 8 end
+    function methods:IsTruncated() return false end
+    function methods:SetTextColor(...) self.color = { ... } end
+    function methods:GetTextColor() return unpack(self.color) end
     function methods:SetTexture(value)
         if value == "Interface\\Common\\Help-i" then skipIcon = self end
     end
@@ -448,7 +454,7 @@ do
     CreateColor = function(...) return { ... } end
     atlas.ui = {
         gold = {}, paper = {}, muted = {}, setFont = function() end, fieldSurface = function() end,
-        tooltipTitle = function(text) tooltip.title = text end,
+        tooltipTitle = function(text, ...) tooltip.title, tooltip.color = text, { ... } end,
         crossButton = function(parent, _, _, _, _, click)
             buttons.close = widget("Button", parent)
             buttons.close.click = click
@@ -457,6 +463,7 @@ do
         scrollingList = function(parent)
             previewList = widget("Frame", parent)
             previewList.rows = { widget("Button", previewList) }
+            previewList:SetScript("OnMouseWheel", function(_, delta) previewList.wheelDelta = delta end)
             function previewList:resetScroll() self.offset = 0 end
             function previewList:redraw()
                 if self.items[1] then self:render(self.rows[1], self.items[1]) end
@@ -484,12 +491,19 @@ do
             end
             return surface
         end,
-        text = function(parent, x, y, _, _, _, text)
+        text = function(parent, x, y, width, height, _, text)
             local label = widget("FontString", parent)
             label.x, label.y = x, y
+            label:SetSize(width, height)
             label:SetText(text)
             labels[#labels + 1] = label
             return label
+        end,
+        textTarget = function(label)
+            local target = widget("Button", label:GetParent())
+            target:Hide()
+            function target:updateBounds(visible) self:SetShown(visible) end
+            return target
         end,
         setIcon = function(texture, icon) texture.icon = icon end,
         action = function(parent, _, _, _, _, text, icon, callback)
@@ -509,7 +523,7 @@ do
     local oldDisplay, oldQuality, oldColor = atlas.displayMountName, atlas.mountDisplayQuality, atlas.qualityColor
     atlas.displayMountName = function(mount) return mount.name end
     atlas.mountDisplayQuality = function() return 4 end
-    atlas.qualityColor = function() return 1, 1, 1 end
+    atlas.qualityColor = function() return .64, .21, .93 end
     atlas.previewPlanImport = function(value)
         previewCalls = previewCalls + 1
         return originalPreview(value)
@@ -549,6 +563,28 @@ do
     runTimer()
     assert(previewCalls == 1 and buttons["Импортировать"].enabled and ready:GetText() == "1"
         and previewList.items[1] == 3 and previewList.rows[1].name:GetText() == "Three")
+    local mountRow = previewList.rows[1]
+    local nameTarget = mountRow.nameTarget
+    assert(not nameTarget:IsShown(), "names that fit have no tooltip target")
+    local displayName = atlas.displayMountName
+    local longName = "A mount with a name longer than the width of the preview"
+    local replacementName = "Another mount with a name too long for the preview"
+    atlas.displayMountName = function(mount)
+        return mount.id == 3 and longName or mount.id == 1 and replacementName or displayName(mount)
+    end
+    previewList:render(mountRow, 3)
+    assert(nameTarget:IsVisible() and nameTarget.mouseWheelEnabled)
+    nameTarget:GetScript("OnEnter")(nameTarget)
+    assert(tooltip:IsShown() and tooltip:IsOwned(nameTarget) and tooltip.title == longName
+        and tooltip.color[1] == .64 and tooltip.color[2] == .21 and tooltip.color[3] == .93,
+        "the tooltip shows the full mount name in the quality color")
+    nameTarget:GetScript("OnMouseWheel")(nameTarget, -1)
+    assert(previewList.wheelDelta == -1, "wheel input over the name still scrolls the preview")
+    previewList:render(mountRow, 1)
+    assert(tooltip.title == replacementName, "a redraw replaces the old tooltip text")
+    atlas.displayMountName = displayName
+    previewList:render(mountRow, 3)
+    assert(not nameTarget:IsShown() and not tooltip:IsShown(), "reusing the row for a short name hides its tooltip")
     assert(skipRow:IsVisible() and skipIcon.x + skipIcon.width <= skipRow.width - 60
         and skipIcon.y + skipIcon.height <= skipRow.height, "the info icon stays within the label column")
     skipRow:GetScript("OnEnter")(skipRow)

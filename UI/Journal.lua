@@ -129,7 +129,7 @@ do
     end)
 end
 ui.journalWindowBackground(frame)
-ui.windowBorder(frame, w, h, .76)
+local fitBorder = ui.windowBorder(frame, w, h, .76)
 local footerRules = {}
 do
     local faded = CreateColor(.59, .46, .25, 0)
@@ -153,7 +153,7 @@ local guide = ui.text(frame, 74, 8, 325, 16, 10, "UI_FIELD_GUIDE_HEADING", ui.go
 guide:SetMaxLines(1)
 local shared
 guide.title = ui.text(frame, 74, 24, 310, 33, 26, "UI_ADDON_NAME", ui.gold)
-local collectionBadge = CreateFrame("Button", nil, frame)
+local collectionBadge = CreateFrame("Frame", nil, frame)
 collectionBadge:SetPoint("TOP", frame, "TOP", 0, -4)
 collectionBadge:SetSize(170, 63)
 do
@@ -198,23 +198,11 @@ do
         end
     end
     collectionBadge:setProgress()
-    collectionBadge:RegisterForClicks("LeftButtonUp")
-    collectionBadge:SetScript("OnClick", function()
-        if atlas.collection and not shared and IsShiftKeyDown() then atlas.shareCollectionLink() end
-    end)
-    collectionBadge:SetScript("OnEnter", function(self)
-        if shared or not atlas.collection then return end
-        ui.journalShareHint:showFor(self)
-    end)
-    local function hideShareHint(self)
-        ui.journalShareHint:hideFor(self)
-    end
-    collectionBadge:SetScript("OnLeave", hideShareHint)
+    ui.bindCollectionCounter(collectionBadge, count, label)
     local pulseStartedAt
     collectionBadge:SetScript("OnHide", function(self)
         pulseStartedAt = nil
         self:SetScript("OnUpdate", nil)
-        hideShareHint(self)
     end)
     local glowPeak, glowRest = .38, .25
     local function modeIcon(x, isWarMode, r, g, b)
@@ -827,7 +815,7 @@ do
         local width, top = height * aspect, 4
         self:ClearAllPoints()
         ui.place(self, card, card:GetWidth() - 12 - width, top, width, height)
-        self:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Expansions\\" .. logo .. ".tga")
+        ui.setFilteredTexture(self, "Interface\\AddOns\\PawAtlas\\Media\\Expansions\\" .. logo .. ".tga")
         return card:GetWidth() - 32 - width, top + height + 3
     end
 end
@@ -1495,13 +1483,7 @@ local sourceButton = ui.place(CreateFrame("Button", nil, card), card, 16, 158, 2
 sourceButton:SetScript("OnClick", function(self, button)
     if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
     if sourceButton.questTarget then
-        local target = sourceButton.questTarget
-        if button == "LeftButton" then
-            if IsShiftKeyDown() then atlas.linkSourceName(nil, sourceButton.targetLabel)
-            elseif target.quest then
-                atlas.openSourceReference("quest:" .. target.quest .. ":0", sourceButton.hitbox, target.questName)
-            end
-        end
+        if button == "LeftButton" and IsShiftKeyDown() then atlas.linkSourceName(nil, sourceButton.targetLabel) end
         return
     end
     if button == "LeftButton" and IsShiftKeyDown() then
@@ -2032,20 +2014,12 @@ do
         timeRift = "UI_TIME_RIFTS", researchers = "UI_RESEARCHERS_UNDER_FIRE",
         bigDig = "UI_THE_BIG_DIG", tormentors = "UI_TORMENTORS_OF_TORGHAST",
     }
-    local rotationTitles = {
-        dreamsurge = "UI_DREAMSURGE", abundance = "UI_ABUNDANCE", grandHunt = "UI_GRAND_HUNT",
-        primalStorm = "UI_PRIMAL_STORMS", sirenIsle = "UI_SIREN_ISLE_INVASION",
-        ritualSite = "UI_RITUAL_SITE",
-        echero = "UI_LEGION_ARCHAEOLOGY", kosumoth = "UI_KOSUMOTHS_REWARD", fishingDerby = "UI_HALLOWFALL_FISHING_DERBY",
-        stormarion = "UI_STORMARION_ASSAULT", communityFeast = "UI_COMMUNITY_FEAST", stormsFury = "UI_THE_STORMS_FURY",
-        voidAssault = "UI_VOID_ASSAULTS", spiralIsle = "UI_CURSED_SURGE", atalWatch = "UI_TEMPLE_PATROLS",
-    }
+    local rotationTitles, ritualSites = ui.rotationTitles, ui.ritualSites
     local activityPhases = {
         cooking = "UI_COOKING_THE_SOUP", soon = "UI_THE_FEAST_STARTS_SOON", served = "UI_THE_SOUP_IS_READY",
         gather = "UI_GATHERING_CORES", prepare = "UI_PREPARING_DEFENSES", defend = "UI_DEFENDING_THE_CITADEL",
         active = "UI_EVENT_IN_PROGRESS",
     }
-    local ritualSites = { [2437] = "UI_BROKEN_THRONE", [2395] = "UI_DAGGERSPINE_POINT" }
     local invaders = { vrykul = "UI_VRYKUL", pirates = "UI_PIRATES", naga = "UI_NAGA" }
     local stormNames = { air = "UI_AIR", earth = "UI_EARTH", fire = "UI_FIRE", water = "UI_WATER" }
     local function rotationTime(seconds, label)
@@ -2106,10 +2080,14 @@ do
     -- HandyNotes: Shadowlands (zones/Maw.lua). The assault suggests a start
     -- point, not the charger's current position or its respawn time.
     local chargerStarts = { [1] = 3, [2] = 1, [3] = 1, [4] = 2 }
+    local function requiredAssault(required)
+        ui.tooltipLine(L("UI_REQUIRED_COVENANT_ASSAULT", atlas.covenantLabel(required)), 1, .32, .32)
+    end
     local function mawRotationTooltip()
         local attacker, remaining = atlas.mawAssault()
         if not attacker then return end
-        ui.tooltipTitle(attacker.title or L("UI_COVENANT_ASSAULT", attacker.name), unpack(ui.gold))
+        local title = attacker.title or L("UI_COVENANT_ASSAULT", attacker.name)
+        ui.tooltipTitle(atlas.covenantLabel(attacker, title), unpack(ui.gold))
         rotationTime(remaining)
         if selected.id == 1502 then
             local point = atlas.navigationPoints[1502][chargerStarts[attacker.id]]
@@ -2119,7 +2097,7 @@ do
         elseif selected.id == 1503 then
             local required = atlas.sourceWindows[selected.id].covenant
             if attacker.id ~= required then
-                ui.tooltipLine(L("UI_REQUIRED_COVENANT_ASSAULT", atlas.covenantName(required)), 1, .32, .32)
+                requiredAssault(required)
             else
                 ui.tooltipLine(L("UI_CHECK_AVAILABILITY", atlas.sourceQuestReference(63545) or atlas.questPlaceholder(63545)), unpack(ui.paper))
             end
@@ -2159,10 +2137,10 @@ do
         if key == "warfront" then
             local front = atlas.warfrontRotationInfo(atlas.warfrontLoot[selected.id].front)
             if not front then return end
-            ui.tooltipTitle(L(front.owner == "Alliance" and "UI_ALLIANCE_CONTROL" or "UI_HORDE_CONTROL"), unpack(ui.gold))
-            if front.phase then
-                ui.tooltipLine(L(front.phase == "contribution" and "UI_CONTRIBUTIONS" or "UI_ASSAULT"), unpack(ui.paper))
-            end
+            local control = L(front.owner == "Alliance" and "UI_ALLIANCE_CONTROL" or "UI_HORDE_CONTROL")
+            ui.tooltipTitle(atlas.warfrontLabel(front.owner, control), unpack(ui.gold))
+            local phase = atlas.warfrontPhaseText(front, atlas.characterFaction())
+            if phase then ui.tooltipLine(phase, unpack(ui.paper)) end
             rotationTime(front.remaining, "UI_PHASE_CHANGES_IN")
             return true
         elseif key == "shadehoundHunt" then
@@ -2200,13 +2178,13 @@ do
         if key == "mawAssault" then
             local attacker, remaining = self:updateAssault()
             if attacker then
-                ui.tooltipTitle(attacker.title or attacker.name, 1, 1, 1)
+                ui.tooltipTitle(atlas.covenantLabel(attacker, attacker.title), 1, 1, 1)
                 if attacker.description then GameTooltip:AddLine(attacker.description, 1, .82, 0, true) end
                 local timeLeft = "|cffffffff" .. SecondsToTime(remaining) .. "|r"
                 GameTooltip:AddLine(MAP_TOOLTIP_TIME_LEFT:format(timeLeft), 1, .82, 0)
                 local required = atlas.sourceWindows[selected.id].covenant
                 if required ~= attacker.id then
-                    ui.tooltipLine(L("UI_REQUIRED_COVENANT_ASSAULT", atlas.covenantName(required)), 1, .32, .32)
+                    requiredAssault(required)
                 end
             else
                 ui.tooltipTitle(L("UI_AVAILABILITY_UNKNOWN"), unpack(ui.muted))
@@ -3294,7 +3272,7 @@ local function refreshSources(collected, choices)
     summary:setIcon("kind", glyph)
     summary.kind.hitbox:updateBounds(true)
     local status = summary.status
-    local unavailable = historical or route.stock == "outOfRotation"
+    local unavailable = historical or route.state == "unavailable" or route.stock == "outOfRotation"
     summary:setIcon("status", collected and "ObjectiveComplete" or unavailable and "Settings\\locked" or "Bookmark")
     status.icon:SetDesaturated(not collected and not unavailable)
     if collected then
@@ -3801,7 +3779,7 @@ refresh = function(preferredMount)
         atlas.setCatalogSearchActive(nil)
         found:SetText("")
         collectionStatus:Hide()
-        collectionBadge:setProgress()
+        collectionBadge:updateCollection(nil)
         showEmpty(false)
         if favoritesOnly then return selectMount(nil) end
         if not preferredMount and not selected and not shared and not catalog.wantsPlan and not catalog.activeEventMounts and activeFilter == 1
@@ -3834,14 +3812,7 @@ refresh = function(preferredMount)
     end
     if catalog.needsRefresh or collection ~= lastCollection then
         lastCollection = collection
-        local collected, total = 0, 0
-        if shared then
-            total = #atlas.mounts
-            collected = shared.collected or 0
-        elseif collection then
-            collected, total = collection.collected, collection.total
-        end
-        collectionBadge:setProgress(not (shared and shared.status) and collected or nil, total)
+        atlas.refreshCollectionCounter()
     end
     for i, button in ipairs(filters) do button:setActive(i == activeFilter) end
     collectionStatus:SetText(shared and shared.status or "")
@@ -3992,7 +3963,8 @@ local function openExpansion(expansion)
     showPage(false)
 end
 local function refreshJournal(mount)
-    if not frame:IsShown() or (settings and settings:IsShown()) then return end
+    if not frame:IsShown() then return end
+    if settings and settings:IsShown() then return atlas.refreshCollectionCounter() end
     catalog.loading = not atlas.prepareJournal()
     local plan = catalog.wantsPlan and not catalog.loading
     if plan and not planner then planner = atlas.makePlanner(frame, openCatalogMount, openExpansion) end
@@ -4002,6 +3974,7 @@ local function refreshJournal(mount)
     if planner then planner:SetShown(plan) end
     if pageChanged then setFooter() end
     if plan then
+        atlas.refreshCollectionCounter()
         atlas.refreshPlanSnapshot()
         planner:update()
     else refresh(mount) end
@@ -4040,6 +4013,7 @@ local function fitWindow()
             frame:SetScale(scale)
         end
     end
+    fitBorder()
     local effectiveScale = frame:GetEffectiveScale()
     local ruleHeight = PixelUtil and PixelUtil.GetNearestPixelSize
         and PixelUtil.GetNearestPixelSize(1, effectiveScale, 1) or math.max(1, 1 / effectiveScale)
@@ -4061,6 +4035,9 @@ local function windowSettings(write)
     local saved = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.settings
     return type(saved) == "table" and saved or {}
 end
+function atlas.refreshCollectionCounter()
+    collectionBadge:updateCollection(atlas.collection, windowSettings().characterMountCount == true, shared)
+end
 do
     local apply = ui.journalHeader(frame, guide, collectionBadge, catalog.calendar,
         settingsTab.hunt, atlas.collectionTreeButton)
@@ -4073,6 +4050,7 @@ do
     end
     function atlas.layoutJournalShortcuts()
         apply(shared and 0 or atlas.headerLayout())
+        atlas.refreshCollectionCounter()
     end
     function atlas.setHeaderLayout(value)
         local id = layoutID(value)
@@ -4203,7 +4181,6 @@ local function setSharedControls(show)
     settingsTab.hunt:SetShown(not show)
     settingsTab.divider:SetShown(not show)
     for id, button in ipairs(filters) do button:SetShown(show == (id > 3)) end
-    collectionBadge:EnableMouse(not show)
     guide:SetText(show and L("UI_COLLECTION_NAME", shared.owner:match("^[^-]+") or shared.owner)
         or "UI_FIELD_GUIDE_HEADING")
     atlas.layoutJournalShortcuts()

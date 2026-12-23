@@ -25,7 +25,7 @@ local function readable(value)
 end
 
 local function positiveID(value)
-    return type(value) == "number" and value > 0
+    return type(value) == "number" and value > 0 and value % 1 == 0
 end
 
 local function isPrerequisite(item)
@@ -49,7 +49,9 @@ local function buildIndexes()
                 local reward = role == "reward" or role == "alternateReward" or role == "teaching"
                 local source = { role = role, stage = staged and variant or nil,
                     rewardItem = reward and variant.item or nil }
-                link(itemLinks, variant.item, mountID, source)
+                if not reward or isPrerequisite(entry) or isPrerequisite(variant) then
+                    link(itemLinks, variant.item, mountID, source)
+                end
                 for _, item in ipairs(variant.collectedItems or {}) do link(itemLinks, item, mountID, source) end
                 for _, item in ipairs(variant.items or {}) do
                     link(itemLinks, item, mountID, { role = "container", stage = source.stage, rewardItem = source.rewardItem })
@@ -84,7 +86,6 @@ local function buildIndexes()
         for _, reward in ipairs(rewards) do addEntry(mountID, reward, "teaching") end
     end
     for mountID, grant in pairs(atlas.guaranteedRewards or {}) do
-        link(itemLinks, grant.item, mountID, { rewardItem = grant.item })
         local reagent = grant.reagent
         if reagent then
             local source = { role = "prerequisite", rewardItem = grant.item }
@@ -178,9 +179,9 @@ local function matchesFaction(source, stage)
     return readable(current) and current == faction
 end
 
-local function resolveTooltipSource(entries, npc, itemID, spell, direct)
+local function resolveTooltipSource(entries, npc, spell)
     local best, specificity = nil, 0
-    for i = entries and #entries or 0, 1, -1 do
+    for i = #entries, 1, -1 do
         local source = entries[i]
         local rank = source.anniversary and 4 or (source.stage or source.faction) and 3 or source.spell and 2 or 1
         -- Explicit routes take precedence over identity-only and legacy links.
@@ -194,7 +195,6 @@ local function resolveTooltipSource(entries, npc, itemID, spell, direct)
             end
         end
     end
-    if direct and (not best or best.rewardItem ~= itemID) then return { rewardItem = itemID } end
     return best
 end
 
@@ -281,9 +281,9 @@ local function mountPriority(a, b)
     return a.id < b.id
 end
 
-local function appendMounts(tooltip, data, ids, directID, npc, itemID)
+local function appendMounts(tooltip, data, ids, npc)
     local getMount = C_MountJournal and C_MountJournal.GetMountInfoByID
-    if not (ids or directID) or not getMount or not canAppend(tooltip, data) then return end
+    if not ids or not getMount or not canAppend(tooltip, data) then return end
     local rows, planID = {}, atlas.activePlanID()
     local hideCollected = atlas.gameTooltipOption("tooltipHideCollected")
     local onlyActive = atlas.gameTooltipOption("tooltipActivePlanOnly")
@@ -296,7 +296,7 @@ local function appendMounts(tooltip, data, ids, directID, npc, itemID)
             local faction = atlas.characterFaction()
             if (faction == "Horde" and factionIndex == 1) or (faction == "Alliance" and factionIndex == 0) then return end
         end
-        local source = resolveTooltipSource(ids and ids[id], npc, itemID, spell, id == directID)
+        local source = resolveTooltipSource(ids[id], npc, spell)
         if not source then return end
         local row = { id = id, name = name, collected = collected, source = source,
             planRoute = source.anniversary and "anniversary" or nil }
@@ -309,13 +309,9 @@ local function appendMounts(tooltip, data, ids, directID, npc, itemID)
         else
             row.priority = 4
         end
-        if id == directID then row.priority = 0 end
         rows[#rows + 1] = row
     end
-    if directID then addCandidate(directID) end
-    if ids then
-        for id in pairs(ids) do if id ~= directID then addCandidate(id) end end
-    end
+    for id in pairs(ids) do addCandidate(id) end
     if #rows == 0 then return end
     table.sort(rows, mountPriority)
     appended[tooltip] = true
@@ -340,11 +336,15 @@ local function onItem(tooltip, data)
     if not readable(tooltip) or not tooltip or (tooltip ~= _G.GameTooltip and tooltip ~= _G.ItemRefTooltip) then return end
     if not hasReadableData(tooltip, data) then return end
     local id = data.id
-    if not readable(id) or type(id) ~= "number" or not (id > 0) then return end
+    if not readable(id) or not positiveID(id) then return end
+    local mounts = byItem[id]
+    if not mounts then return end
     local getDirectMount = C_MountJournal and C_MountJournal.GetMountFromItem
-    local directID = getDirectMount and getDirectMount(id)
-    if not readable(directID) or type(directID) ~= "number" or not (directID > 0) then directID = nil end
-    appendMounts(tooltip, data, byItem[id], directID, nil, id)
+    if type(getDirectMount) == "function" then
+        local ok, mountID = pcall(getDirectMount, id)
+        if ok and readable(mountID) and positiveID(mountID) then return end
+    end
+    appendMounts(tooltip, data, mounts)
 end
 
 local function onUnit(tooltip, data)
@@ -359,7 +359,7 @@ local function onUnit(tooltip, data)
     local unitType, npc = guid:match("^(%a+)%-%d+%-%d+%-%d+%-%d+%-(%d+)%-")
     if unitType ~= "Creature" and unitType ~= "Vehicle" then return end
     npc = tonumber(npc)
-    appendMounts(tooltip, data, unitMounts(tooltip, npc), nil, npc)
+    appendMounts(tooltip, data, unitMounts(tooltip, npc), npc)
 end
 
 local function reset(tooltip)

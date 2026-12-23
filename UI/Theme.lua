@@ -369,6 +369,17 @@ function ui.tooltipSourceText(text, color)
     end
 end
 
+-- The card timer and planner use the same localized activity names.
+ui.rotationTitles = {
+    dreamsurge = "UI_DREAMSURGE", abundance = "UI_ABUNDANCE", grandHunt = "UI_GRAND_HUNT",
+    primalStorm = "UI_PRIMAL_STORMS", sirenIsle = "UI_SIREN_ISLE_INVASION",
+    ritualSite = "UI_RITUAL_SITE",
+    echero = "UI_LEGION_ARCHAEOLOGY", kosumoth = "UI_KOSUMOTHS_REWARD", fishingDerby = "UI_HALLOWFALL_FISHING_DERBY",
+    stormarion = "UI_STORMARION_ASSAULT", communityFeast = "UI_COMMUNITY_FEAST", stormsFury = "UI_THE_STORMS_FURY",
+    voidAssault = "UI_VOID_ASSAULTS", spiralIsle = "UI_CURSED_SURGE", atalWatch = "UI_TEMPLE_PATROLS",
+}
+ui.ritualSites = { [2437] = "UI_BROKEN_THRONE", [2395] = "UI_DAGGERSPINE_POINT" }
+
 function ui.sourceAppearance(route)
     if route and route.requirement then return "UI_REQUIREMENT", "Scroll" end
     if route and route.historyLabel then return atlas.L("SOURCE_FORMERLY", atlas.L(atlas.labelKey(route.historyLabel))), route.icon end
@@ -889,16 +900,36 @@ function ui.windowBorder(frame, w, h, trimScale)
     local bevel = { .22, .24, .24 }
     local scale = trimScale or 1
     local function pixels(value) return math.floor(value * scale + .5) end
-    local function edge(start, endPoint, x1, y1, x2, y2)
+    local function edge()
         local texture = frame:CreateTexture(nil, "BACKGROUND")
-        texture:SetPoint("TOPLEFT", frame, start, x1, y1)
-        texture:SetPoint("BOTTOMRIGHT", frame, endPoint, x2, y2)
         texture:SetColorTexture(unpack(bronze))
+        if scale ~= 0 and texture.SetRoundLayoutToNearestPixel then
+            texture:SetRoundLayoutToNearestPixel(true)
+        end
+        return texture
     end
-    edge("TOPLEFT", "TOPRIGHT", 0, 0, 0, -1)
-    edge("BOTTOMLEFT", "BOTTOMRIGHT", 0, 1, 0, 0)
-    edge("TOPLEFT", "BOTTOMLEFT", 0, -1, 1, 1)
-    edge("TOPRIGHT", "BOTTOMRIGHT", -1, -1, 0, 1)
+    local top, bottom, left, right = edge(), edge(), edge(), edge()
+    top:SetPoint("TOPLEFT", frame, "TOPLEFT")
+    top:SetPoint("TOPRIGHT", frame, "TOPRIGHT")
+    bottom:SetPoint("BOTTOMLEFT", frame, "BOTTOMLEFT")
+    bottom:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT")
+    left:SetPoint("TOPLEFT", top, "BOTTOMLEFT")
+    left:SetPoint("BOTTOMLEFT", bottom, "TOPLEFT")
+    right:SetPoint("TOPRIGHT", top, "BOTTOMRIGHT")
+    right:SetPoint("BOTTOMRIGHT", bottom, "TOPRIGHT")
+    local function fitEdges()
+        -- One physical pixel, even when a single UI unit spans several pixels.
+        local thickness = 1
+        if scale ~= 0 then
+            local pixel = PixelUtil and PixelUtil.GetPixelToUIUnitFactor and PixelUtil.GetPixelToUIUnitFactor() or 1
+            thickness = pixel / frame:GetEffectiveScale()
+        end
+        top:SetHeight(thickness)
+        bottom:SetHeight(thickness)
+        left:SetWidth(thickness)
+        right:SetWidth(thickness)
+    end
+    fitEdges()
     if scale == 0 then return end
     for _, anchor in ipairs({ "TOPLEFT", "TOPRIGHT", "BOTTOMLEFT", "BOTTOMRIGHT" }) do
         local dx = anchor:find("LEFT") and 1 or -1
@@ -920,6 +951,7 @@ function ui.windowBorder(frame, w, h, trimScale)
         ornament:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Controls\\OrnateCorner.tga")
         ornament:SetTexCoord(dx == 1 and 0 or 1, dx == 1 and 1 or 0, dy == -1 and 0 or 1, dy == -1 and 1 or 0)
     end
+    return fitEdges
 end
 
 function ui.journalWindowBackground(frame)
@@ -1216,6 +1248,15 @@ local nativeIcons = {
     Unlock = { texture = "Interface\\Buttons\\LockButton-Unlocked-Up", crop = { 6/32, 25/32, 6/32, 25/32 } },
 }
 
+-- Keep the caller's crop when downscaling artwork with transparent padding.
+function ui.setFilteredTexture(texture, path)
+    texture:SetTexture(path, "CLAMP", "CLAMP", "TRILINEAR")
+    if texture.SetSnapToPixelGrid then
+        texture:SetSnapToPixelGrid(false)
+        texture:SetTexelSnappingBias(0)
+    end
+end
+
 -- MapLegendFrame, QuestUtils, AchievementUI and the native loot-roll controls
 -- provide these client assets. Built-in paths also cover an unavailable atlas.
 function ui.setIcon(texture, name)
@@ -1229,11 +1270,7 @@ function ui.setIcon(texture, name)
             if native.crop then texture:SetTexCoord(unpack(native.crop)) end
         end
     else
-        texture:SetTexture(controls .. name .. ".tga", "CLAMP", "CLAMP", "TRILINEAR")
-        if texture.SetSnapToPixelGrid then
-            texture:SetSnapToPixelGrid(false)
-            texture:SetTexelSnappingBias(0)
-        end
+        ui.setFilteredTexture(texture, controls .. name .. ".tga")
     end
 end
 

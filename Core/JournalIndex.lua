@@ -723,6 +723,9 @@ local function indexJournalMount(mount, id, name, spell, category, rawSource)
 end
 
 local pending, pendingIdentity, membershipReady = {}, {}, false
+local characterMounts = {}
+local characterRetries, characterRetryQueued, characterRetryNeeded = {}, false, false
+local samplePending
 
 local function journalValue(value)
     if not (issecretvalue and issecretvalue(value)) then return value end
@@ -744,8 +747,44 @@ local function changeCounts(collection, expansion, total, collected)
 end
 
 local function journalBatch(collection)
-    return { collection = collection or { byID = {}, expansions = {}, collected = 0, total = 0 },
+    return { collection = collection or { byID = {}, expansions = {}, collected = 0, total = 0,
+            characterCollected = 0, hiddenCollected = 0 },
         added = {}, removed = {}, changed = collection == nil }
+end
+
+local function updateCharacterCounts(batch, id, member, hidden, collected, owned, nativeSpell)
+    local entry = characterMounts[id]
+    if not entry then
+        entry = {}
+        characterMounts[id] = entry
+    end
+    local wasCollected = entry.member and entry.hidden == false and entry.collected == true
+    local wasHidden = entry.hidden == true and entry.owned == true
+    if nativeSpell and nativeSpell ~= entry.spell then
+        if entry.spell then entry.hidden, entry.collected, characterRetries[id] = nil, nil, nil end
+        entry.spell = nativeSpell
+    end
+    if member ~= nil then entry.member = member end
+    if type(hidden) == "boolean" then entry.hidden = hidden end
+    if entry.member and entry.hidden == nil then
+        if hidden == "unknown" and characterRetries[id] ~= "visibility" then
+            characterRetries[id], characterRetryNeeded = "visibility", true
+        end
+    elseif entry.member or collected == false or characterRetries[id] == "visibility" then
+        characterRetries[id] = nil
+    end
+    if type(collected) == "boolean" then entry.collected = collected end
+    entry.owned = owned
+    local visibleCollected = entry.member and entry.hidden == false and entry.collected == true
+    local hiddenCollected = entry.hidden == true and owned == true
+    local collectedDelta = (visibleCollected and 1 or 0) - (wasCollected and 1 or 0)
+    local hiddenDelta = (hiddenCollected and 1 or 0) - (wasHidden and 1 or 0)
+    if collectedDelta ~= 0 or hiddenDelta ~= 0 then
+        local collection = batch.collection
+        collection.characterCollected = collection.characterCollected + collectedDelta
+        collection.hiddenCollected = collection.hiddenCollected + hiddenDelta
+        batch.changed = true
+    end
 end
 
 local catalogOrders = {}
@@ -817,7 +856,20 @@ function atlas.sortedCatalogMounts(mode, reversed, favorites)
     return favoriteCatalogOrder(order, favorites)
 end
 
+-- Retry once on a timer. If the client is still withholding data, wait for
+-- a journal or end-of-combat event instead of polling or blocking the catalog.
+local function queueCharacterRetry()
+    characterRetryNeeded = false
+    if characterRetryQueued or not next(characterRetries) or not (C_Timer and C_Timer.After) then return end
+    characterRetryQueued = true
+    C_Timer.After(.25, function()
+        characterRetryQueued = false
+        if next(characterRetries) and samplePending(characterRetries) and atlas.onJournalChanged then atlas.onJournalChanged() end
+    end)
+end
+
 local function publishJournal(batch)
+    if characterRetryNeeded then queueCharacterRetry() end
     if not batch.changed then return false end
     if next(batch.removed) then
         for i = #atlas.mounts, 1, -1 do
@@ -835,18 +887,41 @@ local function publishJournal(batch)
     -- Publish a new identity for the UI. The underlying index is updated by ID.
     local collection = batch.collection
     atlas.collection = { byID = collection.byID, expansions = collection.expansions,
-        collected = collection.collected, total = collection.total }
+        collected = collection.collected, total = collection.total,
+        characterCollected = collection.characterCollected, hiddenCollected = collection.hiddenCollected }
     if atlas.queuePlanBrokerRefresh then atlas.queuePlanBrokerRefresh() end
     if atlas.queueExpeditionTrackerRefresh then atlas.queueExpeditionTrackerRefresh() end
     return true
 end
 
-local function sampleMount(batch, id, retryable, requestedOnly)
+local function nativeMembership(batch, id)
+    if not batch.nativeMembers then
+        local ids = batch.nativeIDs or journalValue(C_MountJournal.GetMountIDs())
+        local members = {}
+        if type(ids) == "table" and (not canaccesstable or canaccesstable(ids)) then
+            for _, value in ipairs(ids) do
+                value = journalValue(value)
+                if validMountID(value) then members[value] = true end
+            end
+        end
+        batch.nativeMembers = members
+    end
+    return batch.nativeMembers[id] == true
+end
+
+local function sampleMount(batch, id, retryable, requestedOnly, member)
     local collection = batch.collection
     local mount = known[id]
-    local name, spell, icon, _, _, category, _, _, _, _, collected = C_MountJournal.GetMountInfoByID(id)
+    local name, spell, icon, _, _, category, _, _, _, hidden, collected = C_MountJournal.GetMountInfoByID(id)
     name, spell, icon = journalValue(name), journalValue(spell), journalValue(icon)
     category, collected = journalValue(category), journalValue(collected)
+    local nativeCollected, nativeHidden = collected, nil
+    local nativeSpell = type(spell) == "number" and type(name) == "string" and name ~= "" and spell
+    if issecretvalue and issecretvalue(hidden) then
+        nativeHidden = "unknown"
+    elseif hidden ~= nil or type(collected) == "boolean" then
+        nativeHidden = hidden == true
+    end
     local candidate = uniqueMounts[id]
     local uniqueNative = candidate and spell == candidate.spell
     local unique = candidate and (uniqueNative
@@ -863,6 +938,14 @@ local function sampleMount(batch, id, retryable, requestedOnly)
     if requestedOnly and not mount and name == nil and spell == nil then return false end
     local previousOwned = collection.byID[id]
     local acquiring = pending[id] == true
+    -- Check membership separately for new IDs. Most acquisitions use the existing index.
+    if not member and not (characterMounts[id] and characterMounts[id].member) and nativeCollected == true
+        and (acquiring or characterRetries[id] == "membership") then
+        member = nativeMembership(batch, id)
+        if not member and not characterRetries[id] then
+            characterRetries[id], characterRetryNeeded = "membership", true
+        end
+    end
     local identityReady = type(name) == "string" and name ~= "" and type(spell) == "number"
     local replaced = candidate and mount and spell ~= nil and mount.spell ~= spell
     if replaced and not identityReady then collected, icon = nil, nil end
@@ -896,6 +979,7 @@ local function sampleMount(batch, id, retryable, requestedOnly)
                 if acquiring and not ownershipReady then pending[id] = true
                 elseif not ownershipReady or not excludedEarly and rawSource == nil then pending[id] = false end
             end
+            updateCharacterCounts(batch, id, member, nativeHidden, nativeCollected, nil, nativeSpell)
             if not mount then return end
             known[id], collection.byID[id] = nil, nil
             batch.changed, batch.sourcesChanged = true, true
@@ -935,6 +1019,7 @@ local function sampleMount(batch, id, retryable, requestedOnly)
         batch.sourcesChanged = true
         changed = true
     end
+    updateCharacterCounts(batch, id, member, nativeHidden, nativeCollected, mount and owned, nativeSpell)
     if not mount then return end
 
     if icon ~= nil and mount.icon ~= icon then
@@ -957,7 +1042,7 @@ local function sampleMount(batch, id, retryable, requestedOnly)
     if changed then batch.changed = true end
 end
 
-local function samplePending(ids)
+function samplePending(ids)
     local batch = journalBatch(atlas.collection)
     for id in pairs(ids) do sampleMount(batch, id, true) end
     return publishJournal(batch)
@@ -995,15 +1080,23 @@ local function scanJournal(job)
     if type(ids) ~= "table" or (canaccesstable and not canaccesstable(ids)) or not next(ids) then return false end
 
     local batch, sampled, complete = job.batch, {}, true
+    batch.nativeIDs, batch.nativeMembers = ids, nil
     for _, id in ipairs(ids) do
         id = journalValue(id)
         if not validMountID(id) then
             complete = false
         elseif not sampled[id] then
             sampled[id] = true
-            sampleMount(batch, id, true)
+            sampleMount(batch, id, true, nil, true)
         end
         scanCheckpoint(job)
+    end
+    if complete then
+        for id, entry in pairs(characterMounts) do
+            if entry.member and not sampled[id] then
+                updateCharacterCounts(batch, id, false, nil, nil, entry.owned)
+            end
+        end
     end
     -- Curated entries can exist outside the client's current membership.
     for id in pairs(uniqueMounts) do
@@ -1306,6 +1399,7 @@ journalEvents:SetScript("OnEvent", function(_, event, value, reloadingUI)
         rescan = true
     else
         -- The native search and filter controls also fire the search event.
+        if next(characterRetries) then queueCharacterRetry() end
         if membershipReady and not next(pending) then return end
         retryPending = true
     end

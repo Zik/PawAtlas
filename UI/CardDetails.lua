@@ -427,7 +427,7 @@ function ui.heldItemBadge(card, bags)
         fade:SetSmoothing("IN_OUT")
         fade:SetOrder(i)
     end
-    local progress, target = 0, nil
+    local progress, target, missingSlot = 0, nil, false
     local function clearHighlight()
         if bags.active ~= bag then return end
         bags.active = nil
@@ -443,8 +443,18 @@ function ui.heldItemBadge(card, bags)
     end
     local function syncBags(finish)
         if not bag:IsVisible() then return end
-        if finish == 0 then clearHighlight() end
-        if target == finish then return end
+        if finish == 0 then
+            clearHighlight()
+            missingSlot = false
+        end
+        if target == finish then
+            -- Recheck a filtered slot only while its warning is on screen.
+            if missingSlot and GameTooltip:IsOwned(bag) and GameTooltip:IsShown() and heldItemSlot(bag.stage.item) then
+                missingSlot = false
+                bag:GetScript("OnEnter")(bag)
+            end
+            return
+        end
         local start = progress
         target = finish
         if ui.reduceMotion or start == finish then
@@ -481,6 +491,7 @@ function ui.heldItemBadge(card, bags)
     end)
     bag:SetScript("OnHide", function(self)
         bags.visible[self] = nil
+        missingSlot = false
         if bags.pending and bags.pending.badge == self then bags.pending = nil end
         pulse:Stop()
         clearHighlight()
@@ -488,6 +499,7 @@ function ui.heldItemBadge(card, bags)
         hideTooltip(self)
     end)
     bag:SetScript("OnEnter", function(self)
+        if missingSlot and (not ui.inventoryOpen() or heldItemSlot(self.stage.item)) then missingSlot = false end
         local item = ("{item:%d:%s}"):format(self.stage.item, atlas.dataName(self.stage))
         ui.setTooltipOwner(self)
         ui.tooltipTitle(L("UI_ITEM_IN_BAGS", atlas.sourceGuideText(self.mount, item)), unpack(ui.mint))
@@ -497,6 +509,11 @@ function ui.heldItemBadge(card, bags)
         if self.note then
             ui.tooltipLine(" ")
             ui.tooltipSourceText(atlas.sourceGuideText(self.mount, self.note))
+        end
+        if missingSlot then
+            ui.tooltipLine(" ")
+            ui.tooltipLine(L("UI_ITEM_SLOT_NOT_FOUND"), unpack(ui.gold))
+            ui.tooltipLine(L("UI_ITEM_SLOT_HINT"), unpack(ui.muted))
         end
         ui.tooltipLine(" ")
         local action = bags.active and bags.active ~= self and heldItemSlot(self.stage.item)
@@ -515,6 +532,7 @@ function ui.heldItemBadge(card, bags)
         if button ~= "LeftButton" then return end
         if IsShiftKeyDown() then atlas.linkItem(self.stage.item, self); return end
         hideTooltip(self)
+        missingSlot = false
         local item = self.stage.item
         bags.pending = nil
         local switch = bags.active and bags.active ~= self and heldItemSlot(item)
@@ -554,6 +572,12 @@ function ui.heldItemBadge(card, bags)
                 retry = retry + 1
                 local delay = native and firstWindow and .05 or retry == 1 and 0 or .025 * 2 ^ (retry - 1)
                 C_Timer.After(delay, locate)
+            elseif not slot and (window or ui.inventoryOpen()) and atlas.hasBagItem(item) then
+                missingSlot = true
+                local tooltipShown = GameTooltip:IsShown()
+                if tooltipShown and GameTooltip:IsOwned(self) or not tooltipShown and self:IsMouseOver() then
+                    self:GetScript("OnEnter")(self)
+                end
             end
             bags:sync()
         end
@@ -562,6 +586,7 @@ function ui.heldItemBadge(card, bags)
     function bag:setItem(mount, stage, note, paused)
         if self.stage and self.stage.item ~= stage.item then
             clearHighlight()
+            missingSlot = false
             if bags.pending and bags.pending.badge == self then bags.pending = nil end
             atlas.cancelPendingLink(self)
         end
@@ -965,9 +990,10 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         local questID = tonumber(link:match("^quest:(%d+)"))
         if questID and panel.questChain then text = atlas.guideQuestName(questID) end
         if IsShiftKeyDown() then atlas.linkSource(link, self, text); return end
-        if questID and (self.guideMount or panel.directQuestReward or panel.questRoutes) then
-            local sourceMount = self.guideMount or panel.mount
-            local guide = sourceMount and atlas.mountGuides[sourceMount.id]
+        -- Only guide steps navigate to their waypoint. Card links open the quest itself.
+        if questID and self.guideMount then
+            local sourceMount = self.guideMount
+            local guide = atlas.mountGuides[sourceMount.id]
             if guide and guide.spell == sourceMount.spell then
                 local sections = guide.questRoutes and guide.questRoutes.sections or guide.progressSections or guide.sections
                 for _, section in ipairs(sections) do
@@ -1107,7 +1133,9 @@ function atlas.cardDetails(card, pagerArrow, setFooter)
         if quest then ui.tooltipLine(L("UI_QUEST_NAME", quest)) end
         if panel.covenants and #panel.covenants > 0 then
             local names = {}
-            for _, covenant in ipairs(panel.covenants) do names[#names + 1] = atlas.displayName(covenant.name) end
+            for _, covenant in ipairs(panel.covenants) do
+                names[#names + 1] = atlas.covenantLabel(covenant, atlas.displayName(covenant.name))
+            end
             ui.tooltipLine(L("UI_COVENANT", table.concat(names, ", ")), 1, 1, 1, true)
         end
         if progress then

@@ -4371,7 +4371,7 @@ do
         L = function(text, ...) return text:format(...) end,
         mounts = { mount }, lootByNPC = { [162875] = { mount } },
         mountByID = function(id) return id == mount.id and mount end,
-        lootItems = { [1437] = { item = 184062 } },
+        lootItems = { [1437] = { item = 184062, items = { 902 } } },
         displayName = function(name) return name end,
         isExcludedJournalMount = function(id) return id == 6 end,
         activePlanID = function() return activePlan end,
@@ -4408,8 +4408,9 @@ do
     tooltipAtlas.lootByNPC[77] = {}
     for id = 1, 6 do
         tooltipAtlas.lootByNPC[77][id] = { id = id }
-        tooltipAtlas.lootItems[id] = { items = { 900 } }
+        tooltipAtlas.lootItems[id] = { items = { 901 } }
     end
+    tooltipAtlas.lootItems[2].items = { 900, 901 }
     for _, path in ipairs({ "UI/Theme.lua", "UI/GameTooltips.lua" }) do
         setfenv(assert(loadfile(path)), environment)("PawAtlas", tooltipAtlas)
     end
@@ -4425,7 +4426,7 @@ do
     local function hover(kind, sourceID)
         hooks.OnTooltipCleared(tooltip)
         lines = {}
-        data = kind == 1 and { guid = ("Creature-0-1-2-3-%d-000000001"):format(sourceID or 162875) } or { id = sourceID or 184062 }
+        data = kind == 1 and { guid = ("Creature-0-1-2-3-%d-000000001"):format(sourceID or 162875) } or { id = sourceID or 902 }
         callbacks[kind](tooltip, data)
     end
     hover(1)
@@ -4459,6 +4460,8 @@ do
     equal(lines[3][5], false, "native tooltip must not wrap a mount row")
     callbacks[1](tooltip, data)
     equal(#lines, 3, "repeated callback does not duplicate lines or spacing")
+    hover(0, 184062)
+    equal(#lines, 0, "the reward itself does not repeat the mount link")
     collected = true
     hover(0)
     equal(#lines, 3, "item has one mount row after the spacer and heading")
@@ -4479,19 +4482,22 @@ do
     equal(#lines, 7, "one heading for all five eligible mounts")
     activePlan = 2
     hover(0, 900)
+    equal(#lines, 0, "direct teaching items never show the addon section even when indexed")
+    hover(0, 901)
     equal(line(2), "PawAtlas:", "changing active plan does not relabel the general heading")
-    equal(line(3), "Mount 2 (В коллекции)", "directly taught mount remains first")
-    equal(line(4), "Mount 4 (Не получен)", "item reads the newly active plan")
-    equal(line(5), "Mount 5 (Не получен)", "other plan remains visible")
-    equal(#lines, 7, "indexed direct mount counts once")
+    equal(line(3), "Mount 4 (Не получен)", "source item reads the newly active plan")
+    equal(line(4), "Mount 5 (Не получен)", "other plan remains visible")
+    equal(line(5), "Mount 1 (В коллекции)", "collected source rewards follow uncollected goals")
+    equal(line(6), "Mount 2 (В коллекции)", "source rewards remain in stable order")
+    equal(#lines, 7, "source lists each indexed mount once")
     local options = environment.MountAtlasAccountDB.settings
     goals[1][4] = true
     options.tooltipActivePlanOnly = true
     options.tooltipBlankLine = false
-    hover(0, 900)
+    hover(0, 901)
     equal(line(1), "PawAtlas-Рейды Запределья:", "filtered heading names the active plan")
     equal(line(2), "Mount 4 (Не получен)", "separate heading does not repeat in reward row")
-    equal(#lines, 2, "active plan filter excludes other goals and an unrelated direct item")
+    equal(#lines, 2, "active plan filter excludes other goals in a shared container")
     owned[4] = true
     options.tooltipHideCollected = true
     hover(1, 77)
@@ -4547,9 +4553,14 @@ do
         C_Map = { GetBestMapForUnit = function() return map end,
             GetMapInfo = function(id) if id == 302 then return { parentMapID = 301 } end end },
         C_QuestLog = { IsQuestFlaggedCompletedOnAccount = function(id) return id == 601 and unlocked end },
-        C_MountJournal = { GetMountInfoByID = function(id)
-            return "Mount " .. id, id + 1000, nil, nil, nil, nil, nil, false, nil, nil, false
-        end },
+        C_MountJournal = {
+            GetMountFromItem = function(id)
+                if id == 701 or id == 702 or id == 703 or id == 707 or id == 999 then return 1 end
+            end,
+            GetMountInfoByID = function(id)
+                return "Mount " .. id, id + 1000, nil, nil, nil, nil, nil, false, nil, nil, false
+            end,
+        },
         CreateFrame = function() return setmetatable({events = {}}, { __index = frame }) end,
         UnitCanAttack = function(_, unit) return unit == "mouseover" and attackable end,
         UnitCreatureType = function() return "", creatureType end,
@@ -4578,14 +4589,19 @@ do
                 zones = { 301 }, includeChildMaps = true, requiresAccountQuest = 601 },
                 reward = { item = 703, method = "SPECIAL" } },
             [2] = { reward = { variants = { alliance, horde } } },
+            [6] = { reward = { item = 711, method = "NPC" },
+                alternateReward = { item = 712, method = "NPC" } },
+            [1391] = { reward = { item = 180583, method = "NPC" } },
         },
+        lootItems = { [7] = { item = 710 }, [1391] = { item = 180583, basis = "drop" } },
         lootByNPC = { [401] = { { id = 2 } } },
-        mountRewardItems = { [2] = { alliance, horde } },
+        mountRewardItems = { [2] = { alliance, horde }, [8] = { { item = 713 } } },
         mountRewardContainerRewards = { [4] = { item = 706, contentsRate = 3 } },
         journalRespawnSources = { [2] = { spell = 1002, npc = 401 },
             [3] = { spell = 1003, npc = 403 }, [5] = { spell = 4444, npc = 405 } },
         guaranteedRewards = { [1] = { item = 703, reagent = { item = 700, useItem = 704 } },
-            [4] = { item = 707 } },
+            [4] = { item = 707 },
+            [1391] = { item = 182589, reagent = { item = 180583, required = 1 } } },
     }
     withLocale(sourceAtlas)
     for _, path in ipairs({ "Core/AttemptStages.lua", "UI/Theme.lua", "UI/GameTooltips.lua" }) do
@@ -4633,18 +4649,33 @@ do
     hover(1, 401)
     equal(#lines, 0, "legacy loot link cannot bypass a known difficulty restriction")
     hover(0, 701)
-    assert(has(hyperlink(701)), "item relationship remains available outside the encounter difficulty")
+    equal(#lines, 0, "teaching reward has no addon section outside the encounter difficulty")
     faction, difficulty = "Horde", 16
     hover(1, 401)
     equal(#lines, 0, "legacy loot link cannot bypass a faction restriction")
     hover(0, 701)
-    equal(#lines, 0, "opposing faction reward item is filtered")
+    equal(#lines, 0, "opposing faction teaching reward has no addon section")
     hover(1, 402)
     assert(has(hyperlink(702)), "the other faction receives its own reward link")
     hover(1, 403)
     assert(has("Mount 3"), "verified rare is included by exact creature ID")
     hover(1, 405)
     equal(#lines, 0, "an outdated mount spell invalidates its verified rare source")
+    for _, id in ipairs({ 701, 702, 703, 707, 999 }) do
+        hover(0, id)
+        equal(#lines, 0, "direct teaching item " .. id .. " has no addon section")
+    end
+    environment.C_MountJournal.GetMountFromItem = nil
+    for _, id in ipairs({ 701, 702, 703, 707, 710, 711, 712, 713, 182589 }) do
+        hover(0, id)
+        equal(#lines, 0, "catalog teaching item " .. id .. " is hidden without the API")
+    end
+    hover(0, 700)
+    assert(has(hyperlink(703)) and has("Собрано: 0 / 10"), "reagent remains visible without the teaching API")
+    hover(0, 706)
+    assert(has(hyperlink(707)), "container remains visible without the teaching API")
+    hover(0, 180583)
+    assert(has(hyperlink(182589)) and not has(hyperlink(180583)), "the Loyal Gorger starter points to the final reward")
     print("PawAtlas game tooltip sources passed: zone unlock, collection, containers, faction, difficulty and spell identity")
 end
 
