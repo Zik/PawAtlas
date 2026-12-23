@@ -9,7 +9,7 @@ local kinds = {
 local known, baseKeys = {}, {}
 local uniqueMounts = atlas.uniqueMounts or {}
 -- On a Russian client the native journal already supplies these search terms.
-if atlas.getLocale and atlas.getLocale() == "ruRU" then atlas.russianSearchNames = nil end
+if GetLocale and GetLocale() == "ruRU" then atlas.russianSearchNames = nil end
 atlas.journalSourceRevision = 0
 function atlas.mountByID(id)
     return known[id]

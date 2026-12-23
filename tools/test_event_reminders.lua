@@ -643,6 +643,7 @@ do
     assert(not select(2, header()), "a missing initial calendar is unknown")
     local seasonSettings = group("timeways:VI")
     assert(seasonSettings.kind == "timeways" and group("timewalking:1669").kind == "timewalking")
+    assert(seasonSettings.icon == 5345151, "Timeways uses its Blizzard calendar artwork before calendar data loads")
     assert(seasonSettings.rewards[1].mount == 3175 and seasonSettings.rewards[2].mount == 2806,
         "the achievement mount is listed before the seasonal vendor mount")
     local achievement, vendor = unpack(seasonSettings.rewards)

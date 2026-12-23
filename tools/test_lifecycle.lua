@@ -123,25 +123,7 @@ end
 function atlas.capturePlanSnapshot(ready) snapshots[#snapshots + 1] = ready end
 function atlas.refreshDetails() detailRefreshes = detailRefreshes + 1 end
 
--- Follow the production TOC order without loading the catalog or creating UI.
-local coreFiles = {
-    ["Core/Addon.lua"] = true, ["Core/Locale.lua"] = true,
-    ["Core/Tracking.lua"] = true, ["Core/Dreamseed.lua"] = true, ["Core/AttemptStages.lua"] = true, ["Core/WarbandQuests.lua"] = true,
-    ["Locales/enUS_Sources.lua"] = true,
-}
-local tocPaths, loaded = {}, {}
-for path in io.lines("PawAtlas.toc") do
-    path = path:match("^%s*(.-)%s*$"):gsub("\\", "/")
-    tocPaths[#tocPaths + 1] = path
-    if coreFiles[path] or path:match("^Locales/") or path:match("^Libs/LibStub/.*%.lua$") or path:match("^Libs/CallbackHandler%-1%.0/.*%.lua$")
-        or path:match("^Libs/Ace[%a]+%-3%.0/.*%.lua$") then
-        assert(loadfile(path))("PawAtlas", atlas)
-        loaded[path] = true
-    end
-end
-for path in pairs(coreFiles) do assert(loaded[path], "missing TOC entry: " .. path) end
-
--- SavedVariables arrive after the Lua files have loaded and before ADDON_LOADED.
+-- LoadSavedVariablesFirst makes the preferred language available before Data and UI.
 MountAtlasDB = {
     kills = { legacy = 4.9, broken = "4" },
     visits = { legacy = { kill = 1900 } },
@@ -152,6 +134,28 @@ MountAtlasAccountDB = {
     settings = { language = "ruRU", chatMessages = false },
     characters = { offline = { stageDaily = { legacy = 1800 } } },
 }
+
+-- Follow the production TOC order without loading the catalog or creating UI.
+local coreFiles = {
+    ["Core/Addon.lua"] = true, ["Core/Locale.lua"] = true,
+    ["Core/Tracking.lua"] = true, ["Core/Dreamseed.lua"] = true, ["Core/AttemptStages.lua"] = true, ["Core/WarbandQuests.lua"] = true,
+    ["Locales/enUS_Sources.lua"] = true,
+}
+local tocPaths, loaded = {}, {}
+for path in io.lines("PawAtlas.toc") do
+    path = path:match("^%s*(.-)%s*$"):gsub("\\", "/")
+    tocPaths[#tocPaths + 1] = path
+    if path == "Core/Locale.lua" then
+        assert(table.concat(tocPaths, "\n"):find("## LoadSavedVariablesFirst: 1\n", 1, true), "load saved language before locale setup")
+    end
+    if coreFiles[path] or path:match("^Locales/") or path:match("^Libs/LibStub/.*%.lua$") or path:match("^Libs/CallbackHandler%-1%.0/.*%.lua$")
+        or path:match("^Libs/Ace[%a]+%-3%.0/.*%.lua$") then
+        assert(loadfile(path))("PawAtlas", atlas)
+        loaded[path] = true
+    end
+end
+for path in pairs(coreFiles) do assert(loaded[path], "missing TOC entry: " .. path) end
+
 fire("ADDON_LOADED", "PawAtlas")
 fire("ADDON_LOADED", "OtherAddon")
 local character = assert(MountAtlasAccountDB.characters[player], "current character was not initialized")
@@ -3968,7 +3972,7 @@ local function checkCatalogLocale(catalog, reference)
     end
 end
 
-local function checkLocale(clientLocale, reference)
+local function checkLocale(clientLocale, reference, preference)
     local dictionaries = {}
     local function placeholders(value)
         local list = {}
@@ -3977,6 +3981,7 @@ local function checkLocale(clientLocale, reference)
     end
     local environment = setmetatable({
         GetLocale = function() return clientLocale end,
+        MountAtlasAccountDB = { settings = { language = "ruRU", addonLocale = preference } },
         geterrorhandler = function() return error end,
     }, {
         __index = function(_, key)
@@ -4010,7 +4015,9 @@ local function checkLocale(clientLocale, reference)
             end
         end
     end
-    local russian = clientLocale == "ruRU"
+    local automatic = clientLocale == "ruRU" and "ruRU" or "enUS"
+    equal(localizedAtlas.automaticLocale(), automatic, "automatic language follows the client")
+    local russian = preference == "ruRU" or preference ~= "enUS" and automatic == "ruRU"
     local L = localizedAtlas.L
     equal(localizedAtlas.getLocale(), russian and "ruRU" or "enUS", clientLocale .. " selected locale")
     equal(L("UI_REQUIREMENT"), russian and "Условие" or "Requirements", clientLocale .. " requirements label")
@@ -4050,7 +4057,7 @@ local function checkLocale(clientLocale, reference)
         equal(localizedAtlas.localeText("enUS", "CATALOG_TITLE_GETTING_STARTED"), "Getting started", "English title")
         equal(L("UI_ATTEMPT_COUNT", 7), "Attempts: 7", "partial locale uses English fallback")
     end
-    if russian or clientLocale == "xxXX" then
+    if russian or clientLocale == "xxXX" or preference then
         local modules = { JournalIndex = true, SearchReferences = true, CatalogSearch = true, AttemptStages = true,
             Sources = true, SourceDetails = true, VendorSources = true, EventReminders = true,
             TreeReputations = true, CollectionTree = true, HuntTargets = true }
@@ -4060,6 +4067,44 @@ local function checkLocale(clientLocale, reference)
                 setfenv(assert(loadfile(path)), environment)("PawAtlas", localizedAtlas)
             end
         end
+    end
+    if preference then
+        equal(localizedAtlas.russianSearchNames ~= nil, clientLocale ~= "ruRU", "keep aliases missing from the native journal")
+        local native = clientLocale == "ruRU" and "Повелитель воронов" or "Raven Lord"
+        environment.C_MountJournal = {
+            GetMountInfoByID = function() return native, 41252, 132372, nil, nil, 1, nil, nil, nil, false, false end,
+            GetMountInfoExtraByID = function() return nil, nil, "" end,
+        }
+        local mount = assert(localizedAtlas.resolveJournalMount(185))
+        equal(localizedAtlas.displayMountName(mount), native, "client mount names are independent of the addon language")
+        for _, name in ipairs({ "Повелитель воронов", "Raven Lord" }) do
+            assert(localizedAtlas.matchesMountSearch(mount, localizedAtlas.searchQuery(name)), "missing mount alias " .. name)
+        end
+        local step = localizedAtlas.mountGuides[2119].sections[1]
+        equal(localizedAtlas.fieldCaption(step.text, step.englishText), L("GUIDE_2119_FIND_MALFUNCTIONING_MECHSUIT_TEXT"),
+            "authored guide text follows the selected language")
+        local settings = environment.MountAtlasAccountDB.settings
+        local reloads, prompt = 0
+        environment.StaticPopupDialogs = {}
+        environment.C_UI = { Reload = function() reloads = reloads + 1 end }
+        localizedAtlas.ui = {}
+        setfenv(assert(loadfile("UI/Settings.lua")), environment)("PawAtlas", localizedAtlas)
+        local picker = localizedAtlas.ui.languageChoice(function(...) prompt = { ... } end)
+        equal(picker.get().id, localizedAtlas.localeOverride() or "auto", "saved language shown in settings")
+        local current = localizedAtlas.getLocale()
+        picker.set(current)
+        assert(not prompt and picker.get().id == current, "same effective language needs no reload")
+        local nextLocale = current == "ruRU" and "enUS" or "ruRU"
+        picker.set(nextLocale)
+        assert(prompt and prompt[6] == "SETTINGS_LATER" and reloads == 0, "Later keeps the saved selection without reloading")
+        equal(settings.addonLocale, nextLocale, "save before asking about the reload")
+        equal(localizedAtlas.getLocale(), current, "the running UI keeps its original dictionary")
+        prompt[4]()
+        equal(reloads, 1, "only the confirmation requests a UI reload")
+        prompt = nil
+        picker.set("auto")
+        assert(settings.addonLocale == nil and picker.get().id == "auto" and settings.language == "ruRU")
+        equal(prompt ~= nil, current ~= automatic, "returning to automatic compares with the loaded language")
     end
     if clientLocale == "xxXX" then
         checkCatalogLocale(localizedAtlas, reference)
@@ -4346,6 +4391,9 @@ end
 
 checkLocale("enUS")
 checkLocale("xxXX", checkLocale("ruRU"))
+checkLocale("ruRU", nil, "enUS")
+checkLocale("enUS", nil, "ruRU")
+checkLocale("deDE", nil, "unsupported")
 print("PawAtlas locales passed: ruRU, enUS, partial translations, source routes and catalog aliases")
 
 -- Exercise the real tooltip callbacks across native clear/reuse cycles.
@@ -4767,6 +4815,7 @@ do
     }
     local primalEggCount = 0
     env.C_Item = {
+        GetItemIconByID = function(item) if item == 1002 then return 456 end end,
         GetItemCount = function(item)
             if item == 94295 then return primalEggCount end
             if item == 173989 then return salvageCount end
@@ -4926,7 +4975,13 @@ do
     event("CHAT_MSG_LOOT", "You receive loot: |Hitem:1002|h[Mount item]|h.")
     event("ENCOUNTER_END", 100, "First encounter", 16, 20, 1)
     advance(.22)
-    equal(chat[1], "PawAtlas: Маунт 2 получен! Попытка №6.", "personal loot reports the settled attempt before learning")
+    equal(chat[1], "PawAtlas: |T456:16:16:0:0|t Маунт 2 получен! Попытка №6.", "personal loot uses the same item icon as attempts")
+    equal(notifications.formatMountCollectionMessage("Mount", nil, nil, nil, nil, 123),
+        "PawAtlas: |T123:16:16:0:0|t Mount получен!", "an unknown winning attempt still shows the icon")
+    equal(notifications.formatMountCollectionMessage("Mount", 6, nil, nil, "{attempts} {mount}", 123),
+        "6 |T123:16:16:0:0|t Mount", "the icon follows the name token in a custom template")
+    equal(notifications.formatMountCollectionMessage("Mount", 6, nil, nil, "{mount}", 0),
+        "Mount", "unavailable textures leave no extra space")
     equal(brokerAwards[1].record, notifications.acquisitionAttempts("mount:2"), "the broker receives the exact win before learning")
     assert(account.acquisitionAttempts["mount:2"].chatAnnounced, "the announcement follows the saved award across reloads")
     mounted[2] = true
@@ -4952,7 +5007,7 @@ do
     advance(.26)
     equal(#chat, 1, "ordinary loot already in flight blocks the collection message")
     advance(.3)
-    equal(chat[2], "PawAtlas: Маунт 3 получен! Попытка №9.", "collection before loot gets the final attempt for its mount ID")
+    equal(chat[2], "PawAtlas: |T123:16:16:0:0|t Маунт 3 получен! Попытка №9.", "collection before loot falls back to the journal icon")
     equal(brokerAwards[2].id, 3, "the receipt can settle after NEW_MOUNT_ADDED")
     equal(rewardSounds, beforeReward + 1, "disabling sound also works with hidden toasts")
 
@@ -5235,7 +5290,7 @@ do
     receipt("You receive loot: |Hitem:223315|h[Beledar's Spawn]|h.", 21921)
     event("LOOT_CLOSED")
     advance(.5)
-    equal(chat[15], "PawAtlas: Маунт 2192 получен! Попытка №16.", "Beledar's personal drop reports attempt 16 while unlearned")
+    equal(chat[15], "PawAtlas: |T123:16:16:0:0|t Маунт 2192 получен! Попытка №16.", "Beledar's personal drop reports attempt 16 while unlearned")
     mounted[2192] = true
     event("NEW_MOUNT_ADDED", 2192)
     advance(.5)
@@ -5496,7 +5551,7 @@ do
         local function award(attempt, count)
             advance(.5)
             equal(#chat, before + count, "one message per personal drop")
-            equal(chat[#chat], "PawAtlas: Маунт 9 получен! Попытка №" .. attempt .. ".", "latest raid drop in chat")
+            equal(chat[#chat], "PawAtlas: |T123:16:16:0:0|t Маунт 9 получен! Попытка №" .. attempt .. ".", "latest raid drop in chat")
             assert(rewardToast:IsShown() and rewardToast.reward.mountID == 9)
             equal(rewardToast.reward.attempts, attempt, "latest raid drop on the toast")
             rewardToast.scripts.OnMouseUp(rewardToast, "LeftButton")
@@ -5572,7 +5627,7 @@ do
         count = 21
         notifications.notifyKillStatistic(634)
         advance(.5)
-        equal(chat[before + 1], "PawAtlas: Маунт 634 получен! Попытка №21.", "award before learning with attempt chat off")
+        equal(chat[before + 1], "PawAtlas: |T123:16:16:0:0|t Маунт 634 получен! Попытка №21.", "award before learning with attempt chat off")
         receipt(env.LOOT_ITEM_SELF:format(link), 91002)
         mounted[634] = true
         event("NEW_MOUNT_ADDED", 634)
@@ -5594,7 +5649,7 @@ do
         event("SHOW_LOOT_TOAST", "item", reins, 1, nil, nil, true)
         receipt(env.LOOT_ITEM_SELF:format(reins), 91004)
         advance(.5)
-        equal(chat[before + 2], "PawAtlas: Маунт 533 получен! Попытка №21.", "ordinary loot during a bonus roll keeps the base count")
+        equal(chat[before + 2], "PawAtlas: |T123:16:16:0:0|t Маунт 533 получен! Попытка №21.", "ordinary loot during a bonus roll keeps the base count")
 
         local function bossItem(id)
             return "|Hitem:" .. catalog.attemptStages[id].reward.item .. "|h[Mount]|h"

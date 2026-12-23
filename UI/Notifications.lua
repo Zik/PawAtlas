@@ -463,9 +463,9 @@ end
 
 -- The personal loot receipt can settle before the journal has loaded the mount name.
 function atlas.announceMountLootAward(id, item, retry)
-    local name = C_MountJournal.GetMountInfoByID(id)
+    local name, _, icon = C_MountJournal.GetMountInfoByID(id)
     if readable(name) and type(name) == "string" and name ~= "" then
-        atlas.notifyMountCollected(id, name, item)
+        atlas.notifyMountCollected(id, name, item, icon)
     elseif (retry or 0) < 60 then
         C_Timer.After(.5, function() atlas.announceMountLootAward(id, item, (retry or 0) + 1) end)
     end

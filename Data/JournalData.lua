@@ -9357,7 +9357,7 @@ atlas.timewalkingRewards = {
 -- https://news.blizzard.com/en-us/article/24315283
 atlas.turbulentTimeways = {
     name = "Бурные потоки времени VI", englishName = "Turbulent Timeways VI",
-    icon = "Interface\\AddOns\\PawAtlas\\Media\\Controls\\EventClock",
+    icon = 5345151,
     ids = { 1425, 1458, 1459, 1460 },
     firstWeekStart = { year = 2026, month = 12, monthDay = 1 },
     weeks = { 1669, 1703, 1722, 1508, 559, 562, 587, 643 },

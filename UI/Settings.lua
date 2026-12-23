@@ -940,7 +940,7 @@ end
 
 local function eventArt(icon, event)
     icon:SetTexture(event.icon or 134400)
-    if event.kind == "timewalking" or event.kind == "timeways" then
+    if event.kind == "timewalking" then
         icon:SetTexCoord(0, 1, 0, 1)
     elseif event.icon == 2176723 then
         -- A square crop of Kraulok's head within the 128 × 64 portrait.
@@ -1113,8 +1113,19 @@ local function eventLists(body, page)
         else
             if view.category ~= category then view:resetScroll() end
             view.category = category
+            -- A new row makes scrollingList hide both cards and cancel their switch animations.
+            local previous = view.items
             view.items = {}
-            for i = 1, #events, 2 do view.items[#view.items+1] = {events[i], events[i+1]} end
+            for i = 1, #events, 2 do
+                local left, right = events[i], events[i+1]
+                local index = #view.items+1
+                local pair = previous[index]
+                if not pair or pair[1].key ~= left.key or (pair[2] and pair[2].key) ~= (right and right.key) then
+                    pair = {}
+                end
+                pair[1], pair[2] = left, right
+                view.items[index] = pair
+            end
             view:redraw()
         end
     end
@@ -1239,7 +1250,8 @@ local function makeChatEditor(panel, collection)
         collection and atlas.defaultMountCollectionMessageFormat or atlas.defaultChatMessageFormat, function(format)
             if collection then
                 local mount = atlas.mounts and atlas.mounts[1]
-                return atlas.formatMountCollectionMessage(mount and atlas.displayMountName(mount) or L("SETTINGS_MOUNT"),25,1-.999^25,.001,format)
+                return atlas.formatMountCollectionMessage(mount and atlas.displayMountName(mount) or L("SETTINGS_MOUNT"),
+                    25, 1-.999^25, .001, format, mount and mount.icon)
             end
             return atlas.formatAttemptMessage(L("SETTINGS_CRACKLING_SHARD"),25,1-.999^25,.001,224025,format)
         end)
@@ -1361,7 +1373,33 @@ local function huntStorage(ask)
     return spec
 end
 
+function ui.languageChoice(ask)
+    local items = {
+        { id="auto", name="UI_AUTOMATICALLY" },
+        { id="ruRU", name=atlas.localeText("ruRU", "SETTINGS_LANGUAGE_NAME") },
+        { id="enUS", name=atlas.localeText("enUS", "SETTINGS_LANGUAGE_NAME") },
+    }
+    local function selected()
+        local locale = atlas.localeOverride()
+        for _, item in ipairs(items) do if item.id == locale then return item end end
+        return items[1]
+    end
+    local function change(id)
+        local locale = id ~= "auto" and id or nil
+        prefs().addonLocale = locale
+        if (locale or atlas.automaticLocale()) ~= atlas.getLocale() then
+            ask("SETTINGS_ADDON_LANGUAGE", "SETTINGS_LANGUAGE_RELOAD", "SETTINGS_RELOAD", function()
+                if C_UI and C_UI.Reload then C_UI.Reload() else ReloadUI() end
+            end, "Reset", "SETTINGS_LATER")
+        end
+    end
+    local spec = choice("SETTINGS_ADDON_LANGUAGE", selected, change, function() return items end)
+    spec.hint = "SETTINGS_ADDON_LANGUAGE_HINT"
+    return spec
+end
+
 local function sections(panel, ask, refresh)
+    local language = ui.languageChoice(ask)
     local fade = flag("windowMovementFade")
     local expedition = flag("expeditionEnabled")
     local tooltips = flag("gameTooltips")
@@ -1464,13 +1502,14 @@ local function sections(panel, ask, refresh)
         atlas.setHuntWindowScale(nil)
         ui.applyHuntFont(nil)
         ui.applyHuntFontScale(nil)
+        if atlas.localeOverride() then language.set("auto") end
     end
     local function clear(keys)
         for _, key in ipairs(keys) do prefs()[key]=nil end
     end
     return {
         { key="interface", title="SETTINGS_INTERFACE", tile=1, reset=resetInterface, groups={
-            { name=L("SETTINGS_FONT_AND_TEXT"),font,
+            { name=L("SETTINGS_FONT_AND_TEXT"),language, font,
               fontSize,
               range("SETTINGS_GUIDE_FONT_SIZE",ui.guideFontMin,ui.guideFontMax,ui.selectedGuideFontScale,ui.applyGuideFontScale,100) },
             { name=L("SETTINGS_ADDON_WINDOW"), resetPosition=atlas.centerWindow,
@@ -1570,9 +1609,9 @@ local function confirmation(panel, apply)
         overlay:Hide()
         if fn then apply(fn) end
     end)
-    ui.dialogAction(dialog, "RIGHT", 20, "SETTINGS_CANCEL", "Close", function() overlay:Hide() end)
+    local cancel = ui.dialogAction(dialog, "RIGHT", 20, "SETTINGS_CANCEL", "Close", function() overlay:Hide() end)
     overlay:SetScript("OnHide",function() action=nil end)
-    return function(name, body, accept, fn, icon)
+    return function(name, body, accept, fn, icon, dismiss)
         title:SetText(name)
         detail:SetHeight(0)
         detail:SetText(body)
@@ -1581,6 +1620,8 @@ local function confirmation(panel, apply)
         dialog:SetHeight(baseHeight + extra)
         ui.setIcon(ok.glyph, icon or "Settings\\trash")
         ok.caption:SetText(accept)
+        ui.setIcon(cancel.glyph, dismiss and "Settings\\chevron" or "Close")
+        cancel.caption:SetText(dismiss or "SETTINGS_CANCEL")
         action = fn
         overlay:Show()
     end

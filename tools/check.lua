@@ -101,7 +101,7 @@ end
 
 -- These controls reference their textures from Lua rather than through the TOC.
 for _, name in ipairs({
-    "FlatButtons.tga", "PlannerButtons.tga", "ShareLinks.tga", "BrokerModes.tga", "EventClock.tga", "SoftGlow.tga",
+    "FlatButtons.tga", "PlannerButtons.tga", "ShareLinks.tga", "BrokerModes.tga", "SoftGlow.tga",
     "EventClockRays.tga", "SpawnWindow.tga", "LimitedOffer.tga", "HeldItemBag.tga", "HeldItemBagOpen.tga",
     "GuideScroll.tga", "GuideScrollGlow.tga", "GuideScrollMotion.tga", "CollectionHeader.tga",
     "TreeBook.tga", "TreeSections.tga", "TreePages.tga", "HuntBlades.tga", "HeaderTrim.tga",

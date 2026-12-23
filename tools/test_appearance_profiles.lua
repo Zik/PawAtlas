@@ -269,7 +269,7 @@ assertHuntInherited()
 
 -- A fresh player imports the code, previews it, and applies it explicitly.
 MountAtlasDB = {}
-MountAtlasAccountDB = { settings = { waypointProvider = "tomtom" }, attempts = { [42] = 17 } }
+MountAtlasAccountDB = { settings = { waypointProvider = "tomtom", addonLocale = "enUS" }, attempts = { [42] = 17 } }
 open()
 import((saved:gsub("0holiday:141,1mount:421", "1mount:421,0holiday:141")))
 assert(buttons["Применить"].enabled and account().gameTooltips == nil and not account().rewardPosition)
@@ -283,6 +283,7 @@ assert(account().chatMessageFormat == "Мой ~ {название} | 100%" and a
 assert(account().eventRemindersEnabled and account().eventReminderMuted["holiday:141"] == false)
 assert(account().eventReminderMuted["mount:421"] and account().eventReminderMuted["timeways:VI"])
 assert(account().waypointProvider == "tomtom" and MountAtlasAccountDB.attempts[42] == 17)
+assert(account().addonLocale == "enUS", "an imported profile leaves the recipient's language alone")
 assert(MountAtlasDB.treeFont == "lsm:Tree Font" and MountAtlasDB.treeFontScale == 97 and account().treeWindowScale == 115)
 assert(MountAtlasDB.huntFont == "lsm:Hunt Font" and MountAtlasDB.huntFontScale == 106 and account().huntWindowScale == 88)
 assert(atlas.headerLayout() == 7, "Import and apply restore the saved header layout")

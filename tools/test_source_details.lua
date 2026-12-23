@@ -1127,6 +1127,15 @@ do
     end
     has(atlas.sourceItemLinks("{item:257225:" .. entry.name .. "}"),
         "|cffa335ee|Hitem:257225:0|h[" .. entry.name .. "]|h|r")
+    local oldLocale, oldCurrency = GetLocale, C_CurrencyInfo
+    GetLocale = function() return "enUS" end
+    local title, native = atlas.itemDisplayName(entry, "Witherbark Warbear Harness")
+    assert(native and title == "Witherbark Warbear Harness", "Russian UI keeps the English client's item name")
+    has(atlas.sourceItemLinks("{item:257225:" .. entry.name .. "}"),
+        "|cffa335ee|Hitem:257225:0|h[Witherbark Warbear Harness]|h|r")
+    C_CurrencyInfo = { GetCurrencyInfo = function() return { name = "Champion's Seal" } end }
+    has(atlas.sourceGuideText({ id = 331 }, "{currency:241:Печать чемпиона}"), "[Champion's Seal]")
+    GetLocale, C_CurrencyInfo = oldLocale, oldCurrency
     local requests = 0
     local requestItem, itemIcon = C_Item.RequestLoadItemDataByID, C_Item.GetItemIconByID
     C_Item.RequestLoadItemDataByID = function(id) assert(id == 242708); requests = requests + 1 end

@@ -1,8 +1,7 @@
 local addonName, atlas = ...
 local aceLocale = LibStub("AceLocale-3.0")
 aceLocale:NewLocale(addonName, "enUS", true, "raw")
-local strings = aceLocale:GetLocale(addonName)
-local activeLocale = "enUS"
+local automaticLocale = "enUS"
 local sourceHeadings, translatedFields, fallbackAliases = {}, {}, {}
 local labelKeys
 
@@ -10,21 +9,40 @@ local labelKeys
 local reference = { enUS = {}, ruRU = {} }
 atlas.objectNames = {}
 
+-- The stored selection may be pending a reload. Keep the current dictionary
+-- fixed for the lifetime of the UI, including fields assembled by Data files.
+function atlas.localeOverride()
+    local settings = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.settings
+    local locale = type(settings) == "table" and settings.addonLocale
+    if reference[locale] then return locale end
+end
+
+local override = atlas.localeOverride()
+local strings = reference[override] or aceLocale:GetLocale(addonName)
+local activeLocale = override or automaticLocale
+
 function atlas.getLocale()
     return activeLocale
+end
+
+function atlas.automaticLocale()
+    return automaticLocale
 end
 
 function atlas.addTranslations(locale, values)
     local entries = aceLocale:NewLocale(addonName, locale, locale == "enUS")
     local dictionary = reference[locale]
-    if entries and locale ~= "enUS" then activeLocale = locale end
+    if entries and locale ~= "enUS" then
+        automaticLocale = locale
+        if not override then activeLocale = locale end
+    end
     for key, value in pairs(values) do
         if dictionary then dictionary[key] = value end
         if entries then entries[key] = value end
         -- World-object links have no client title lookup. Keep both search aliases
         -- even when the guide supplies a third language for this object ID.
         local object = tonumber(key:match("^OBJECT_(%d+)$"))
-        if object and (dictionary or entries) then
+        if object and (dictionary or entries and not override) then
             local names = atlas.objectNames[object] or {}
             if dictionary then names[locale == "ruRU" and 1 or 2] = value
             else names.localized = value end
@@ -47,7 +65,7 @@ local function formatText(text, ...)
 end
 
 function atlas.L(key, ...)
-    return formatText(strings[key] or key, ...)
+    return formatText(strings[key] or reference.enUS[key] or key, ...)
 end
 
 function atlas.localeText(locale, key, ...)
@@ -65,7 +83,7 @@ end
 -- Register the finished captions. A waypoint has a number or paired place
 -- name, while guide templates can take several links and labels.
 function atlas.localizedField(key, value, englishValue)
-    local text, english, russian = strings[key] or key, reference.enUS[key], reference.ruRU[key]
+    local text, english, russian = strings[key] or reference.enUS[key] or key, reference.enUS[key], reference.ruRU[key]
     if type(value) == "table" then
         text = formatText(text, unpack(value))
         english = english and formatText(english, unpack(englishValue or value))

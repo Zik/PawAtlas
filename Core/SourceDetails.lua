@@ -583,10 +583,14 @@ local function requestQuest(id, retry, prefetch)
     end
 end
 
--- The UI may fall back to English even when the game supplies a different language.
+-- Native names and their caches follow WoW even when PawAtlas uses another language.
+local function clientLocale()
+    return GetLocale and GetLocale() or atlas.getLocale()
+end
+
 local function cachedQuestTitle(id, title)
     if not (atlas.questTitleGaps and atlas.questTitleGaps[id]) or type(MountAtlasAccountDB) ~= "table" then return end
-    local locale = GetLocale and GetLocale() or atlas.getLocale()
+    local locale = clientLocale()
     local cache = MountAtlasAccountDB.questTitles
     local titles = type(cache) == "table" and cache[locale]
     local value = guideLabel(title or type(titles) == "table" and titles[id])
@@ -678,10 +682,10 @@ function atlas.guideQuestName(id, missing)
     return link and link:match("|h%[(.-)%]|h") or atlas.questPlaceholder(id)
 end
 
-local function itemNameInLocale(name, english, russian)
+local function itemNameInLocale(locale, name, english, russian)
     if not readable(name) or type(name) ~= "string" or name == "" then return end
     local label = name:match("^%s*%[(.-)%]%s*$") or name
-    if atlas.getLocale() == "ruRU" and label:find("%a") and not label:find("[\128-\255]") then
+    if locale == "ruRU" and label:find("%a") and not label:find("[\128-\255]") then
         local englishLabel = english and (english:match("^%s*%[(.-)%]%s*$") or english)
         if label ~= name or label == englishLabel or not russian or russian:find("[\208\209]") then return end
     end
@@ -691,8 +695,8 @@ end
 function atlas.itemDisplayName(record, nativeName)
     local english = atlas.getLocale() ~= "ruRU"
     local fallback = english and record.englishName or record.name
-    local native = itemNameInLocale(nativeName, record.englishName, record.name)
-    return native or itemNameInLocale(fallback, record.englishName), native ~= nil
+    local native = itemNameInLocale(clientLocale(), nativeName, record.englishName, record.name)
+    return native or itemNameInLocale(atlas.getLocale(), fallback, record.englishName), native ~= nil
 end
 
 function atlas.itemReferenceName(id)
@@ -742,14 +746,14 @@ end
 
 local itemDetails, itemLocale = {}, nil
 local function readSourceItem(id)
-    local locale = atlas.getLocale()
+    local locale = clientLocale()
     if itemLocale ~= locale then itemDetails, itemLocale = {}, locale end
     local cached = itemDetails[id]
     if cached then return cached.name, cached.link, cached.quality end
     local name, link, quality
     if C_Item and C_Item.GetItemInfo then name, link, quality = C_Item.GetItemInfo(id) end
     if not number(quality) and C_Item and C_Item.GetItemQualityByID then quality = C_Item.GetItemQualityByID(id) end
-    if number(quality) and guideLabel(name) and itemNameInLocale(name) and readable(link) and type(link) == "string"
+    if number(quality) and guideLabel(name) and itemNameInLocale(locale, name) and readable(link) and type(link) == "string"
         and tonumber(link:match("|Hitem:(%d+)[:|]")) == id then
         itemDetails[id] = { name = name, link = link, quality = quality }
     end
@@ -808,8 +812,8 @@ end
 function atlas.sourceItemReference(id, fallback)
     if not number(id) or id <= 0 or id % 1 ~= 0 then return fallback end
     local name, link, quality = readSourceItem(id)
-    local native = not fallback and guideLabel(name) or itemNameInLocale(name, nil, fallback)
-    local label = native or itemNameInLocale(fallback) or atlas.itemReferenceName(id)
+    local native = not fallback and guideLabel(name) or itemNameInLocale(clientLocale(), name, nil, fallback)
+    local label = native or itemNameInLocale(atlas.getLocale(), fallback) or atlas.itemReferenceName(id)
     if itemLinkForID(link, id) then
         return (native or not fallback) and link or (link:gsub("|h.-|h", function() return "|h[" .. label .. "]|h" end, 1))
     end
@@ -960,7 +964,7 @@ function atlas.sourceInlineLinks(text)
     text = text:gsub("{currency:(%d+):?([^{}]*)}", function(id, fallback)
         fallback = guideLabel(fallback) or referenceName("currency", tonumber(id)) or RETRIEVING_DATA or "…"
         local info = C_CurrencyInfo and C_CurrencyInfo.GetCurrencyInfo and C_CurrencyInfo.GetCurrencyInfo(tonumber(id))
-        local name = itemNameInLocale(info and info.name, nil, fallback) or fallback
+        local name = itemNameInLocale(clientLocale(), info and info.name, nil, fallback) or fallback
         local icon = info and info.iconFileID
         local texture = icon and ("|T%s:16:16|t "):format(icon) or ""
         return atlas.qualityText(("|Hcurrency:%s|h%s[%s]|h"):format(id, texture, name), info and info.quality)

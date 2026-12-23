@@ -1208,16 +1208,20 @@ function atlas.defaultMountCollectionMessageFormat()
     return atlas.L("SETTINGS_COLLECTED_WITH_ATTEMPTS")
 end
 
+local function chatTexture(icon)
+    if (number(icon) and icon > 0 and icon == math.floor(icon))
+        or (readable(icon) and type(icon) == "string" and icon ~= "" and not icon:find("[|:\r\n]")) then
+        return icon
+    end
+end
+
 local function attemptItemTexture(item)
     if not number(item) or item < 1 or item ~= math.floor(item) or not C_Item then return end
     local icon = safe(C_Item.GetItemIconByID, item)
     if not icon and type(C_Item.GetItemInfoInstant) == "function" then
         icon = safe(function() return select(5, C_Item.GetItemInfoInstant(item)) end)
     end
-    if (number(icon) and icon > 0 and icon == math.floor(icon))
-        or (readable(icon) and type(icon) == "string" and icon ~= "" and not icon:find("[|:\r\n]")) then
-        return icon
-    end
+    return chatTexture(icon)
 end
 
 local function attemptItemIcon(icon)
@@ -1254,14 +1258,14 @@ function atlas.formatAttemptMessage(name, attempts, cumulative, perAttempt, item
     return fillChatTokens(template, itemName, count, chatProbability(cumulative, perAttempt))
 end
 
-function atlas.formatMountCollectionMessage(name, attempts, cumulative, perAttempt, templateOverride)
+function atlas.formatMountCollectionMessage(name, attempts, cumulative, perAttempt, templateOverride, icon)
     local settings = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.settings
     local template = templateOverride ~= nil and templateOverride or (settings and settings.mountCollectionMessageFormat)
     local default = atlas.defaultMountCollectionMessageFormat()
     if type(template) ~= "string" or not template:find("%S") then template = default end
     local known = number(attempts) and attempts >= 1 and attempts == math.floor(attempts)
     if not known and template == default then template = atlas.L("SETTINGS_COLLECTED_MESSAGE") end
-    return fillChatTokens(template, tostring(name or "—"), known and tostring(attempts) or "—",
+    return fillChatTokens(template, attemptItemIcon(chatTexture(icon)) .. tostring(name or "—"), known and tostring(attempts) or "—",
         chatProbability(cumulative, perAttempt))
 end
 
@@ -1270,7 +1274,7 @@ local function collectionChatEnabled()
     return not settings or settings.mountCollectionChat ~= false
 end
 
-function atlas.notifyMountCollected(id, name, lootItem)
+function atlas.notifyMountCollected(id, name, lootItem, mountIcon)
     if not collectionChatEnabled() then return end
     if not name or not DEFAULT_CHAT_FRAME or not DEFAULT_CHAT_FRAME.AddMessage then return end
     local key = "mount:" .. id
@@ -1293,7 +1297,8 @@ function atlas.notifyMountCollected(id, name, lootItem)
     elseif definition and definition.item == recorded.item and definition.method ~= "COLLECTION" then
         perAttempt, cumulative = probability(definition.rate, recorded.attempts)
     end
-    DEFAULT_CHAT_FRAME:AddMessage(atlas.formatMountCollectionMessage(name, attempts, cumulative, perAttempt))
+    local icon = attemptItemTexture(item) or mountIcon
+    DEFAULT_CHAT_FRAME:AddMessage(atlas.formatMountCollectionMessage(name, attempts, cumulative, perAttempt, nil, icon))
     recorded.chatAnnounced = true
 end
 
@@ -1342,7 +1347,7 @@ function atlas.notifyPrerequisiteLoot(item, message, fromDrop, recipients, npcRe
     if not link then return end
     local icon = attemptItemTexture(item)
     if chat then
-        DEFAULT_CHAT_FRAME:AddMessage(atlas.formatMountCollectionMessage(attemptItemIcon(icon) .. link, count, cumulative, rate))
+        DEFAULT_CHAT_FRAME:AddMessage(atlas.formatMountCollectionMessage(link, count, cumulative, rate, nil, icon))
     end
     if atlas.notifyPrerequisiteAward then
         -- Start the shared item's list on a stable uncollected card.

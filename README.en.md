@@ -21,7 +21,7 @@
 - 🤝 **Collection comparison** — open a friend’s link in chat to see which mounts you’re missing.
 - 🔔 **Notifications** — choose a reward sound, take automatic screenshots, and get event reminders.
 - 🎨 **Profile** — choose from eight header layouts, save your PawAtlas settings and share them with a code.
-- 🌐 **Languages** — interface and guides in Russian and English.
+- 🌐 **Languages** — choose Russian, English or automatic language detection in Interface settings.
 
 ## 📸 Take a look
 
