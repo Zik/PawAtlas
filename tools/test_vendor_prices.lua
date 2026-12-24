@@ -464,7 +464,7 @@ vendors = atlas.vendorSources(frayfeather)
 assert(#vendors == 2 and vendors[1].npc == 234555 and vendors[1].map == 84 and vendors[1].x == .56
     and vendors[2].npc == 234555 and vendors[2].map == 85 and vendors[2].x == .528)
 for _, route in ipairs(vendors) do
-    contains(route.conditions, "Classic Timewalking")
+    contains(route.conditions, atlas.L("SOURCE_EVENT") .. ": " .. atlas.L("SOURCE_TIMEWALKING") .. " · Classic\nCost: ")
     contains(route.conditions, "5000|Hcurrency:1166|")
 end
 

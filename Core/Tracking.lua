@@ -13,6 +13,7 @@ local lastLootPrune
 local pendingAttemptRefresh
 local bonusRollPrompts, activeBonusRoll = {}, nil
 local worldCreatureEvidence, nextWorldCreaturePrune = {}, 0
+local bossHunts = {}
 local npcLootQuestIndex = {}
 local anniversaryLootByQuest, anniversaryLootByNPC = {}, {}
 local anniversarySamples, anniversaryGUID = {}, nil
@@ -335,6 +336,50 @@ local statisticRetryDelays = { 2, 5, 8, 10, 15, 20 }
 -- After() runs on the next available frame, including the last scheduled scan.
 local statisticConfirmationWindow = statisticRetryDelays[#statisticRetryDelays] + 0.5
 
+-- Either half of a world-boss confirmation can arrive just before /reload.
+local function savePendingWorldBossStatistics(record)
+    if not record then return end
+    local now, server = GetTime(), GetServerTime()
+    local saved = {}
+    for id in pairs(atlas.worldBossLocks or {}) do
+        local ids, observed = atlas.killStatistics[id], statisticSamples[id]
+        if ids and #ids == 1 and observed then
+            local stat = ids[1]
+            local rise = observed.pending and observed.pending[stat]
+            local victory = statisticVictories[stat]
+            if rise and rise.expires > now then
+                saved[id] = { rise = rise.value, expires = server + (rise.expires - now) }
+            elseif victory and victory.expires > now and observed.usedVictory ~= victory then
+                local baseline = observed[stat]
+                local expected = victory.expected or (baseline ~= nil and (baseline or 0) + 1)
+                if expected then saved[id] = { expected = expected, expires = server + (victory.expires - now) } end
+            end
+        end
+    end
+    record.pendingWorldBossStatistics = next(saved) and saved or nil
+end
+
+local function restorePendingWorldBossStatistics(record, reloading)
+    if not record then return end
+    local saved = record.pendingWorldBossStatistics
+    record.pendingWorldBossStatistics = nil
+    if not readable(reloading) or reloading ~= true or type(saved) ~= "table" then return end
+    local now, server = GetTime(), GetServerTime()
+    for id in pairs(atlas.worldBossLocks or {}) do
+        local ids, entry = atlas.killStatistics[id], saved[id]
+        if ids and #ids == 1 and type(entry) == "table" and validNumber(entry.expires)
+            and entry.expires > server and entry.expires <= server + statisticConfirmationWindow then
+            local stat, expires = ids[1], now + (entry.expires - server)
+            if validNumber(entry.rise) and entry.rise > 0 then
+                statisticSamples[id] = { [stat] = entry.rise, pending = { [stat] = { value = entry.rise, expires = expires } } }
+            elseif validNumber(entry.expected) and entry.expected > 0 then
+                statisticSamples[id] = { [stat] = entry.expected - 1 }
+                statisticVictories[stat] = { expected = entry.expected, expires = expires }
+            end
+        end
+    end
+end
+
 -- A statistic can update before an encounter or loot event confirms its source.
 local function confirmStatisticRise(observed, stat, value, candidate, victory, time)
     if candidate then
@@ -343,9 +388,11 @@ local function confirmStatisticRise(observed, stat, value, candidate, victory, t
     end
     local pending = observed.pending and observed.pending[stat]
     if not pending then return false end
-    if pending.value ~= value or pending.expires < time then
+    -- A cold client can briefly report zero or an older cumulative count
+    -- after /reload. Wait for the exact pending value without extending it.
+    if value > pending.value or pending.expires < time then
         observed.pending[stat] = nil
-    elseif victory then
+    elseif victory and value == pending.value then
         observed.pending[stat] = nil
         return true
     end
@@ -376,17 +423,22 @@ local function observeStatistic(id, previous, count, samples, observed)
             if singleStatistic and validNumber(previous) and previous > 0 then
                 baseline = math.max(baseline or 0, previous)
             end
-            local victory = (statisticVictories[statisticID] or -1) >= time
+            local evidence = statisticVictories[statisticID]
+            -- Restored evidence can only confirm the next expected value once.
+            local victory = evidence and evidence.expires >= time
+                and (not evidence.expected or (value == evidence.expected and observed.usedVictory ~= evidence))
             -- Outside combat, world bosses can update an already sampled total
             -- while the same kill's encounter or corpse is still being reported.
             local candidate = count > (previous or 0) and (baseline == false and value == 1
                 or worldBoss and not duringGameplay and validNumber(sampledBaseline) and value == baseline + 1)
             if confirmStatisticRise(observed, statisticID, value, candidate, victory, time) then
                 increase, confirmed = increase + 1, true
+                if worldBoss then observed.usedVictory = evidence end
             elseif validNumber(baseline) and value > baseline and (duringGameplay or victory) then
                 increase = increase + value - baseline
                 -- A live rise can first be read by a card or an import, before the event scan.
                 if victory or validNumber(sampledBaseline) then confirmed = true end
+                if worldBoss and victory then observed.usedVictory = evidence end
             end
             observed[statisticID] = math.max(baseline or 0, value)
         end
@@ -696,9 +748,15 @@ local function markStatisticVictory(entries, difficulty, map)
         if (not source.map or (validNumber(map) and map == source.map))
             and (not source.difficulties or (validNumber(difficulty) and source.difficulties[difficulty])) then
             matched = true
-            local untilTime = time + statisticConfirmationWindow
-            if untilTime > (statisticVictories[entry.stat] or 0) + 1 then changed = true end
-            statisticVictories[entry.stat] = untilTime
+            local expires = time + statisticConfirmationWindow
+            local evidence = statisticVictories[entry.stat]
+            if not evidence or evidence.expires < time then
+                statisticVictories[entry.stat] = { expires = expires }
+                changed = true
+            elseif not evidence.expected then
+                if expires > evidence.expires + 1 then changed = true end
+                evidence.expires = expires
+            end
         end
     end
     return changed, matched
@@ -757,6 +815,7 @@ function atlas.clearAttemptStatistics()
             character.kills, character.statistics, character.stageAttempts = {}, {}, {}
             character.anniversaryAttempts = nil
             character.pendingBossRewards = nil
+            character.pendingWorldBossStatistics = nil
             character.dreamseedPlots, character.dreamseedRewards, character.dreamseedNamedRolls = nil, nil, nil
             character.collectionItems = nil
             character.factionRewardAttempts = nil
@@ -1005,6 +1064,13 @@ local function inOpenWorld()
     return readable(kind) and kind == "none"
 end
 
+local function sampleHuntCouncil(event, quest)
+    if not atlas.huntCouncilQuest or not atlas.sampleHuntCouncil then return end
+    if event == "PLAYER_ENTERING_WORLD" or inOpenWorld() then
+        atlas.sampleHuntCouncil(event, lootQuestComplete(atlas.huntCouncilQuest), quest)
+    end
+end
+
 local function anniversaryLootMap()
     if not C_Map or not C_Map.GetBestMapForUnit then return end
     local map = C_Map.GetBestMapForUnit("player")
@@ -1148,10 +1214,22 @@ local function creatureEvidence(guid)
     return evidence
 end
 
+local function confirmBossPlan(hunt, guid, at)
+    if hunt and atlas.recordPlanBossVictory and atlas.worldBossLocks and atlas.worldBossLocks[hunt.mountID] then
+        atlas.recordPlanBossVictory(hunt.mountID, guid, at)
+    end
+end
+
+local function personalHuntKill(hunt, guid, evidence)
+    confirmBossPlan(hunt, guid, evidence.diedAt)
+    atlas.recordHuntTarget(hunt, guid, nil, evidence.diedAt)
+end
+
 local function confirmHuntLoot(hunt, guid, evidence)
     if evidence.foreignKill or evidence.minor or evidence.pendingHuntLoot then return end
+    evidence.diedAt = evidence.diedAt or GetServerTime()
     if evidence.partyKill then
-        atlas.recordHuntTarget(hunt, guid)
+        personalHuntKill(hunt, guid, evidence)
         return
     end
     -- As with pet kills, allow a late PARTY_KILL to identify a foreign
@@ -1159,14 +1237,48 @@ local function confirmHuntLoot(hunt, guid, evidence)
     local function finish()
         if not evidence.pendingHuntLoot then return end
         evidence.pendingHuntLoot = nil
-        if not evidence.foreignKill and not evidence.minor then atlas.recordHuntTarget(hunt, guid) end
+        if not evidence.foreignKill and not evidence.minor then
+            personalHuntKill(hunt, guid, evidence)
+        end
     end
     evidence.pendingHuntLoot = finish
     C_Timer.After(.5, finish)
 end
 
+-- World boss victory events carry no spawn GUID. Wait briefly for a unique
+-- death in either order, never relying on a previously selected corpse.
+local function finishBossHunt(pending)
+    local id = pending.hunt.id
+    if bossHunts[id] ~= pending then return end
+    bossHunts[id] = nil
+    local evidence = worldCreatureEvidence[pending.spawn]
+    if pending.victory and not pending.ambiguous and evidence and not evidence.foreignKill then
+        atlas.recordHuntTarget(pending.hunt, pending.spawn, nil, evidence.diedAt)
+    end
+end
+
+local function matchBossHunt(hunt, guid, encounterWon)
+    if not hunt or not atlas.worldBossLocks or not atlas.worldBossLocks[hunt.mountID] then return end
+    local pending = bossHunts[hunt.id]
+    if not pending then
+        pending = { hunt = hunt, at = GetServerTime() }
+        bossHunts[hunt.id] = pending
+        C_Timer.After(2, function() finishBossHunt(pending) end)
+    end
+    if not guid then
+        -- BOSS_KILL helps match a journal spawn but by itself does not
+        -- establish personal participation for the weekly planner.
+        if encounterWon then
+            confirmBossPlan(hunt, not pending.ambiguous and pending.spawn or nil, pending.at)
+        end
+        pending.victory = true
+    elseif pending.spawn and pending.spawn ~= guid then pending.ambiguous = true
+    else pending.spawn = guid end
+end
+
 local function confirmHuntDeath(hunt, guid, evidence)
-    evidence.died = true
+    evidence.diedAt = evidence.diedAt or GetServerTime()
+    matchBossHunt(hunt, guid)
     if evidence.huntLootAt and GetTime() - evidence.huntLootAt <= 2 then
         confirmHuntLoot(hunt, guid, evidence)
     end
@@ -1186,7 +1298,7 @@ local function recordHuntLoot(npc, guid)
         evidence.huntLootAt = nil
         return
     end
-    if not dead and not evidence.died then
+    if not dead and not evidence.diedAt then
         -- Loot and death events can arrive in either order for the same GUID.
         evidence.huntLootAt = GetTime()
         return
@@ -1331,7 +1443,7 @@ local function isOurKiller(guid, checkGroupPets)
         end
         return candidate == guid
     end
-    if matches("player") or matches("pet", true) then return true end
+    if matches("player") or matches("pet", true) then return true, nil, true end
     local raid = modeBoolean(IsInRaid)
     if not raid then
         local grouped = modeBoolean(IsInGroup)
@@ -1376,14 +1488,22 @@ local function onPartyKill(attacker, guid)
     local tracked = tracksCreatureKill(npc)
     local hunt = atlas.huntKillTarget and atlas.huntKillTarget(npc)
     if not tracked and not hunt then return end
-    local ours, groupPet = isOurKiller(attacker, hunt)
+    local ours, groupPet, personal = isOurKiller(attacker, hunt)
     local evidence = creatureEvidence(guid)
     if hunt then
         -- An unreadable attacker cannot establish participation, but later
         -- personal loot from this corpse can still confirm it.
         evidence.partyKill = true
+        evidence.diedAt = evidence.diedAt or GetServerTime()
         if ours or groupPet then
-            atlas.recordHuntTarget(hunt, guid)
+            if personal and atlas.worldBossLocks and atlas.worldBossLocks[hunt.mountID] then
+                local unit = liveCreatureUnit(guid)
+                if not evidence.tapDenied and not evidence.minor
+                    and not (unit and modeBoolean(UnitIsTapDenied, unit)) then
+                    confirmBossPlan(hunt, guid, evidence.diedAt)
+                end
+            end
+            atlas.recordHuntTarget(hunt, guid, nil, evidence.diedAt)
         elseif ours == false then
             evidence.foreignKill = true
         end
@@ -1428,23 +1548,30 @@ local function onCreatureDeath(guid)
     if not tracked and not hunt then return end
     local evidence = creatureEvidence(guid)
     if hunt then confirmHuntDeath(hunt, guid, evidence) end
-    if evidence.recorded or evidence.rejected or evidence.petPending then return end
+    local worldBoss = hunt and atlas.worldBossLocks and atlas.worldBossLocks[hunt.mountID]
     local petTarget = unitGUID("pettarget") == guid
+    local entitled = false
+    if (worldBoss or petTarget) and CanLootUnit then
+        local ok, hasLoot, canLoot = pcall(CanLootUnit, guid)
+        entitled = ok and readable(hasLoot) and hasLoot == true and readable(canLoot) and canLoot == true
+        -- Loot entitlement for this exact dead boss remains useful after
+        -- the unit token disappears. It must not grant an extra attempt.
+        if worldBoss and entitled then personalHuntKill(hunt, guid, evidence) end
+    end
+    if evidence.recorded or evidence.rejected or evidence.petPending then return end
     if petTarget then observePetTarget() end
     local unit = liveCreatureUnit(guid)
     if unit then readCreatureEvidence(unit, evidence) end
     if evidence.tapDenied ~= false or evidence.minor then return end
     local engaged = evidence.petEngaged and GetTime() - evidence.petEngaged <= 5
-    local hasLoot, canLoot
-    if petTarget and CanLootUnit then hasLoot, canLoot = CanLootUnit(guid) end
-    if not engaged and not (readable(hasLoot) and hasLoot == true and readable(canLoot) and canLoot == true) then return end
+    if not engaged and not (petTarget and entitled) then return end
     -- UNIT_DIED reports nearby deaths. Leave the more specific PARTY_KILL a
     -- chance to identify the attacker before crediting the pet's target.
     local function finishPetKill()
         if evidence.petPending ~= finishPetKill then return end
         evidence.petPending = true
         if worldCreatureEvidence[guid] == evidence and inOpenWorld() then
-            if hunt and not evidence.rejected then atlas.recordHuntTarget(hunt, guid) end
+            if hunt and not evidence.rejected then personalHuntKill(hunt, guid, evidence) end
             if tracked then recordWorldCreature(guid, npc, evidence) end
         end
     end
@@ -1847,6 +1974,21 @@ local function recordRewardVictory(encounter, difficulty, state)
     end
 end
 
+local function recordHuntBoss(encounter, units, encounterWon)
+    if not atlas.huntKillTarget or not atlas.worldBossLocks or not inOpenWorld() then return end
+    if readableTable(units) then
+        for _, unit in ipairs(units) do
+            if readableTable(unit) and validNumber(unit.creatureID) then
+                matchBossHunt(atlas.huntKillTarget(unit.creatureID), nil, encounterWon)
+            end
+        end
+    end
+    local sources = validNumber(encounter) and encounterStatistics[encounter]
+    for _, entry in ipairs(sources or {}) do
+        matchBossHunt(atlas.huntKillTarget(entry.source.npc), nil, encounterWon)
+    end
+end
+
 local function onEvent(event, ...)
     if event == "ENCOUNTER_END" then
         local encounter, _, difficulty, _, success, units = ...
@@ -1855,6 +1997,7 @@ local function onEvent(event, ...)
             recordRewardVictory(encounter, difficulty)
             countEncounter(encounter, difficulty)
             requestLockoutsAfterKill()
+            recordHuntBoss(encounter, units, true)
         elseif readable(success) and success == 0 then
             recordRewardVictory(encounter, difficulty, "failed")
         end
@@ -1864,6 +2007,7 @@ local function onEvent(event, ...)
         recordRewardVictory(encounter, difficulty)
         countEncounter(encounter, difficulty)
         requestLockoutsAfterKill()
+        recordHuntBoss(encounter)
     elseif event == "ENCOUNTER_START" then
         local encounter, _, difficulty = ...
         recordRewardVictory(encounter, difficulty, "start")
@@ -1874,10 +2018,14 @@ local function onEvent(event, ...)
     elseif event == "UNIT_TARGET" or event == "UNIT_THREAT_SITUATION_UPDATE" then
         local unit = ...
         if readable(unit) and unit == "pet" and inOpenWorld() then observePetTarget() end
+    elseif event == "VIGNETTE_MINIMAP_UPDATED" or event == "VIGNETTES_UPDATED" then
+        if atlas.scanHuntSightings then atlas.scanHuntSightings(event, ...) end
     elseif event == "NAME_PLATE_UNIT_ADDED" or event == "NAME_PLATE_UNIT_REMOVED" then
         local unit = ...
         if readable(unit) and type(unit) == "string" and inOpenWorld() then
-            local npc = creatureID(unitGUID(unit))
+            local guid = unitGUID(unit)
+            local npc = creatureID(guid)
+            if npc and event == "NAME_PLATE_UNIT_ADDED" and atlas.observeHuntUnit then atlas.observeHuntUnit(unit, guid) end
             if npc and anniversaryLootByNPC[npc] then sampleAnniversaryLoot(false, npc)
             else observeCreature(unit) end
         end
@@ -1927,15 +2075,19 @@ local function onEvent(event, ...)
         queueStatisticRetries()
     elseif event == "PLAYER_ENTERING_WORLD" then
         enteredWorld = true
+        sampleHuntCouncil(event)
         anniversarySamples, anniversaryGUID = {}, nil
         sampleAnniversaryLoot(false)
         local _, reloadingUI = ...
         activeRewardEncounters = {}
         if not reloadingUI and atlas.cancelBossRewardAcquisition then atlas.cancelBossRewardAcquisition() end
         local character = characterCounts()
+        restorePendingWorldBossStatistics(character, reloadingUI)
         restorePendingBossRewards(character, reloadingUI)
         restoreRaidCorpseLocks(character)
         worldCreatureEvidence, nextWorldCreaturePrune = {}, 0
+        bossHunts = {}
+        if atlas.scanHuntSightings then atlas.scanHuntSightings() end
         if inOpenWorld() then observeCreature("target") end
         if atlas.bonusRollSources then restoreBonusRollPrompts(...) end
         atlas.refreshAccountStatistics()
@@ -1970,8 +2122,17 @@ local function onEvent(event, ...)
     elseif event == "CONTRIBUTION_COLLECTOR_UPDATE" or event == "CONTRIBUTION_COLLECTOR_UPDATE_SINGLE" then
         atlas.queueAttemptRefresh(true)
     elseif event == "QUEST_LOG_UPDATE" or event == "QUEST_TURNED_IN" then
+        sampleHuntCouncil(event, (...))
         sampleAnniversaryLoot(true)
-        if event == "QUEST_TURNED_IN" then recordCompletion(event, (...)) end
+        if event == "QUEST_TURNED_IN" then
+            local quest = ...
+            if validNumber(quest) and atlas.recordPlanBossVictory and atlas.worldBossLocks then
+                for id, rule in pairs(atlas.worldBossLocks) do
+                    if rule.worldQuest == quest or rule.quest == quest then atlas.recordPlanBossVictory(id) end
+                end
+            end
+            recordCompletion(event, quest)
+        end
         if not questRefreshPending then
             questRefreshPending = true
             C_Timer.After(.1, function()
@@ -1981,14 +2142,18 @@ local function onEvent(event, ...)
                 if atlas.refreshDetails then atlas.refreshDetails() end
             end)
         end
-    elseif event == "PLAYER_LOGOUT" then
-        -- A /reload can happen before the short attribution timer fires.
+    elseif event == "PLAYER_LEAVING_WORLD" or event == "PLAYER_LOGOUT" then
+        -- A transfer or /reload can happen before the attribution timer fires.
+        for _, pending in pairs(bossHunts) do finishBossHunt(pending) end
+        if event == "PLAYER_LEAVING_WORLD" then return end
+        if atlas.sampleHuntCouncil then atlas.sampleHuntCouncil("PLAYER_LOGOUT") end
         for _, evidence in pairs(worldCreatureEvidence) do
             if evidence.pendingHuntLoot then evidence.pendingHuntLoot() end
             if type(evidence.petPending) == "function" then evidence.petPending() end
         end
         sampleAnniversaryLoot(true)
         syncStatistics()
+        savePendingWorldBossStatistics(characterCounts())
         if atlas.capturePlanSnapshot then atlas.capturePlanSnapshot(lockoutsReady) end
     end
 end
@@ -2195,7 +2360,7 @@ function atlas.initializeTracking()
     if atlas.planTargets then atlas.planTargets() end
     indexCompletions()
     for _, name in ipairs({ "ENCOUNTER_START", "ENCOUNTER_END", "BOSS_KILL", "LOOT_READY", "LOOT_OPENED", "PLAYER_ENTERING_WORLD",
-        "PLAYER_LOGOUT", "UPDATE_INSTANCE_INFO", "CRITERIA_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
+        "PLAYER_LEAVING_WORLD", "PLAYER_LOGOUT", "UPDATE_INSTANCE_INFO", "CRITERIA_UPDATE", "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED",
         "ACHIEVEMENT_EARNED", "QUEST_LOG_UPDATE", "QUEST_TURNED_IN", "ISLAND_COMPLETED",
         "CONTRIBUTION_COLLECTOR_UPDATE", "CONTRIBUTION_COLLECTOR_UPDATE_SINGLE" }) do
         atlas:RegisterEvent(name, onEvent)
@@ -2206,7 +2371,8 @@ function atlas.initializeTracking()
         end
     end
     for _, name in ipairs({ "PARTY_KILL", "UNIT_DIED", "UNIT_TARGET", "UNIT_THREAT_SITUATION_UPDATE",
-        "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_TARGET_CHANGED" }) do
+        "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED", "PLAYER_TARGET_CHANGED",
+        "VIGNETTE_MINIMAP_UPDATED", "VIGNETTES_UPDATED" }) do
         if not C_EventUtils or not C_EventUtils.IsEventValid or C_EventUtils.IsEventValid(name) then
             atlas:RegisterEvent(name, onEvent)
         end

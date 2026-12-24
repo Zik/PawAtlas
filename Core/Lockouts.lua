@@ -199,7 +199,13 @@ local function worldState(rule)
         ok, complete = pcall(C_QuestLog.IsQuestFlaggedCompleted, rule.quest)
     end
     expires = resetAt(rule.frequency)
-    if expires and ok and readable(complete) and complete == true then return "boss", expires end
+    if expires and ok and readable(complete) and complete == true then return "boss", expires, true end
+    -- Completing the world quest is positive evidence only. Characters
+    -- without world quests can still defeat the boss and receive loot.
+    if expires and rule.worldQuest and C_QuestLog and C_QuestLog.IsQuestFlaggedCompleted then
+        local valid, done = pcall(C_QuestLog.IsQuestFlaggedCompleted, rule.worldQuest)
+        if valid and readable(done) and done == true then return "boss", expires, true end
+    end
     if expires and ((rule.id and worldsValid) or (ok and readable(complete) and complete == false)) then
         return "available", expires
     end
@@ -446,7 +452,13 @@ end
 function atlas.bossLockout(mount, selectedView)
     if accountLootSources[mount.id] then return end
     local world = atlas.worldBossLocks[mount.id]
-    if world then return worldState(world) end
+    if world then
+        local expires = atlas.worldBossVictoryExpiry and atlas.worldBossVictoryExpiry(mount.id)
+        if expires then return "boss", expires end
+        local state, reset, questFlag = worldState(world)
+        if atlas.samplePlanWorldBoss then return atlas.samplePlanWorldBoss(mount.id, state, reset, questFlag) end
+        return state, reset
+    end
     if not atlas.isBossLockoutSource(mount) then return end
     if not ready then return "unknown" end
     local modes = atlas.bossDifficultyLockouts(mount, selectedView)

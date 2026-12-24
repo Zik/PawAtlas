@@ -533,6 +533,7 @@ do
     local parent = widget("Frame", window)
     local changed, summary, ready = 0
     local dialog = atlas.makePlanSharing(parent, function() changed = changed + 1 end)
+    assert(buttons["Экспорт"].glyph.icon == "Settings\\export" and buttons["Импорт"].glyph.icon == "Settings\\import")
     assert(#edits == 4 and #timers == 0)
     local code, input, name = edits[1], edits[2], edits[3]
     for i, label in ipairs(labels) do
@@ -1307,6 +1308,78 @@ do
     assert(label(state(ratstallion), ratstallion) == "В процессе", "ongoing achievement has no lockout")
     assert(label("boss", { id = 168 }) == "Босс убит")
     print("PawAtlas daily availability passed: Deathroc, Aquilon, covenant changes, offline expiry and repeatable Ratstallion")
+end
+
+do
+    local now, weekly, completed = 1000, 500, {}
+    local characters = { Current = {}, Other = {} }
+    local env = setmetatable({
+        MountAtlasAccountDB = { characters = characters }, MountAtlasDB = { planMigrated = true },
+        UnitGUID = function() return "Current" end,
+        GetServerTime = function() return now end,
+        C_QuestLog = { IsQuestFlaggedCompleted = function(id) return completed[id] == true end },
+        C_DateAndTime = { GetSecondsUntilWeeklyReset = function() return weekly end },
+        GetNumSavedWorldBosses = function() return 0 end, GetSavedWorldBossInfo = function() end,
+    }, { __index = _G })
+    local bosses = withLocale({ mounts = {} })
+    for _, file in ipairs({ "Data/Rares", "Data/Respawns", "Data/JournalData", "Data/ReferenceNames",
+        "Data/QuestSources", "Data/LootSources", "Core/Lockouts", "Core/WarbandPlan" }) do
+        setfenv(assert(loadfile(file .. ".lua")), env)("PawAtlas", bosses)
+    end
+    for id in pairs(bosses.worldBossLocks) do bosses.mounts[#bosses.mounts + 1] = { id = id } end
+    assert(#bosses.mounts == 6)
+    local mollie = { id = 1250 }
+    bosses.capturePlanSnapshot(true)
+    assert(bosses.planCharacterStatus(mollie) == "available")
+    completed[52196] = true
+    assert(bosses.bossLockout(mollie) == "boss", "the open card can be first to observe a completed world quest")
+    assert(bosses.planCharacterStatus(mollie) == "boss", "the card's observation immediately belongs to the planner")
+    completed[52196] = nil
+    now = 1010
+    for _, mount in ipairs(bosses.mounts) do bosses.recordPlanBossVictory(mount.id) end
+    bosses.capturePlanSnapshot(false)
+    bosses.capturePlanSnapshot(true)
+    bosses.refreshQuestPlanSnapshot()
+    for _, mount in ipairs(bosses.mounts) do
+        local state, _, expires = bosses.planCharacterStatus(mount)
+        assert(state == "boss" and expires == (mount.id == 1250 and 1500 or 1510),
+            "unplanned world boss survives missing flags and logout without extending the reset")
+        assert(bosses.planCharacterStatus(mount, "Other") == "unknown")
+        assert(bosses.bossLockout(mount) == "boss", "the current character's card agrees with the planner")
+    end
+    env.UnitGUID = function() return "Other" end
+    assert(bosses.bossLockout(mollie) == "available", "card must not reuse another character's victory")
+    env.UnitGUID = function() return "Current" end
+    local oldSpawn = "Creature-0-1-2-3-138794-1"
+    assert(bosses.recordPlanBossVictory(1250, oldSpawn, 1010), "attach the known corpse without moving its reset")
+    now, weekly, completed[52196] = 1500, 7 * 86400, true
+    bosses.capturePlanSnapshot(false)
+    bosses.capturePlanSnapshot(true)
+    bosses.refreshQuestPlanSnapshot()
+    assert(bosses.bossLockout(mollie) ~= "boss" and bosses.planCharacterStatus(mollie) ~= "boss",
+        "a positive quest flag lagging behind the weekly countdown cannot renew an expired victory")
+    completed[52196] = nil
+    now = 1511
+    assert(bosses.bossLockout(mollie) == "available", "the card releases the lock on reset")
+    bosses.capturePlanSnapshot(true)
+    for _, mount in ipairs(bosses.mounts) do assert(bosses.planCharacterStatus(mount) == "available") end
+    weekly = 1500 + 7 * 86400 - now
+    setfenv(assert(loadfile("Core/WarbandPlan.lua")), env)("PawAtlas", bosses)
+    assert(not bosses.recordPlanBossVictory(1250, oldSpawn, now), "remember the same corpse across reset and reload")
+    local otherSpawn = "Creature-0-1-2-3-138794-2"
+    assert(not bosses.recordPlanBossVictory(1250, otherSpawn, 1499), "loot can arrive after the week of the death")
+    bosses.huntSpawnTime = function(spawn) if spawn == otherSpawn then return 1499 end end
+    assert(not bosses.recordPlanBossVictory(1250, otherSpawn, now), "the journal still identifies an older corpse")
+    assert(not bosses.recordPlanBossVictory(1250, nil, now + 60), "future evidence cannot close a week")
+    assert(bosses.planCharacterStatus(mollie) == "available")
+    weekly = nil
+    bosses.recordPlanBossVictory(1250)
+    assert(bosses.planCharacterStatus(mollie) == "available", "no invented reset")
+    weekly = 500
+    assert(bosses.recordPlanBossVictory(1250, "Creature-0-1-2-3-138794-3", now),
+        "a new personal kill is authoritative immediately after reset")
+    bosses.capturePlanSnapshot(true)
+    assert(bosses.planCharacterStatus(mollie) == "boss", "Kraulok without world quests or a plan")
 end
 
 do

@@ -2105,6 +2105,20 @@ equal(atlas.mountByID(2265).journalSourceRaw, "In-Game Shop", "shop brutosaur re
 equal(atlas.extraBlackMarketSource(atlas.mountByID(2265)), nil, "shop brutosaur has no auction listing")
 for _, locale in ipairs({ "ruRU", "enUS" }) do
     language = locale
+    local eventPrefix = locale == "ruRU" and "Событие: Путешествия во времени · " or "Event: Timewalking · "
+    local pricePrefix = locale == "ruRU" and "Цена: " or "Cost: "
+    local function checkTimewalking(vendor, expansion)
+        local expected = eventPrefix .. expansion .. "\n" .. pricePrefix
+        equal(vendor.conditions:sub(1, #expected), expected, "the event precedes the badge price")
+        assert(not vendor.conditions:find(eventPrefix, 2, true), "only one event per vendor")
+    end
+    do
+        local seller = locale == "ruRU" and "Торговец: Продавец" or "Vendor: Seller"
+        local mount = { id = 1521, spell = 359013, journalSourceRaw = seller .. "\n" .. pricePrefix .. "5000|Hcurrency:1166:1|h[Badge]|h" }
+        checkTimewalking(atlas.vendorSources(mount)[1], "Legion")
+        mount.journalSourceRaw = seller .. "\n" .. pricePrefix .. "5000|Hcurrency:11660|h[Other]|h"
+        assert(not atlas.vendorSources(mount)[1].conditions:find(eventPrefix, 1, true), "other currencies keep their own terms")
+    end
     do
         local raw = locale == "ruRU" and 'Достижение: "Укротитель бурных потоков времени V"\nКатегория: путешествия во времени'
             or "Achievement: Master of the Turbulent Timeways V\nCategory: Timewalking"
@@ -2113,6 +2127,7 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
         local vendors = atlas.vendorSources(mount)
         equal(#vendors, 8, "Spawn of Vyranoth has eight documented Timewalking vendors")
         for _, vendor in ipairs(vendors) do
+            checkTimewalking(vendor, atlas.dataName(atlas.timewalkingEvents[vendor.timewalking]))
             assert(vendor.conditions:find("5000 |Hcurrency:1166", 1, true), "each vendor takes Timewarped Badges")
             assert(not vendor.conditions:find("61463", 1, true), "former achievement is not a purchase requirement")
             if vendor.npc == 101759 then
@@ -2156,7 +2171,10 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
             local mount = { id = id, spell = stock.spell, journalSourceRaw = raw }
             mount.journalSourceOverride, mount.reviewedVendorOffer = atlas.reviewedVendorSource(mount)
             local choices = {}
-            for i, vendor in ipairs(atlas.vendorSources(mount)) do choices[i] = { vendor = vendor } end
+            for i, vendor in ipairs(atlas.vendorSources(mount)) do
+                checkTimewalking(vendor, locale == "ruRU" and "любое дополнение" or "any expansion")
+                choices[i] = { vendor = vendor }
+            end
             equal(#choices, 12, "initial selection preserves all vendor pages")
             for week in pairs(atlas.timewalkingEvents) do
                 atlas.activeVendorHolidays = function() return { [week] = true }, true end

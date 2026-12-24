@@ -9,7 +9,7 @@ local function label(parent, x, y, width, height, size, text, color, align)
     return value
 end
 
-function ui.huntSearch(parent, x, y, width, placeholder, onChanged)
+function ui.huntSearch(parent, x, y, width, placeholder, onChanged, toolsWidth)
     local edit = ui.place(CreateFrame("EditBox", nil, parent), parent, x, y + 2, width, 29)
     edit:SetAutoFocus(false)
     edit:SetMaxLetters(100)
@@ -18,7 +18,8 @@ function ui.huntSearch(parent, x, y, width, placeholder, onChanged)
     ui.setFont(edit, 13)
     -- Preserve the tree search field's rounded ends on the wider journal.
     local rim = {}
-    for i, part in ipairs({ { 0, 8, 244, 252 }, { 8, width - 16, 252, 490 }, { width - 8, 8, 490, 498 } }) do
+    local rimWidth = width + (toolsWidth or 0)
+    for i, part in ipairs({ { 0, 8, 244, 252 }, { 8, rimWidth - 16, 252, 490 }, { rimWidth - 8, 8, 490, 498 } }) do
         local texture = ui.place(parent:CreateTexture(nil, "BACKGROUND"), edit, part[1], 0, part[2], 29)
         texture:SetTexture("Interface\\AddOns\\PawAtlas\\Media\\Controls\\PlannerButtons.tga")
         rim[i] = function(top) texture:SetTexCoord(part[3] / 512, part[4] / 512, top / 128, (top + 28) / 128) end
@@ -80,6 +81,31 @@ local function elapsedTime(seconds)
     return L("HUNT_DAYS", math.floor(hours / 24), hours % 24)
 end
 
+-- Compare the whole Warband before filtering. Unknown modes cannot be
+-- interpreted as disabled, and today's player settings are irrelevant.
+function ui.huntPreviousEntries(entries)
+    local previous, latest = {}, { {}, {}, {}, {} }
+    for i = #entries, 1, -1 do
+        local entry = entries[i]
+        if not entry.manual and entry.warMode ~= nil and entry.chromie ~= nil then
+            local modes = latest[(entry.warMode and 3 or 1) + (entry.chromie and 1 or 0)]
+            previous[entry] = modes[entry.id]
+            modes[entry.id] = entry
+        end
+    end
+    return previous
+end
+
+function ui.huntInterval(seconds)
+    local parts = {}
+    local days, hours, minutes = math.floor(seconds / 86400), math.floor(seconds / 3600) % 24, math.floor(seconds / 60) % 60
+    if days > 0 then parts[#parts + 1] = L("HUNT_WHOLE_DAYS", days) end
+    if hours > 0 then parts[#parts + 1] = L("SOURCE_HOURS_SHORT", hours) end
+    if minutes > 0 then parts[#parts + 1] = L("HUNT_MINUTES", minutes) end
+    if seconds % 60 > 0 or #parts == 0 then parts[#parts + 1] = L("UI_SECONDS_SHORT", seconds % 60) end
+    return table.concat(parts, " ")
+end
+
 local function modeName(active)
     if active == nil then return L("HUNT_UNKNOWN") end
     return L(active and "UI_ENABLED" or "UI_DISABLED")
@@ -113,13 +139,19 @@ end
 local function showDetails(item)
     local entry, target = item.entry, item.target
     ui.tooltipTitle(atlas.huntTargetName(target), unpack(ui.gold))
-    ui.tooltipLine(L("HUNT_SOURCE_ID", target.id), unpack(ui.muted))
+    if not target.members then ui.tooltipLine(L("HUNT_SOURCE_ID", target.id), unpack(ui.muted)) end
     GameTooltip:AddLine(" ")
     local character = item.character
     detail(entry.manual and "HUNT_AUTHOR" or "SETTINGS_CHARACTER",
         character and ui.characterRealmLabel(character) or L("HUNT_UNKNOWN"),
         character and ui.characterClassColor(character) or ui.muted)
-    detail(ui.huntTimeLabel(), ui.huntDate("%d.%m.%Y   %H:%M", entry.at))
+    if entry.sightedAt and not entry.sighted then
+        ui.tooltipLine(L(ui.huntTimeLabel()), unpack(ui.muted))
+        detail("HUNT_SIGHTED", ui.huntDate("%d.%m.%Y   %H:%M:%S", entry.sightedAt))
+        detail("HUNT_KILL", ui.huntDate("%d.%m.%Y   %H:%M:%S", entry.at))
+    else
+        detail(ui.huntTimeLabel(), ui.huntDate("%d.%m.%Y   %H:%M", entry.at))
+    end
     GameTooltip:AddLine(" ")
     detail("UI_WAR_MODE", modeName(entry.warMode), entry.warMode and ui.mint or ui.muted)
     detail("UI_CHROMIE_TIME", modeName(entry.chromie), entry.chromie and ui.mint or ui.muted)
@@ -146,10 +178,19 @@ local function hoverCell(row, cell, mode, key)
     cell:SetScript("OnMouseWheel", row:GetScript("OnMouseWheel"))
     cell:SetScript("OnEnter", function(self)
         local item = row.item
-        if not item or not item.entry then return end
+        if not item or not item.entry or (mode == "time" and not item.previous) then return end
         row:setHover(self, true)
         ui.setTooltipOwner(self)
-        if mode then
+        if mode == "time" then
+            ui.tooltipTitle(L("HUNT_PREVIOUS"), unpack(ui.gold))
+            local at, character = item.previous.at, item.previousCharacter
+            local day = ui.huntDate("%d.%m.%Y", at)
+            if day == ui.huntDate("%d.%m.%Y", GetServerTime()) then day = L("HUNT_TODAY") end
+            ui.tooltipLine(day .. ", " .. ui.huntDate("%H:%M:%S", at), unpack(ui.muted))
+            detail("SETTINGS_CHARACTER", character and ui.characterRealmLabel(character) or L("HUNT_UNKNOWN"),
+                character and ui.characterClassColor(character) or ui.muted)
+            detail("HUNT_INTERVAL", ui.huntInterval(item.entry.at - at), ui.mint)
+        elseif mode then
             local active = item.entry[mode]
             ui.tooltipTitle(L(key), unpack(ui.gold))
             ui.tooltipLine(modeName(active), unpack(active and ui.mint or ui.paper))
@@ -194,8 +235,12 @@ local function makeRow(row, hint)
     row.elapsed = label(cells, 640, 0, 105, 38, 13, "", ui.muted)
     row.warMode = modeIcon(cells, 777, true)
     row.chromie = modeIcon(cells, 847, false)
-    function row:updateTime(now)
-        self.elapsed:SetText(elapsedTime(now - self.item.entry.at))
+    function row:updateTime(now, redraw)
+        local elapsed = elapsedTime(now - self.item.entry.at)
+        if redraw or self.elapsed:GetText() ~= elapsed then
+            self.elapsed:SetText(elapsed)
+            self.elapsedTarget:updateBounds(self.item.previous ~= nil)
+        end
     end
     function row:setHover(owner, active)
         if active and self.item and self.item.entry then
@@ -219,6 +264,8 @@ local function makeRow(row, hint)
     row.sourceTarget = hoverCell(row, ui.textTarget(row.source))
     row.eventTarget = hoverCell(row, ui.textTarget(row.event))
     row.characterTarget = hoverCell(row, ui.textTarget(row.character))
+    row.timeTarget = hoverCell(row, ui.textTarget(row.time), "time")
+    row.elapsedTarget = hoverCell(row, ui.textTarget(row.elapsed), "time")
     hoverCell(row, ui.place(CreateFrame("Button", nil, cells), cells, 765, 8, 24, 22), "warMode", "UI_WAR_MODE")
     hoverCell(row, ui.place(CreateFrame("Button", nil, cells), cells, 835, 8, 24, 22), "chromie", "UI_CHROMIE_TIME")
 end
@@ -245,7 +292,7 @@ local function renderRow(_, row, item, index)
     row.art:SetTexture(icon or 134400)
     row.source:SetText(atlas.huntTargetName(target))
     row.event:SetText(item.event)
-    row.event:SetTextColor(unpack(target.event == "kill" and ui.paper or ui.mint))
+    row.event:SetTextColor(unpack(entry.sighted and ui.gold or target.event == "kill" and ui.paper or ui.mint))
     row.pen:SetShown(entry.manual == true)
     row.class:SetShown(character ~= nil)
     row.border:SetShown(character ~= nil)
@@ -256,7 +303,8 @@ local function renderRow(_, row, item, index)
     row.eventTarget:updateBounds(true)
     row.characterTarget:updateBounds(true)
     row.time:SetText(ui.huntDate("%H:%M", entry.at))
-    row:updateTime(GetServerTime())
+    row.timeTarget:updateBounds(item.previous ~= nil)
+    row:updateTime(GetServerTime(), true)
     row.warMode(entry.warMode)
     row.chromie(entry.chromie)
 end
@@ -343,6 +391,45 @@ local function huntBlades(parent, x, y, size)
     end
 end
 
+local function clockGlyph(button)
+    local face = ui.icon(button, 6, 5, 20, "HuntFilters")
+    local minute = ui.icon(button, 6, 5, 20, "HuntFilters")
+    local hour = ui.icon(button, 6, 5, 20, "HuntFilters")
+    face:SetTexCoord(0, .5, 0, .5)
+    minute:SetTexCoord(.5, 1, 0, .5)
+    hour:SetTexCoord(0, .5, .5, 1)
+    return {face, minute, hour}, 1.72, function(t)
+        -- Ease only at the ends to keep all twelve minute turns readable.
+        local ramp = .16
+        local p = t - ramp / 2
+        if t < ramp then p = t * t / (2 * ramp)
+        elseif t > 1 - ramp then p = 1 - ramp - (1 - t)^2 / (2 * ramp) end
+        local angle = -2 * math.pi * p / (1 - ramp)
+        hour:SetRotation(angle)
+        minute:SetRotation(12 * angle)
+    end
+end
+
+local function characterGlyph(button)
+    local head = ui.icon(button, 6, 5, 20, "HuntFilters")
+    local shoulders = ui.icon(button, 6, 16, 20, "HuntFilters")
+    local split = .5 + .5 * 11 / 20
+    head:SetTexCoord(.5, 1, .5, split)
+    shoulders:SetTexCoord(.5, 1, split, 1)
+    local function pulse(t)
+        if t <= 0 or t >= 1 then return 0 end
+        return math.sin(math.pi * t)^2
+    end
+    return {head, shoulders}, .62, function(t)
+        -- Nod, then straighten up with the shoulders following slightly later.
+        local nod = pulse(t / .46)
+        local lift = pulse((t - .27) / .73)
+        local rise = pulse((t - .36) / .64)
+        ui.place(head, button, 6, 5 + 2 * nod - 1.6 * lift, 20, 11 - nod)
+        ui.place(shoulders, button, 6 - rise, 16 - rise, 20 + 2 * rise, 9 + rise)
+    end
+end
+
 local listTop, step, rows = 149, 38, 9
 local footerY = listTop + step * rows
 local journalWidth, journalHeight = 936, footerY + 29
@@ -380,25 +467,77 @@ local function makeJournal(frame)
         overlay.center()
         if form then form.center() end
     end
-    local search = ui.huntSearch(panel, 24, 69, 638, "HUNT_SEARCH", function()
+    -- Only the rim extends around the tools. The edit box and its clear
+    -- button end before the divider, so a filter click cannot focus search.
+    local hasRealmTime = C_DateAndTime and C_DateAndTime.GetServerTimeLocal ~= nil
+    local toolsWidth = hasRealmTime and 70 or 38
+    local search = ui.huntSearch(panel, 24, 69, 670 - toolsWidth, "HUNT_SEARCH", function()
         list:resetScroll()
         refresh()
-    end)
-    local toggle = ui.place(CreateFrame("Button", nil, panel), panel, 668, 76, 20, 20)
-    local paintClock = ui.filterIndicator(toggle)
-    local function clockHint()
-        ui.setTooltipOwner(toggle)
-        ui.tooltipTitle(L(ui.huntRealmOffset and "HUNT_SHOW_LOCAL" or "HUNT_SHOW_REALM"))
-        ui.showTooltip(toggle)
+    end, toolsWidth)
+    ui.fill(panel, 694 - toolsWidth, 77, 1, 17, ui.rule)
+    local function toolButton(x, makeGlyph, hint, click)
+        local button = ui.place(CreateFrame("Button", nil, panel), panel, x, 71, 32, 29)
+        local glyphs, duration, draw = makeGlyph(button)
+        local function reset()
+            ui.stopTransition(button)
+            draw(0)
+        end
+        draw(0)
+        local function paint(self)
+            local color = (self.active or self.hovered) and ui.gold or ui.muted
+            for _, glyph in ipairs(glyphs) do glyph:SetVertexColor(unpack(color)) end
+        end
+        function button:setActive(value)
+            self.active = value
+            paint(self)
+        end
+        button:SetScript("OnClick", function(self)
+            search:ClearFocus()
+            click(self)
+            if ui.reduceMotion then reset() else
+                ui.transition(self, duration, function(_, t)
+                    if ui.reduceMotion or t == 1 then reset() else draw(t) end
+                end)
+            end
+            refresh()
+            hint(self)
+        end)
+        button:SetScript("OnEnter", function(self)
+            self.hovered = true
+            paint(self)
+            hint(self)
+        end)
+        button:SetScript("OnMouseDown", function(self) self:SetAlpha(.6) end)
+        button:SetScript("OnMouseUp", function(self) self:SetAlpha(1) end)
+        local function hide(self)
+            self.hovered = false
+            self:SetAlpha(1)
+            paint(self)
+            if GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+        end
+        button:SetScript("OnLeave", hide)
+        button:SetScript("OnHide", function(self) reset(); hide(self) end)
+        return button
     end
-    toggle:SetScript("OnEnter", clockHint)
-    toggle:SetScript("OnLeave", function() if GameTooltip:IsOwned(toggle) then GameTooltip:Hide() end end)
-    toggle:SetScript("OnClick", function()
-        search:ClearFocus()
+    local toggle = toolButton(627, clockGlyph, function(self)
+        ui.setTooltipOwner(self)
+        ui.tooltipTitle(L(ui.huntRealmOffset and "HUNT_SHOW_LOCAL" or "HUNT_SHOW_REALM"))
+        ui.showTooltip(self)
+    end, function(self)
         ui.setHuntRealmTime(not ui.huntRealmOffset)
-        paintClock(ui.huntRealmOffset ~= nil)
-        refresh()
-        clockHint()
+        self:setActive(ui.huntRealmOffset ~= nil)
+    end)
+    local currentOnly = false
+    local filter = toolButton(659, characterGlyph, function(self)
+        ui.setTooltipOwner(self)
+        ui.tooltipTitle(L("HUNT_CURRENT_ONLY"), unpack(ui.gold))
+        ui.tooltipLine(modeName(currentOnly), unpack(currentOnly and ui.mint or ui.paper))
+        ui.showTooltip(self)
+    end, function(self)
+        currentOnly = not currentOnly
+        self:setActive(currentOnly)
+        list:resetScroll()
     end)
     ui.action(panel, 706, 69, 206, 34, "HUNT_ADD", "Plus", function()
         search:ClearFocus()
@@ -486,6 +625,9 @@ local function makeJournal(frame)
     local today
     refresh = function()
         local now, entries = GetServerTime(), atlas.huntEntries()
+        local previous = ui.huntPreviousEntries(entries)
+        local player = currentOnly and UnitGUID("player")
+        if issecretvalue and issecretvalue(player) then player = nil end
         local text = search:GetText()
         local query = atlas.searchKey(text)
         local characters, byName, matches, items = {}, {}, {}, {}
@@ -506,7 +648,8 @@ local function makeJournal(frame)
             or date("%d.%m.%Y", time({ year = d.year, month = d.month, day = d.day - 1, hour = 12 }))
         for _, entry in ipairs(entries) do
             local character, target = characters[entry.guid], atlas.huntTarget(entry.id)
-            if target and (query == "" or matches[entry.id] or byName[entry.guid]) then
+            if target and (not currentOnly or player and entry.guid == player)
+                and (query == "" or matches[(target.group or target).id] or byName[entry.guid]) then
                 local day = ui.huntDate("%d.%m.%Y", entry.at)
                 if day ~= lastDay then
                     local prefix = day == today and "HUNT_TODAY" or day == yesterday and "HUNT_YESTERDAY"
@@ -514,16 +657,19 @@ local function makeJournal(frame)
                     lastDay = day
                 end
                 total = total + 1
+                local prior = previous[entry]
                 items[#items + 1] = { entry = entry, target = target, character = character,
-                    event = L(target.event == "kill" and "HUNT_KILL" or "HUNT_FOUND") }
+                    event = atlas.huntEventName(target, entry), previous = prior,
+                    previousCharacter = prior and characters[prior.guid] }
             end
         end
         list.items = items
         list:redraw()
-        count:SetText(query == "" and L("HUNT_COUNT", total) or L("HUNT_MATCHES", total, #entries))
+        local filtered = currentOnly or query ~= ""
+        count:SetText(filtered and L("HUNT_MATCHES", total, #entries) or L("HUNT_COUNT", total))
         empty:SetShown(total == 0)
-        title:SetText(query == "" and "HUNT_EMPTY" or "HUNT_NO_RESULTS")
-        help:SetText(query == "" and "HUNT_EMPTY_HINT" or "HUNT_TRY_AGAIN")
+        title:SetText(filtered and "HUNT_NO_RESULTS" or "HUNT_EMPTY")
+        help:SetText(query ~= "" and "HUNT_TRY_AGAIN" or currentOnly and "" or "HUNT_EMPTY_HINT")
         resetHint()
     end
     function atlas.refreshHuntJournal()
@@ -545,8 +691,9 @@ local function makeJournal(frame)
     end)
     overlay:HookScript("OnShow", function()
         if ui.huntRealmOffset then ui.setHuntRealmTime(true) end
-        paintClock(ui.huntRealmOffset ~= nil)
-        toggle:SetShown(C_DateAndTime and C_DateAndTime.GetServerTimeLocal ~= nil)
+        toggle:setActive(ui.huntRealmOffset ~= nil)
+        filter:setActive(currentOnly)
+        toggle:SetShown(hasRealmTime)
         playHeader()
         -- Closing during a wheel animation can leave a partial row.
         local position = list:scrollPosition()

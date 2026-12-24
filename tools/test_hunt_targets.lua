@@ -20,7 +20,7 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
         assert(key > previous and not names[key], "ambiguous or unordered name: " .. row.name)
         names[key], previous = row.id, key
         assert(target(row.id) == row and row.mountID == row.mountIDs[1])
-        assert(row.event == "kill" or row.event == "found")
+        assert(row.event == "kill" or row.event == "found" or row.event == "victory" and row.id == 60933)
         if row.event == "found" then found = found + 1 end
         if row.manualOnly then
             manual = manual + 1
@@ -43,8 +43,50 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
             end
         end
     end
-    for _, id in ipairs({ 205490, 208029, 60491, 128682, 160708, 239581, 263617, 242358 }) do
+    for _, id in ipairs({ 205490, 208029, 128682, 160708, 239581, 263617, 242358 }) do
         assert(not target(id), "unexpected event boss, instance, common mob or quest giver " .. id)
+    end
+    for _, boss in ipairs({
+        { 60491, 473, "Ша Злости", "Sha of Anger", 379 },
+        { 62346, 515, "Галеон", "Galleon", 376 },
+        { 69099, 542, "Налак", "Nalak", 504 },
+        { 69161, 533, "Ундаста", "Oondasta", 507 },
+        { 83746, 634, "Рухмар", "Rukhmar", 542 },
+        { 138794, 1250, "Дюнный пожиратель Краулок", "Dunegorger Kraulok", 864 },
+    }) do
+        local npc, mount, ru, en, mapID = unpack(boss)
+        local row = assert(target(npc), "missing world boss " .. npc)
+        assert(row.event == "kill" and not row.manualOnly, "world boss must be an automatic kill")
+        assert(row.mapID == mapID, "incorrect world boss map " .. npc)
+        local linked = false
+        for _, id in ipairs(row.mountIDs) do if id == mount then linked = true end end
+        assert(linked, "missing world boss mount " .. mount)
+        assert(search("npc:" .. npc)[1] == row and search("mount:" .. mount)[1] == row)
+        local function containsTarget(results)
+            for _, result in ipairs(results) do if result == row then return true end end
+        end
+        assert(containsTarget(search(ru)) and containsTarget(search(en)), "world boss names must work in both locales")
+        assert(row.name == (locale == "ruRU" and ru or en), "world boss display name " .. npc)
+    end
+    do
+        local group = assert(target(60933))
+        assert(group.event == "victory" and group.mountID == 1426 and group.mapID == 1533)
+        assert(atlas.huntTargetName(group) == (locale == "ruRU" and "Совет Перерождённых" or "Ascended Council"))
+        assert(atlas.huntEventName(group) == (locale == "ruRU" and "Победа" or "Victory"))
+        local function onlyGroup(query)
+            local rows = search(query)
+            assert(#rows == 1 and rows[1] == group, "expected only the council for " .. query)
+        end
+        for _, query in ipairs({ "небогрив", "Ascended Skymane", "Совет Перерождённых", "Ascended Council", "mount:1426" }) do
+            onlyGroup(query)
+        end
+        for id = 170832, 170836 do
+            assert(group.members[id] and target(id).group == group and target(id).event == "kill")
+            onlyGroup("npc:" .. id)
+            onlyGroup(tostring(id))
+            for _, name in ipairs(atlas.sourceNpcNames[id]) do onlyGroup(name) end
+        end
+        assert(#search("npc:60933") == 0 and #search("mount:1437") == 6 and #search("mount:1229") == 2)
     end
     assert(target(32491).mountID == target(32630).mountID and target(32630).event == "kill")
     assert(target(50062).mountID == target(3868).mountID and target(3868).mapID == 207)
@@ -92,6 +134,24 @@ for _, locale in ipairs({ "ruRU", "enUS" }) do
         for _, file in ipairs({ "Core/SourceDetails", "UI/Theme", "UI/HuntJournal" }) do
             setfenv(assert(loadfile(file .. ".lua")), env)("PawAtlas", atlas)
         end
+        local entries = {
+            { id = 32491, guid = "Player-1", at = 91723, warMode = false, chromie = true },
+            { id = 32491, guid = "Player-1", at = 91723, warMode = false, chromie = true },
+            { id = 32491, guid = "Player-1", at = 5000, warMode = false, chromie = true, manual = true },
+            { id = 32491, guid = "Player-1", at = 4000, warMode = true, chromie = true },
+            { id = 32491, guid = "Player-1", at = 3500, warMode = false, chromie = false },
+            { id = 32630, guid = "Player-1", at = 3000, warMode = false, chromie = true },
+            { id = 32491, at = 2000, chromie = true }, { id = 32491, at = 1000, chromie = true },
+            { id = 32491, guid = "Player-2", at = 100, warMode = false, chromie = true, sighted = true },
+        }
+        local previous = atlas.ui.huntPreviousEntries(entries)
+        assert(previous[entries[1]] == entries[2] and previous[entries[2]] == entries[9])
+        for i = 3, #entries do assert(not previous[entries[i]], "unexpected interval for row " .. i) end
+        for _, entry in ipairs(entries) do assert(entry.previous == nil, "display data must not be persisted") end
+        assert(atlas.huntEventName(target(32491), entries[9]) == (locale == "ruRU" and "Обнаружен" or "Sighted"))
+        assert(atlas.ui.huntInterval(0) == (locale == "ruRU" and "0 с" or "0s"))
+        assert(atlas.ui.huntInterval(5220) == (locale == "ruRU" and "1 ч 27 мин" or "1 hr 27 min"))
+        assert(atlas.ui.huntInterval(86400 + 5223) == (locale == "ruRU" and "1 д 1 ч 27 мин 3 с" or "1d 1 hr 27 min 3s"))
         for id in pairs(mounts) do
             local mount = { id=id, journalName=(locale == "ruRU" and atlas.russianSearchNames or atlas.englishNames)[id] }
             atlas.mountByID = function() return mount end

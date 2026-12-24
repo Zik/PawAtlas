@@ -107,6 +107,12 @@ local function vendorInterfaceActive(offer)
         and (not offer.untilInterface or interface < offer.untilInterface)
 end
 
+local function timewalkingEvent(week)
+    local expansion = week == 0 and atlas.L("SOURCE_TIMEWALKING_ANY_EXPANSION")
+        or atlas.dataName(atlas.timewalkingEvents[week])
+    return atlas.L("SOURCE_TIMEWALKING") .. " · " .. expansion
+end
+
 function atlas.reviewedVendorSource(mount)
     local offer = (atlas.reviewedVendorOffers or {})[mount.id] or (atlas.taleboundOffers or {})[mount.id]
     if not offer or offer.spell ~= mount.spell or type(mount.journalSourceRaw) ~= "string" then return end
@@ -127,8 +133,9 @@ function atlas.reviewedVendorSource(mount)
         lines[#lines + 1] = atlas.L("UI_VENDOR") .. ": " .. (english and merchant.englishName or merchant.name)
         lines[#lines + 1] = atlas.L("UI_LOCATION") .. ": " .. (english and merchant.englishPlace or merchant.place)
         if merchant.timewalking then
-            lines[#lines + 1] = atlas.L("SOURCE_EVENT") .. ": " .. atlas.L("SOURCE_TIMEWALKING")
-                .. " · " .. atlas.dataName(atlas.timewalkingEvents[merchant.timewalking])
+            -- The active week selects the seller even when the stock is shared.
+            local common = atlas.sharedTimewalkingMounts[mount.id]
+            lines[#lines + 1] = atlas.L("SOURCE_EVENT") .. ": " .. timewalkingEvent(common and 0 or merchant.timewalking)
         end
         if offer.individualPrices then lines[#lines + 1] = reviewedVendorConditions(merchant) end
     end
@@ -749,15 +756,30 @@ function atlas.vendorSources(mount)
         end
     end
     local additionalVendors
-    for _, group in ipairs(groups) do
+    local reward = (atlas.timewalkingRewards or {})[mount.id]
+    for index, group in ipairs(groups) do
         local corrected, event = correctVendorRoute(mount, group)
         if #groups == 1 and corrected then additionalVendors = corrected.additionalVendors end
         -- Shared requirements are explicit separate paragraphs, never copied
         -- from another vendor's individual price/reputation block.
         local lines = {}
-        if event then lines[#lines + 1] = atlas.L("SOURCE_EVENT") .. ": " .. event end
-        for _, line in ipairs(shared) do lines[#lines + 1] = line end
-        for _, line in ipairs(group.lines) do lines[#lines + 1] = line end
+        local first, second = shared, group.lines
+        local merchant = reviewed and reviewed.merchants and reviewed.merchants[index]
+        if merchant and merchant.timewalking then
+            -- The event belongs to the seller, the price to the whole offer.
+            first, second = group.lines, shared
+        end
+        for _, line in ipairs(first) do lines[#lines + 1] = line end
+        for _, line in ipairs(second) do lines[#lines + 1] = line end
+        if reward and reward.spell == mount.spell and reward.holiday > 0 then
+            for _, line in ipairs(lines) do
+                if priceLabels[field(line)] and line:find("|Hcurrency:1166[:|]") then
+                    event = timewalkingEvent(reward.holiday)
+                    break
+                end
+            end
+        end
+        if event then table.insert(lines, 1, atlas.L("SOURCE_EVENT") .. ": " .. event) end
         if corrected and corrected.marksOfHonor then
             local price = ("+ %d|Hitem:137642|h|TInterface\\Icons\\Ability_PVP_GladiatorMedallion.BLP:0|t|h"):format(corrected.marksOfHonor)
             for index, line in ipairs(lines) do

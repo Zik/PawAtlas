@@ -5846,7 +5846,11 @@ do
                 imported = imported + delta
             end,
         }
-        for _, path in ipairs({ "Core/Tracking.lua", "Core/AttemptStages.lua" }) do
+        local boss = { id = source.npc, event = "kill", mountID = id }
+        local weeklyVictory
+        function probe.recordPlanBossVictory(mountID) weeklyVictory = mountID end
+        function probe.huntTarget(npc) if npc == source.npc then return boss end end
+        for _, path in ipairs({ "Core/Tracking.lua", "Core/AttemptStages.lua", "Core/HuntJournal.lua" }) do
             setfenv(assert(loadfile(path)), env)("PawAtlas", probe)
         end
         probe.initializeTracking()
@@ -5863,8 +5867,21 @@ do
         advance(.5)
         equal(probe.savedStatisticAttempts(id), 8, "a cold statistic rise is saved " .. id)
         equal(#chat, 0, "a cold rise alone cannot announce a kill " .. id)
+        equal(#probe.huntEntries(), 0, "statistics do not backfill the hunt log")
+        local oldCorpse = "Creature-0-1-2-3-" .. source.npc .. "-00000"
+        env.UnitGUID = function(unit) if unit == "target" then return oldCorpse end return UnitGUID(unit) end
+        env.UnitIsDead = function(unit) return unit == "target" end
+        signal("UNIT_DIED", guid)
+        signal("BOSS_KILL", 999999)
+        equal(#probe.huntEntries(), 0, "a nearby corpse or an unrelated encounter is insufficient")
         signal("BOSS_KILL", source.encounter)
+        advance(2)
+        equal(probe.huntEntries()[1].spawn, guid, "world boss victory ignores the old selected corpse " .. id)
+        equal(weeklyVictory, nil, "BOSS_KILL and a nearby death alone do not close the weekly planner")
         signal("ENCOUNTER_END", source.encounter, nil, 0, 1, 1, { { creatureID = source.npc } })
+        equal(weeklyVictory, id, "confirmed encounter marks the correct world boss " .. id)
+        equal(#probe.huntEntries(), 1, "duplicate encounter events identify the same corpse")
+        env.UnitGUID, env.UnitIsDead = nil, nil
         loot = true
         signal("LOOT_READY")
         signal("LOOT_OPENED", true, false)
@@ -6017,6 +6034,101 @@ do
         end
     end
     print("PawAtlas world boss attempts passed: five bosses, cold journal, both bonus orders and duplicate events")
+end
+
+do
+    local id = 473
+    local stat = statisticCatalog.killStatistics[id][1]
+    local source = statisticCatalog.killStatisticSources[stat][1]
+    local guid = "Creature-0-1-2-3-" .. source.npc .. "-00001"
+    local function verify(first, interruption, expected, lateSample, coldSample)
+        local time, sample = 1000, "7"
+        local handlers, timers, credits, notices, imported = {}, {}, 0, 0, 0
+        local account, character = {}, {}
+        local env = setmetatable({ MountAtlasAccountDB = account, MountAtlasDB = character }, { __index = _G })
+        env.GetTime = function() return time end
+        env.GetServerTime = function() return math.floor(1700000000 + time) end
+        env.GetStatistic = function() return sample end
+        env.GetInstanceInfo = function() return "World", "none", 0, nil, nil, nil, nil, source.map end
+        env.GetNumLootItems = function() return 1 end
+        env.GetLootSourceInfo = function() return guid, 1 end
+        env.C_Timer = { After = function(delay, callback) timers[#timers + 1] = { time + delay, callback } end }
+        local function advance(seconds)
+            local untilTime = time + seconds
+            while #timers > 0 do
+                table.sort(timers, function(a, b) return a[1] < b[1] end)
+                if timers[1][1] > untilTime then break end
+                local timer = table.remove(timers, 1)
+                time = timer[1]
+                timer[2]()
+            end
+            time = untilTime
+        end
+        local function signal(event, ...)
+            handlers[event](event, ...)
+        end
+        local function boot(reloading)
+            local probe = {
+                mounts = {}, lootByNPC = {}, killStatistics = { [id] = { stat } },
+                killStatisticSources = { [stat] = { source } },
+                worldBossLocks = { [id] = { frequency = "weekly" } },
+                RegisterEvent = function(_, event, handler) handlers[event] = handler end,
+                recordBrokerAttempt = function() credits = credits + 1 end,
+                notifyKillStatistic = function() notices = notices + 1 end,
+                recordImportedStatistic = function(_, _, delta) imported = imported + delta end,
+            }
+            setfenv(assert(loadfile("Core/Tracking.lua")), env)("PawAtlas", probe)
+            probe.initializeTracking()
+            signal("PLAYER_ENTERING_WORLD", not reloading, reloading)
+            return probe
+        end
+        local function victory()
+            signal("ENCOUNTER_END", source.encounter, nil, 0, 1, 1, { { creatureID = source.npc } })
+            signal("LOOT_READY")
+            signal("LOOT_OPENED", true, false)
+        end
+        local function rise()
+            sample = lateSample or "8"
+            signal("CRITERIA_UPDATE")
+        end
+        local probe = boot(false)
+        advance(25)
+        if first == "victory" then victory() else rise() end
+        advance(1)
+        if interruption == "reset" then probe.clearAttemptStatistics() end
+        signal("PLAYER_LOGOUT")
+        handlers, timers = {}, {}
+        time = time + (interruption == "expired" and 25 or 1)
+        if coldSample then sample = coldSample end
+        probe = boot(interruption ~= "login")
+        if first == "victory" then rise() else victory() end
+        if coldSample then
+            advance(1)
+            equal(credits, 0, "a stale count cannot confirm the pending rise")
+            rise()
+        end
+        advance(2)
+        equal(probe.savedStatisticAttempts(id), tonumber(sample), first .. " keeps the native lifetime total")
+        equal(credits, expected, first .. " Broker credits after " .. interruption)
+        equal(notices, expected, first .. " notifications after " .. interruption)
+        equal(imported, expected, first .. " imported attempts after " .. interruption)
+        if expected > 0 then victory() else signal("LOOT_OPENED", true, false) end
+        signal("CRITERIA_UPDATE")
+        advance(23)
+        equal(credits, expected, first .. " repeated events cannot recount the same rise")
+        equal(notices, expected, first .. " repeated events cannot replay chat")
+        equal(imported, expected, first .. " repeated events cannot duplicate the import")
+    end
+    verify("victory", "reload", 1)
+    verify("rise", "reload", 1)
+    verify("rise", "reload", 1, nil, "0")
+    verify("rise", "reload", 1, nil, "7")
+    verify("victory", "expired", 0)
+    verify("rise", "expired", 0)
+    verify("rise", "reset", 0)
+    verify("victory", "login", 0)
+    verify("victory", "reload", 0, "10")
+    print("PawAtlas world boss reload passed: both event orders, repeated events, expiry, reset and cold history")
 end
 
 do

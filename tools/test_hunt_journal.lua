@@ -42,6 +42,12 @@ local atlas = {
         key = "mount:400", method = "SPECIAL", event = "MOUSEOVER", npcs = { 50409, 50410 },
     } } },
 }
+local sha = { id = 473, countKey = "sha" }
+atlas.mounts[#atlas.mounts + 1] = sha
+atlas.lootByNPC[60491] = { sha }
+atlas.lootFrequencies[473] = "weekly"
+function atlas.lootFrequency(mount) return atlas.lootFrequencies[mount.id] end
+C_DateAndTime.GetSecondsUntilWeeklyReset = function() return 7200 end
 local targets = {}
 for _, id in ipairs({ 32491, 32630, 3868 }) do targets[id] = { id = id, event = "kill" } end
 targets[3868].mapID = 207
@@ -405,5 +411,375 @@ do
     local unavailable = entries()
     GetServerTime = clock
     assert(not atlas.setHuntLimit(500, unavailable), "a newly loaded journal needs a fresh review before trimming")
+end
+do
+    -- World boss kills remain journal events after the weekly attempt is spent.
+    -- Use fresh spawn GUIDs, and keep the existing attempt data intact.
+    local bosses = { 60491, 62346, 69099, 69161, 83746, 138794 }
+    targets[60491] = { id = 60491, event = "kill" }
+    local oldCount = MountAtlasDB.kills.sha or 0
+    kill(units.player, 60491, 99)
+    assert((MountAtlasDB.kills.sha or 0) > oldCount, "the first Sha kill spends a weekly attempt")
+    assert(MountAtlasDB.lastAttempts["npc:60491:weekly"] == now + 7200, "the weekly lock is active")
+    local before = #entries()
+    local kills, locks = MountAtlasDB.kills, MountAtlasDB.lastAttempts
+    local function snapshot(values)
+        local copy = {}
+        for key, value in pairs(values or {}) do copy[key] = value end
+        return copy
+    end
+    local savedKills, savedLocks = snapshot(kills), snapshot(locks)
+    for _, npc in ipairs(bosses) do
+        targets[npc] = { id = npc, event = "kill" }
+        assert(atlas.huntKillTarget(npc) == targets[npc])
+        kill(units.player, npc, 100)
+        fire("UNIT_DIED", units.target)
+        kill(units.player, npc, 100)
+        assert(#entries() == before + 1 and entries()[1].id == npc, "one entry per boss spawn")
+        kill(units.party1, npc, 101)
+        assert(#entries() == before + 2 and entries()[1].id == npc and entries()[1].spawn == units.target,
+            "a new world boss spawn is recorded even after the first kill")
+        local manualBoss = assert(atlas.addHuntEntry(npc, now - 120))
+        assert(manualBoss.manual and manualBoss.id == npc and atlas.removeManualHuntEntry(manualBoss))
+        before = before + 2
+    end
+    -- Kraulok has no lifetime kill statistic. The encounter roster can still
+    -- identify him when the kill credit arrives without PARTY_KILL.
+    atlas.worldBossLocks = { [1250] = { frequency = "weekly", quest = 53000, worldQuest = 52196 } }
+    local victories, lastSpawn, observedAt = 0
+    function atlas.recordPlanBossVictory(id, guid, at)
+        assert(id == 1250)
+        lastSpawn, observedAt = guid, at
+        victories = victories + 1
+    end
+    targets[138794].mountID = 1250
+    C_Timer.After = function(delay, callback) if delay == 2 then timers[#timers + 1] = callback end end
+    function GetInstanceInfo() return "World", "none", 0 end
+    local function victory(npc)
+        fire("ENCOUNTER_END", 999999, nil, 0, 1, 1, { { creatureID = npc } })
+    end
+    units.target, dead = spawn(138794, 102), true
+    fire("UNIT_DIED", units.target)
+    victory(60491)
+    victory(secret)
+    inside = true
+    victory(138794)
+    inside = false
+    now = now + 3
+    finishTimers()
+    fire("ENCOUNTER_END", 999999, nil, 0, 1, 0, { { creatureID = 138794 } })
+    assert(victories == 0, "a death nearby or failed encounter cannot close the weekly planner")
+    victory(138794)
+    assert(victories == 1, "personal encounter success closes the planner without a world quest or spawn")
+    assert(#entries() == before, "old, mismatched, unreadable and instanced deaths are ignored")
+    local fresh = spawn(138794, 103)
+    fire("UNIT_DIED", fresh)
+    local death = now
+    now = now + 2
+    finishTimers()
+    assert(#entries() == before + 1 and entries()[1].spawn == fresh and entries()[1].at == death,
+        "Kraulok victory can precede the fresh death; store death time, not the timer deadline")
+    kill(units.player, 138794, 103)
+    finishTimers()
+    assert(#entries() == before + 1, "late party credit cannot duplicate Kraulok")
+    fire("UNIT_DIED", spawn(138794, 104))
+    victory(138794)
+    fire("UNIT_DIED", spawn(138794, 105))
+    kill(units.player, 138794, 105)
+    finishTimers()
+    assert(#entries() == before + 2 and entries()[1].spawn == units.target, "only direct credit resolves ambiguous deaths")
+    for i, event in ipairs({ "PLAYER_LEAVING_WORLD", "PLAYER_LOGOUT" }) do
+        local guid = spawn(138794, 105 + i)
+        fire("UNIT_DIED", guid)
+        victory(138794)
+        fire(event)
+        assert(#entries() == before + 2 + i and entries()[1].spawn == guid, event .. " preserves a confirmed victory")
+        finishTimers()
+        assert(#entries() == before + 2 + i, "the deferred check cannot replay a saved victory")
+    end
+    victories = 0
+    kill(units.party1, 138794, 108)
+    denied = true
+    kill(units.player, 138794, 109)
+    denied = false
+    assert(victories == 0, "a group kill alone or denied tap is not a personal victory")
+    kill(units.player, 138794, 110)
+    assert(victories == 1, "direct player credit without world quests")
+    local killedAt = now
+    now, loot = now + 2, units.target
+    openLoot()
+    assert(victories > 1 and lastSpawn == loot and observedAt == killedAt and atlas.huntSpawnTime(loot) == killedAt,
+        "late loot must refer to the original death even across a reset")
+    local baseline = victories
+    local oldLoot = CanLootUnit
+    units.target = nil
+    CanLootUnit = function() return true, false end
+    fire("UNIT_DIED", spawn(138794, 111))
+    assert(victories == baseline and not atlas.huntSpawnTime(spawn(138794, 111)))
+    CanLootUnit = function() return true, secret end
+    fire("UNIT_DIED", spawn(138794, 111))
+    CanLootUnit = function() error("loot permission is restricted") end
+    fire("UNIT_DIED", spawn(138794, 111))
+    assert(victories == baseline and not atlas.huntSpawnTime(spawn(138794, 111)),
+        "unreadable loot rights cannot prove personal participation")
+    CanLootUnit = function() return true, true end
+    local entitled, count = spawn(138794, 112), #entries()
+    fire("UNIT_DIED", entitled)
+    assert(victories == baseline + 1 and lastSpawn == entitled and observedAt == now,
+        "personal loot rights without a final blow")
+    assert(#entries() == count + 1 and atlas.huntSpawnTime(entitled) == now,
+        "personal loot rights also confirm the hunt without a unit token")
+    CanLootUnit = oldLoot
+    fire("QUEST_TURNED_IN", 52196)
+    assert(victories == baseline + 2, "turn-in works even when the flag is not readable yet")
+    victory(138794)
+    kill(units.player, 138794, 112)
+    finishTimers()
+    assert(#entries() == count + 1, "personal loot, encounter and kill credit share one journal entry")
+    atlas.recordPlanBossVictory = nil
+    finishTimers()
+    for key, value in pairs(savedKills) do assert(MountAtlasDB.kills[key] == value) end
+    for key, value in pairs(MountAtlasDB.kills or {}) do assert(savedKills[key] == value) end
+    for key, value in pairs(savedLocks) do assert(MountAtlasDB.lastAttempts[key] == value) end
+    for key, value in pairs(MountAtlasDB.lastAttempts or {}) do assert(savedLocks[key] == value) end
+end
+do
+    local group = { id = 60933, event = "victory", members = {}, mapID = 1533, anchor = 170832 }
+    atlas.huntCouncilQuest, targets[group.id] = group.id, group
+    for id = 170832, 170836 do
+        targets[id] = { id = id, event = "kill", group = group }
+        group.members[id] = true
+    end
+    map, inside, units.player = 1533, false, "Player-1-A"
+    MountAtlasAccountDB.huntJournal = {
+        { id = 170832, at = now - 20, spawn = spawn(170832, 12) },
+        { id = 170833, at = now - 10, manual = true },
+        { id = group.id, at = now - 1, spawn = spawn(group.id, 12), guid = units.player },
+    }
+    local completed = true
+    C_QuestLog = { IsQuestFlaggedCompleted = function(id) return id == group.id and completed end }
+    local function login()
+        loadJournal()
+        atlas.sampleHuntCouncil("PLAYER_ENTERING_WORLD", completed)
+        fire("QUEST_LOG_UPDATE")
+    end
+    login()
+    fire("QUEST_TURNED_IN", 60977)
+    assert(#entries() == 2 and entries()[1].id == 170833 and entries()[2].id == 170832,
+        "preserve old kills and reports without inferring victory on login or opening the cache")
+    for id = 170832, 170835 do kill(units.player, id, 13) end
+    kill(units.party1, 170835, 13)
+    assert(#entries() == 2, "four members and a repeated credit are not a victory")
+    kill(units.player, 170836, 13)
+    fire("QUEST_TURNED_IN", group.id)
+    assert(#entries() == 3 and entries()[1].id == group.id and not entries()[1].manual)
+    login()
+    fire("QUEST_TURNED_IN", group.id)
+    assert(#entries() == 3 and entries()[1].guid == units.player and entries()[1].spawn == spawn(170832, 13),
+        "one victory across a reload")
+    units.player = "Player-1-B"
+    completed = false
+    login()
+    local retry
+    C_Timer.After = function(delay, callback) if delay == 1 then retry = callback end end
+    completed, map = true, nil
+    fire("QUEST_LOG_UPDATE")
+    assert(retry and #entries() == 3, "wait for the zone before recording quest credit")
+    now = now + 1
+    retry()
+    map, now = 1533, now + 1
+    retry()
+    assert(#entries() == 4 and entries()[1].at == now - 2, "preserve the actual credit time while the map loads")
+    for id = 170836, 170832, -1 do kill(units.player, id, 14) end
+    assert(#entries() == 4 and entries()[1].guid == units.player and entries()[1].spawn == spawn(170832, 14),
+        "personal credit before deaths on another character")
+    now = now + 600
+    map = 120
+    fire("QUEST_TURNED_IN", group.id)
+    map = 1533
+    kill(units.player, 170832, 15)
+    now = now + 301
+    for id = 170833, 170836 do kill(units.player, id, 16) end
+    assert(#entries() == 4, "do not combine stale or unrelated encounters")
+    local manual = assert(atlas.addHuntEntry(170832, now))
+    assert(manual.manual and manual.id == group.id and not atlas.addHuntEntry(170836, now))
+    fire("QUEST_TURNED_IN", group.id)
+    login()
+    assert(#entries() == 6 and not entries()[1].manual and entries()[2].manual and entries()[2].id == group.id)
+    now = now + 65
+    for serial = 17, 18 do
+        for id = 170832, 170836 do kill(units.player, id, serial) end
+    end
+    assert(#entries() == 8, "distinct full encounters can occur in the same minute")
+    now = now + 61
+    login()
+    for id = 170836, 170832, -1 do kill(units.player, id, 18) end
+    assert(#entries() == 8, "replaying a full fight after a reload cannot duplicate it")
+
+    local oldWarMode, oldChromie = C_PvP.IsWarModeActive, C_PlayerInfo.IsPlayerInChromieTime
+    local function awaitCouncilMap()
+        completed, map = false, 1533
+        MountAtlasAccountDB.huntJournal = {}
+        login()
+        completed, map = true, nil
+        fire("QUEST_LOG_UPDATE")
+        return now
+    end
+    local creditAt = awaitCouncilMap()
+    now = now + 1
+    local other = assert(atlas.addHuntEntry(32491, now))
+    fire("PLAYER_LOGOUT")
+    C_PvP.IsWarModeActive = function() return true end
+    C_PlayerInfo.IsPlayerInChromieTime = function() return false end
+    now = now + 11
+    login()
+    assert(#entries() == 1, "wait for the map again after a reload")
+    map = 1533
+    retry()
+    local victory = entries()[2]
+    assert(#entries() == 2 and entries()[1].at == other.at and victory.id == group.id
+        and victory.at == creditAt and victory.warMode == false and victory.chromie == true,
+        "recover the original victory time and modes and keep more recent saved rows")
+    fire("QUEST_TURNED_IN", group.id)
+    fire("PLAYER_LOGOUT")
+    login()
+    assert(#entries() == 2, "consume the recovered credit once")
+    C_PvP.IsWarModeActive, C_PlayerInfo.IsPlayerInChromieTime = oldWarMode, oldChromie
+
+    awaitCouncilMap()
+    for id = 170832, 170836 do kill(units.player, id, 19) end
+    fire("PLAYER_LOGOUT")
+    map = 1533
+    login()
+    assert(#entries() == 1 and entries()[1].spawn == spawn(170832, 19),
+        "restored quest credit cannot duplicate a victory confirmed by all deaths")
+
+    creditAt = awaitCouncilMap()
+    map = 1533
+    fire("PLAYER_LOGOUT")
+    assert(#entries() == 1 and entries()[1].at == creditAt, "a known council map resolves credit on logout")
+    login()
+    assert(#entries() == 1, "resolved credit is not replayed")
+    awaitCouncilMap()
+    map = 120
+    fire("PLAYER_LOGOUT")
+    map = 1533
+    login()
+    assert(#entries() == 0, "a different map at logout discards the credit before the next login")
+    awaitCouncilMap()
+    now = now + 11
+    fire("PLAYER_LOGOUT")
+    map = 1533
+    login()
+    assert(#entries() == 0, "logout cannot revive an expired map retry")
+
+    awaitCouncilMap()
+    fire("PLAYER_LOGOUT")
+    now, map = now + 61, 1533
+    login()
+    assert(#entries() == 0, "expired quest credit cannot be restored")
+    awaitCouncilMap()
+    fire("PLAYER_LOGOUT")
+    map = 120
+    login()
+    assert(#entries() == 0, "the current map must match the council arena")
+    awaitCouncilMap()
+    fire("PLAYER_LOGOUT")
+    local player = units.player
+    units.player, map = "Player-1-C", 1533
+    login()
+    assert(#entries() == 0, "another character cannot restore the pending victory")
+    units.player = player
+    awaitCouncilMap()
+    assert(atlas.clearHuntJournal(), "clearing an empty journal also clears the pending victory")
+    fire("PLAYER_LOGOUT")
+    map = 1533
+    login()
+    assert(#entries() == 0, "cleared pending credit must not be restored")
+end
+do
+    MountAtlasAccountDB.huntJournal = {}
+    local settings = MountAtlasAccountDB.settings
+    units.player, units.party1 = "Player-1-A", "Player-1-B"
+    inside, dead, map = false, false, 120
+    local original = MountAtlasDB.kills.rare
+    local first = spawn(32491, 500)
+    units.target, units.mouseover, units.nameplate1 = first, first, first
+    local info = { objectGUID = first, onMinimap = true, isDead = false }
+    C_VignetteInfo = {
+        GetVignettes = function() return { "Pin", secret } end,
+        GetVignetteInfo = function(pin) assert(pin == "Pin"); return info end,
+    }
+    fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+    fire("PLAYER_TARGET_CHANGED")
+    fire("UPDATE_MOUSEOVER_UNIT")
+    fire("VIGNETTES_UPDATED")
+    assert(#entries() == 0, "sightings are opt-in")
+    settings.huntSightings = true
+    inside = true
+    atlas.scanHuntSightings()
+    inside, dead, info.isDead = false, true, true
+    atlas.scanHuntSightings()
+    dead, info.isDead = secret, secret
+    fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+    fire("VIGNETTE_MINIMAP_UPDATED", "Pin", true)
+    dead, info.isDead, info.onMinimap = false, false, false
+    fire("VIGNETTES_UPDATED")
+    info.onMinimap = true
+    for _, guid in ipairs({ secret, "Vignette-1", spawn(170832, 5), spawn(138794, 5), spawn(3868, 5) }) do
+        info.objectGUID = guid
+        fire("VIGNETTES_UPDATED")
+    end
+    info.objectGUID = first
+    fire("VIGNETTE_MINIMAP_UPDATED", "Pin", false)
+    fire("NAME_PLATE_UNIT_REMOVED", "nameplate1")
+    assert(#entries() == 0, "reject corpses, unknown, distant and unrelated targets")
+    fire("VIGNETTE_MINIMAP_UPDATED", "Pin", true)
+    local at = now
+    assert(#entries() == 1 and entries()[1].sighted and entries()[1].sightedAt == at)
+    local manual = assert(atlas.addHuntEntry(32491, now, entries()[1].warMode, entries()[1].chromie))
+    assert(manual.manual and atlas.removeManualHuntEntry(manual), "a sighting is not a duplicate manual kill")
+    now = now + 5
+    atlas.scanHuntSightings()
+    fire("UPDATE_MOUSEOVER_UNIT")
+    fire("PLAYER_TARGET_CHANGED")
+    fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+    assert(#entries() == 1 and entries()[1].at == at and MountAtlasDB.kills.rare == original)
+    units.nameplate1 = spawn(32630, 501)
+    fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+    assert(#entries() == 2 and entries()[1].sighted)
+    kill("Player-stranger", 32630, 501)
+    assert(entries()[1].sighted, "a stranger cannot promote a sighting to a kill")
+    loadJournal()
+    settings.huntSightings = false
+    now = now + 4
+    kill(units.party1, 32491, 500)
+    local latest = entries()[1]
+    assert(#entries() == 2 and latest.at == now and latest.spawn == first and not latest.sighted
+        and latest.sightedAt == at and latest.guid == units.player, "promote and reorder the same spawn after reload")
+    loadJournal()
+    settings.huntSightings = true
+    fire("VIGNETTES_UPDATED")
+    kill(units.player, 32491, 500)
+    assert(#entries() == 2 and entries()[1].sightedAt == at and not entries()[1].sighted)
+    units.target = spawn(32630, 502)
+    fire("PLAYER_TARGET_CHANGED")
+    assert(#entries() == 3 and entries()[1].sighted)
+    kill(units.player, 32630, 502)
+    assert(#entries() == 3 and not entries()[1].sighted and entries()[1].sightedAt == now)
+    units.mouseover, map = spawn(3868, 503), 207
+    fire("UPDATE_MOUSEOVER_UNIT")
+    assert(#entries() == 4 and entries()[1].sighted and entries()[1].id == 3868)
+    assert(atlas.clearHuntJournal())
+    fire("UPDATE_MOUSEOVER_UNIT")
+    assert(#entries() == 1 and entries()[1].sighted, "clear also releases sighting GUIDs")
+    units.target, units.mouseover, units.nameplate1, info.onMinimap = nil, nil, spawn(32630, 504), false
+    C_NamePlate = { GetNamePlates = function(forbidden)
+        assert(not forbidden)
+        return { { GetUnit = function() return "nameplate1" end },
+            { IsForbidden = function() return true end, GetUnit = function() error("forbidden plate") end } }
+    end }
+    atlas.scanHuntSightings()
+    assert(#entries() == 2 and entries()[1].spawn == units.nameplate1 and entries()[1].sighted)
 end
 print("Hunt journal tests passed")

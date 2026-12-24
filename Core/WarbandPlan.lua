@@ -1035,9 +1035,84 @@ end
 -- Character-specific NPC alternatives are still evaluated at capture time.
 local snapshotSources, questSnapshotSources, snapshotRevision
 local lastLockoutsReady = false
+local function activeBossVictory(status, now)
+    return type(status) == "table" and status.state == "boss" and number(status.expires) and status.expires > now
+end
+
+local function currentPlanRecord()
+    local db, guid = savedAccount(), playerGUID()
+    local record = db and guid and type(db.characters) == "table" and db.characters[guid]
+    if type(record) == "table" then return record end
+end
+
+function atlas.worldBossVictoryExpiry(id)
+    local record = currentPlanRecord()
+    local status = record and type(record.planStatus) == "table" and record.planStatus[tostring(id)]
+    if activeBossVictory(status, GetServerTime()) then return status.expires end
+end
+
+local function bossStatusForWrite(record, id)
+    if type(record.planStatus) ~= "table" then record.planStatus = {} end
+    local key = tostring(id)
+    if type(record.planStatus[key]) ~= "table" then record.planStatus[key] = {} end
+    return record.planStatus[key]
+end
+
+-- A card can see the quest flag before the next planner capture. Both use
+-- this character's snapshot and the expiry supplied by the original source.
+function atlas.samplePlanWorldBoss(id, state, expires, questFlag)
+    local record = currentPlanRecord()
+    if not record then return state, expires end
+    local status, now = bossStatusForWrite(record, id), GetServerTime()
+    if status.state == "boss" and number(status.expires) and now >= status.expires and now - status.expires < 60 then
+        -- The weekly countdown can roll over before quest flags do. Keep the
+        -- expired record through a cold scan or a lingering positive flag.
+        if questFlag or state == "unknown" then return "unknown" end
+    end
+    if state ~= "unknown" or not number(status.expires) or status.expires <= now then
+        status.state, status.expires, status.updated = state, expires, now
+    end
+    return state, expires
+end
+
+-- Save the same character snapshot used by the planner, even for an
+-- unplanned mount or a cold mount journal. Never derive attempts from it.
+function atlas.recordPlanBossVictory(id, spawn, observedAt)
+    local rule = atlas.worldBossLocks and atlas.worldBossLocks[id]
+    if not rule then return end
+    local record = currentPlanRecord()
+    if not record then return end
+    local now = GetServerTime()
+    if observedAt ~= nil and (not number(observedAt) or observedAt > now) then return end
+    local status = type(record.planStatus) == "table" and record.planStatus[tostring(id)]
+    if type(status) ~= "table" then status = nil end
+    local active = activeBossVictory(status, now)
+    if active and not spawn then return end
+    if spawn and (not readable(spawn) or type(spawn) ~= "string" or spawn == "" or status and status.spawn == spawn) then return end
+    local expires = active and status.expires or resetTime(rule.frequency, now)
+    if not expires then return end
+    local recordedAt = spawn and atlas.huntSpawnTime and atlas.huntSpawnTime(spawn)
+    -- Prefer the observed reset when available. The next countdown is still
+    -- useful after a reload when the old snapshot has already been refreshed.
+    local start = math.min(now, expires - 7 * 86400)
+    if status and number(status.expires) and status.expires <= now then start = math.max(start, status.expires) end
+    if observedAt and observedAt < start or number(recordedAt) and recordedAt < start then return end
+    status = status or bossStatusForWrite(record, id)
+    if spawn then status.spawn = spawn end
+    if not active then
+        status.state, status.updated, status.expires = "boss", now, expires
+        if atlas.queueAttemptRefresh then atlas.queueAttemptRefresh(false) end
+    end
+    return true
+end
+
 local function captureSource(record, key, mount, now, questCache, planned)
     if mount and (mount.planRoute == "anniversary" or not accountLootSources[mount.id]) then
         local previous = record.planStatus[key]
+        if not mount.planRoute and atlas.worldBossLocks and atlas.worldBossLocks[mount.id] then
+            atlas.bossLockout(mount)
+            return
+        end
         local nextStatus = snapshot(mount, now, questCache, planned, previous)
         if nextStatus and (nextStatus.opportunities or nextStatus.state ~= "unknown" or type(previous) ~= "table"
             or not number(previous.expires) or previous.expires <= now) then
@@ -1051,9 +1126,8 @@ end
 -- previously observed personal lock. Neither needs a new raid save scan.
 function atlas.refreshQuestPlanSnapshot()
     if not questSnapshotSources then return end
-    local db, guid = savedAccount(), playerGUID()
-    local record = db and guid and type(db.characters) == "table" and db.characters[guid]
-    if type(record) ~= "table" or type(record.planStatus) ~= "table" then return end
+    local record = currentPlanRecord()
+    if not record or type(record.planStatus) ~= "table" then return end
     local now, questCache = GetServerTime(), {}
     for key, mount in pairs(questSnapshotSources) do captureSource(record, key, mount, now, questCache) end
 end

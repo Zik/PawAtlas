@@ -1502,6 +1502,7 @@ local function sections(panel, ask, refresh)
         atlas.setHuntWindowScale(nil)
         ui.applyHuntFont(nil)
         ui.applyHuntFontScale(nil)
+        prefs().huntSightings = nil
         if atlas.localeOverride() then language.set("auto") end
     end
     local function clear(keys)
@@ -1509,10 +1510,10 @@ local function sections(panel, ask, refresh)
     end
     return {
         { key="interface", title="SETTINGS_INTERFACE", tile=1, reset=resetInterface, groups={
-            { name=L("SETTINGS_FONT_AND_TEXT"),language, font,
+            { name=L("SETTINGS_ADDON"), resetPosition=atlas.centerWindow,
+              language, font,
               fontSize,
-              range("SETTINGS_GUIDE_FONT_SIZE",ui.guideFontMin,ui.guideFontMax,ui.selectedGuideFontScale,ui.applyGuideFontScale,100) },
-            { name=L("SETTINGS_ADDON_WINDOW"), resetPosition=atlas.centerWindow,
+              range("SETTINGS_GUIDE_FONT_SIZE",ui.guideFontMin,ui.guideFontMax,ui.selectedGuideFontScale,ui.applyGuideFontScale,100),
               range("SETTINGS_WINDOW_SCALE",75,125,atlas.windowScale,atlas.setWindowScale,100,nil,windowHint),
               headerLayout,
               mountCount,
@@ -1528,6 +1529,9 @@ local function sections(panel, ask, refresh)
               range("SETTINGS_WINDOW_SCALE",75,125,atlas.huntWindowScale,atlas.setHuntWindowScale,100,nil,huntWindowHint),
               choice("SETTINGS_INTERFACE_FONT",ui.selectedHuntFont,ui.applyHuntFont,font.items),
               range("SETTINGS_FONT_SIZE",ui.fontScales[1],ui.fontScales[#ui.fontScales],ui.selectedHuntFontScale,ui.applyHuntFontScale,100),
+              switch("SETTINGS_HUNT_SIGHTINGS","huntSightings",false,function()
+                  if prefs().huntSightings and atlas.scanHuntSightings then atlas.scanHuntSightings() end
+              end,nil,L("SETTINGS_HUNT_SIGHTINGS_HINT")),
               huntStorage(ask) },
         }},
         { key="tooltips", title="SETTINGS_IN_GAME_TOOLTIPS", tile=2, groups={

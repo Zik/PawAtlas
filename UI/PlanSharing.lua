@@ -379,8 +379,8 @@ function atlas.makePlanSharing(parent, changed)
         end
     end
     local tabs = { ornate = true }
-    exportTab = ui.tab(sharing, 370, 13, 126, 40, "UI_EXPORT", nil, function() showMode("export") end, 1, true, tabs)
-    importTab = ui.tab(sharing, 502, 13, 126, 40, "UI_IMPORT", nil, function() showMode("import") end, 1, true, tabs)
+    exportTab = ui.tab(sharing, 370, 13, 126, 40, "UI_EXPORT", "Settings\\export", function() showMode("export") end, 1, true, tabs)
+    importTab = ui.tab(sharing, 502, 13, 126, 40, "UI_IMPORT", "Settings\\import", function() showMode("import") end, 1, true, tabs)
     cancel:SetFrameLevel(nameForm:GetFrameLevel() + 2)
     overlay:SetScript("OnHide", function()
         revision = revision + 1

@@ -40,6 +40,7 @@ atlas.addTranslations("ruRU", {
     ["SOURCE_RESPAWN_TIME_LOST"] = "Отсчёт начинается после исчезновения тела. Вместо протодракона может появиться Вирагоса.",
     ["SOURCE_REAGENTS"] = "Реагенты",
     ["SOURCE_TIMEWALKING"] = "Путешествия во времени",
+    ["SOURCE_TIMEWALKING_ANY_EXPANSION"] = "любое дополнение",
     ["SOURCE_ENTRANCE"] = "Вход",
     ["SOURCE_CAVE_ENTRANCE"] = "Вход в пещеру",
     ["SOURCE_RECIPE_OUTPUT"] = "Результат рецепта",

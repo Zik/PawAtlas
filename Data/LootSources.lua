@@ -578,7 +578,7 @@ atlas.worldBossLocks = {
     [542] = { id = 3, quest = 32518, frequency = "weekly" }, -- Nalak
     [533] = { id = 4, quest = 32519, frequency = "weekly" }, -- Oondasta
     [634] = { id = 9, quest = 37464, frequency = "weekly" }, -- Rukhmar
-    [1250] = { quest = 53000, frequency = "weekly" }, -- Dunegorger Kraulok (no worldBossID)
+    [1250] = { quest = 53000, worldQuest = 52196, frequency = "weekly" }, -- Dunegorger Kraulok (no worldBossID)
 }
 
 -- Native encounter-loot events confirm receipt; character raid saves do not

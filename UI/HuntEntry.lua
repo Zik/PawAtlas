@@ -96,7 +96,7 @@ local function targetList(panel, choose)
         row.accent:SetShown(active)
         row.name:SetText(atlas.huntTargetName(target))
         row.name:SetTextColor(unpack(active and ui.gold or ui.paper))
-        row.id:SetText("#" .. target.id)
+        row.id:SetText(target.members and atlas.huntEventName(target) or "#" .. target.id)
     end
     function list:onClick(target)
         self.selected = target
@@ -163,8 +163,8 @@ function atlas.makeHuntEntry(parent, onSaved)
         feedback:SetText(message or (not target and "HUNT_ENTRY_PICK" or ""))
         feedback:SetTextColor(unpack(message and warning or ui.muted))
         summary:SetText(target and not message and atlas.huntTargetName(target) or "")
-        detail:SetText(target and not message and (L(target.event == "kill" and "HUNT_KILL" or "HUNT_FOUND")
-            .. "  ·  #" .. target.id) or "")
+        detail:SetText(target and not message and (atlas.huntEventName(target)
+            .. (target.members and "" or "  ·  #" .. target.id)) or "")
         return at
     end
     local function clearFocus()

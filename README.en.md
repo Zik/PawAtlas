@@ -13,7 +13,7 @@
 - 💬 **In-game tooltips** — hover over a creature, chest or material to see related mounts and your attempt count.
 - 📜 **Guides** — check off steps and see who in your Warband has completed each quest.
 - 🎲 **Attempts and drop rates** — track attempts automatically, check drop chances, and import compatible Rarity history.
-- ⚔️ **Hunt Log** — see how much time has passed since each rare kill or find across your Warband.
+- ⚔️ **Hunt Log** — see how long it’s been since each rare kill, world boss kill or find across your Warband.
 - 📌 **Data broker** — pin a target or follow your latest attempt via LibDataBroker.
 - 📅 **Calendar** — see which events are active and which mounts they offer.
 - 📋 **Warband planner** — build plans, check each character’s lockouts, and share goals with friends.

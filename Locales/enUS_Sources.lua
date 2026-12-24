@@ -40,6 +40,7 @@ atlas.addTranslations("enUS", {
     ["SOURCE_RESPAWN_TIME_LOST"] = "The window starts when the corpse despawns. Vyragosa can appear instead of the Time-Lost Proto-Drake.",
     ["SOURCE_REAGENTS"] = "Reagents",
     ["SOURCE_TIMEWALKING"] = "Timewalking",
+    ["SOURCE_TIMEWALKING_ANY_EXPANSION"] = "any expansion",
     ["SOURCE_ENTRANCE"] = "Entrance",
     ["SOURCE_CAVE_ENTRANCE"] = "Cave Entrance",
     ["SOURCE_RECIPE_OUTPUT"] = "Recipe output",
