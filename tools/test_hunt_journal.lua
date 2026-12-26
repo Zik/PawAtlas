@@ -167,11 +167,35 @@ rejected("duplicate", 32491, now, false, true)
 local manual = assert(atlas.addHuntEntry(239828, now - 120, true, false))
 assert(manual.manual and manual.guid == units.player and not manual.spawn and entries()[12] == manual)
 units.player = "Player-1-A"
+local staleManual = manual
 loadJournal()
 manual = entries()[12]
 assert(manual.manual and manual.guid == "Player-1-B" and not manual.spawn, "a manual entry keeps its original author")
 rejected("duplicate", 239828, now - 110, true, false)
+local function rejectedUpdate(reason, ...)
+    local entry, errorCode = atlas.updateManualHuntEntry(...)
+    assert(not entry and errorCode == reason, "expected " .. reason)
+end
+do
+    local before, settingsRefreshes, automatic = refreshes, 0, entries()[1]
+    function atlas.refreshAccountSettings() settingsRefreshes = settingsRefreshes + 1 end
+    rejectedUpdate("missing", staleManual, 239828, now - 120, true, false)
+    rejectedUpdate("missing", automatic, 239828, now - 120, true, false)
+    rejectedUpdate("target", manual, 99999, now)
+    rejectedUpdate("time", manual, 239828, now + 1)
+    rejectedUpdate("modes", manual, 239828, now, "yes", true)
+    rejectedUpdate("duplicate", manual, 32491, now, false, true)
+    assert(refreshes == before and settingsRefreshes == 0 and entries()[12] == manual and manual.id == 239828
+        and manual.at == now - 120 and manual.warMode == true and manual.chromie == false)
+    assert(atlas.updateManualHuntEntry(manual, 239828, now - 120, true, false) == manual, "ignore the edited row")
+    assert(atlas.updateManualHuntEntry(manual, 148790, now, nil, true) == manual)
+    assert(refreshes == before + 2 and settingsRefreshes == 2 and #entries() == 12 and entries()[1] == manual)
+    assert(entries()[2] == automatic and manual.id == 148790 and manual.at == now and manual.chromie == true
+        and manual.warMode == nil and manual.guid == "Player-1-B" and not manual.spawn and manual.manual)
+    atlas.refreshAccountSettings = nil
+end
 assert(atlas.removeManualHuntEntry(manual) and not atlas.removeManualHuntEntry(manual) and #entries() == 11)
+rejectedUpdate("missing", manual, 239828, now - 120, true, false)
 units.player = secret
 local anonymous = assert(atlas.addHuntEntry(32491, now - 60))
 units.player = "Player-1-B"
@@ -292,6 +316,18 @@ finishTimers()
 assert(#entries() == 19, "logout and timer cannot double count the same spawn")
 
 local recent = entries()[1]
+do
+    -- A later automatic kill can coincide with an existing manual report.
+    MountAtlasAccountDB.huntJournal = {}
+    local report = assert(atlas.addHuntEntry(32491, now, false, true))
+    kill(units.player, 32491, 987)
+    assert(#entries() == 2 and not entries()[1].manual and entries()[2] == report)
+    assert(atlas.updateManualHuntEntry(report, 32491, now, false, true) == report,
+        "saving an unchanged report cannot introduce a duplicate")
+    rejected("duplicate", 32491, now, false, true)
+    assert(atlas.updateManualHuntEntry(report, 32491, now - 60, false, true))
+    rejectedUpdate("duplicate", report, 32491, now, false, true)
+end
 local saved = { true, "broken", { id = 32491, at = "today" }, { id = 32491, at = now, manual = true, warMode = 0 },
     { id = 32491, at = now + 1, manual = true }, { id = 32491, at = now, spawn = spawn(32630, 5) }, recent, recent }
 for i = 1, 510 do saved[1000 - i] = { id = 32491, at = now - i * 60, manual = true } end
@@ -325,6 +361,13 @@ do
         "midnight must not shift a selected date to the next day")
     assert(ui.huntEventTime(nil, "23:55", now + 86400, previous) == previous,
         "a selected date older than yesterday stays pinned")
+    local originalAt = previous + 41
+    assert(ui.huntEventTime(nil, "23:55", now + 86400, previous, originalAt) == originalAt,
+        "changing only the source or modes retains the original seconds and date")
+    assert(ui.huntEventTime(nil, "23:54", now + 86400, previous, originalAt) == previous - 60,
+        "a new clock time on an older entry stays on the original day")
+    assert(ui.huntEventTime("today", "23:55", now + 86400, now, originalAt) == previous + 86400,
+        "moving the event to another day must not reuse the previous timestamp")
     assert(ui.huntEventTime("today", "0005", now) == now - 37)
     assert(select(2, ui.huntEventTime("today", "00:06", now)) == "HUNT_ENTRY_FUTURE")
     assert(ui.huntEventTime("now", "", now) == now)
@@ -332,6 +375,8 @@ do
     ui.setHuntRealmTime(true)
     assert(ui.huntDate("%H:%M", previous) == "14:55" and ui.huntEventTime("today", "1455", now) == previous)
     ui.setHuntRealmTime(false)
+    assert(ui.huntEventTime(nil, date("%H:%M", originalAt), now, originalAt, originalAt) == originalAt,
+        "local-time editing preserves an unmodified instant")
     assert(ui.huntEventTime("yesterday", date("%H:%M", previous), now + 2 * 86400, previous) == previous)
     assert(ui.huntDate("%H:%M", previous) == date("%H:%M", previous) and latest.at == entries()[1].at)
     date, time, C_DateAndTime = oldDate, oldTime, oldCalendar
@@ -358,6 +403,12 @@ do
     rejected("limit", 3868, now - 300)
     loadJournal()
     assert(atlas.huntLimit() == 100 and #entries() == 100 and entries()[2].manual)
+    local oldest, previousLast = entries()[2], entries()[100]
+    assert(atlas.updateManualHuntEntry(oldest, 3868, now - 300) == oldest)
+    assert(#entries() == 100 and entries()[99] == previousLast and entries()[100] == oldest)
+    assert(atlas.huntSpawnTime(previousLast.spawn) == previousLast.at)
+    loadJournal()
+    assert(#entries() == 100 and entries()[100].manual and entries()[100].at == now - 300)
     local stats = { [265] = 18 }
     account.acquisitionAttempts = stats
     local before = refreshes
@@ -567,6 +618,10 @@ do
     fire("QUEST_TURNED_IN", 60977)
     assert(#entries() == 2 and entries()[1].id == 170833 and entries()[2].id == 170832,
         "preserve old kills and reports without inferring victory on login or opening the cache")
+    local legacy = entries()[1]
+    assert(atlas.updateManualHuntEntry(legacy, legacy.id, legacy.at, false, true) == legacy)
+    assert(legacy.id == 170833 and legacy.warMode == false and legacy.chromie,
+        "editing a legacy Council member must not turn a single kill into a victory")
     for id = 170832, 170835 do kill(units.player, id, 13) end
     kill(units.party1, 170835, 13)
     assert(#entries() == 2, "four members and a repeated credit are not a victory")
@@ -640,6 +695,8 @@ do
     assert(#entries() == 2 and entries()[1].at == other.at and victory.id == group.id
         and victory.at == creditAt and victory.warMode == false and victory.chromie == true,
         "recover the original victory time and modes and keep more recent saved rows")
+    assert(not victory.spawn)
+    rejectedUpdate("missing", victory, group.id, now)
     fire("QUEST_TURNED_IN", group.id)
     fire("PLAYER_LOGOUT")
     login()

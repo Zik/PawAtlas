@@ -4,6 +4,7 @@ local watched, repeatableFlags
 local retryLogin, nextRetry, scheduledSnapshot
 local pending = {}
 local scopeRequests = {}
+local repeatableRewards = atlas.repeatableMountRewards or {}
 
 function atlas.warbandQuestProgressEnabled()
     local settings = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.settings
@@ -126,6 +127,7 @@ end
 
 local function personalQuest(id)
     if not trackedQuest(id) then return false end
+    if repeatableRewards[id] then return true end
     if not atlas.questScopeReady(id) then return end
     local account = C_QuestLog and questBoolean(C_QuestLog.IsAccountQuest, id)
     if account then return false end
@@ -137,7 +139,16 @@ local function personalQuest(id)
     end
 end
 
+local function saveCompletion(character, id)
+    if type(character.completedMountQuests) ~= "table" then character.completedMountQuests = {} end
+    if character.completedMountQuests[id] == true then return end
+    character.completedMountQuests[id] = true
+    return true
+end
+
 local function observe(character, id, listedComplete)
+    -- Repeatable rewards are written only by QUEST_TURNED_IN, never by snapshots.
+    if repeatableRewards[id] then return end
     local completed = character.completedMountQuests
     local recorded = type(completed) == "table" and completed[id]
     local done = recorded or listedComplete or pending[id]
@@ -151,9 +162,7 @@ local function observe(character, id, listedComplete)
         if personal == nil then
             pending[id] = true -- Completion is known, but its scope is not.
         elseif personal and not recorded then
-            if type(completed) ~= "table" then completed = {}; character.completedMountQuests = completed end
-            completed[id] = true
-            return true
+            return saveCompletion(character, id)
         elseif not personal and recorded then
             completed[id] = nil
             return true
@@ -202,13 +211,11 @@ function atlas.refreshWarbandQuestProgress()
         local character = atlas.currentAttemptCharacter()
         if character then snapshot(character) end
         retryLogin = true
-        events:RegisterEvent("QUEST_TURNED_IN")
         events:RegisterEvent("QUEST_LOG_UPDATE")
         events:RegisterEvent("QUEST_DATA_LOAD_RESULT")
         events:RegisterEvent("PLAYER_LOGOUT")
     else
         retryLogin = nil
-        events:UnregisterEvent("QUEST_TURNED_IN")
         events:UnregisterEvent("QUEST_LOG_UPDATE")
         events:UnregisterEvent("QUEST_DATA_LOAD_RESULT")
         events:UnregisterEvent("PLAYER_LOGOUT")
@@ -217,11 +224,20 @@ function atlas.refreshWarbandQuestProgress()
 end
 
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
+events:RegisterEvent("QUEST_TURNED_IN")
 events:SetScript("OnEvent", function(_, event, id, reloading)
     if event == "PLAYER_ENTERING_WORLD" then
         if id or reloading then atlas.refreshWarbandQuestProgress() end
     elseif event == "QUEST_TURNED_IN" then
-        if (issecretvalue and issecretvalue(id)) or type(id) ~= "number" or not watched[id] then return end
+        if (issecretvalue and issecretvalue(id)) or type(id) ~= "number" then return end
+        if repeatableRewards[id] then
+            local character = atlas.currentAttemptCharacter()
+            if character and saveCompletion(character, id) and atlas.refreshOpenWarbandQuestNodes then
+                atlas.refreshOpenWarbandQuestNodes()
+            end
+            return
+        end
+        if not atlas.warbandQuestProgressEnabled() or not watched or not watched[id] then return end
         pending[id] = true
         local character = atlas.currentAttemptCharacter()
         if character then observe(character, id) end
@@ -274,22 +290,29 @@ local function accountCompleted(id)
         and atlas.questScopeReady(id) and questBoolean(C_QuestLog.IsRepeatableQuest, id) == false
 end
 
+local function playerGUID()
+    local guid = UnitGUID("player")
+    if not (issecretvalue and issecretvalue(guid)) and type(guid) == "string" and guid ~= "" then return guid end
+end
+
+function atlas.hasMountRewardTurnIn(id)
+    if not repeatableRewards[id] then return false end
+    local characters = type(MountAtlasAccountDB) == "table" and MountAtlasAccountDB.characters
+    local character = type(characters) == "table" and characters[playerGUID()]
+    local completed = type(character) == "table" and character.completedMountQuests
+    return type(completed) == "table" and completed[id] == true
+end
+
 local function personallyCompleted(id)
-    return personalQuest(id) and questBoolean(C_QuestLog.IsQuestFlaggedCompleted, id) == true
+    return atlas.hasMountRewardTurnIn(id) or personalQuest(id) and questBoolean(C_QuestLog.IsQuestFlaggedCompleted, id) == true
 end
 
 local function characterCompletedStep(character, step, all, player)
     if not player or character.name == "—" then return false end
-    -- QUEST_TURNED_IN can reach the saved snapshot before the live flag.
-    -- Only offline characters need a snapshot to establish their progress.
+    -- For ordinary quests the current character still needs a live flag.
     if character.guid == player then return matches(step, all, personallyCompleted) end
     local completed = MountAtlasAccountDB.characters[character.guid].completedMountQuests
     return type(completed) == "table" and matches(step, all, recorded, completed)
-end
-
-local function playerGUID()
-    local guid = UnitGUID("player")
-    if not (issecretvalue and issecretvalue(guid)) and type(guid) == "string" and guid ~= "" then return guid end
 end
 
 function atlas.guideQuestLinkState(id, observation)
@@ -346,6 +369,7 @@ end
 
 -- The live character flag can identify a finisher without recording anything, even for repeatable quests.
 local function livePersonalCompletion(id)
+    if atlas.hasMountRewardTurnIn(id) then return true end
     return C_QuestLog and atlas.questScopeReady(id) and questBoolean(C_QuestLog.IsAccountQuest, id) == false
         and questBoolean(C_QuestLog.IsQuestFlaggedCompleted, id) == true
 end

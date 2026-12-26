@@ -239,18 +239,6 @@ function atlas.setExpeditionPinned(value)
     if atlas.refreshExpeditionPinSetting then atlas.refreshExpeditionPinSetting(pinned) end
 end
 
-local function openTarget(mount)
-    if not mount.planRoute then
-        local points = atlas.mountLocations(mount)
-        local point = #points == 1 and points[1]
-        if point and type(point.map) == "number" and type(point.x) == "number" and type(point.y) == "number"
-            and point.x >= 0 and point.x <= 1 and point.y >= 0 and point.y <= 1 then
-            return atlas.openSource({}, point)
-        end
-    end
-    if not atlas.openMountCard(mount.id, mount.planRoute) then return L("UI_NO_DATA") end
-end
-
 local function alternateRewardSummary(mount, stages, stageKey)
     local progress, label
     if stageKey == stages.reward.key then
@@ -274,6 +262,23 @@ local function alternateRewardSummary(mount, stages, stageKey)
     end
 end
 
+-- A plan row has no selected card tab. Only show a conditional guarantee
+-- when the source is unambiguous and the card confirms the final reward.
+local function conditionalSummary(mount, attempts)
+    local choices = atlas.mountSourceChoices(mount)
+    if #choices ~= 1 then return end
+    local choice = choices[1]
+    local route = choice.classification
+    if route.state ~= "current" or route.requirement then return end
+    local view = choice.view or mount
+    local reward = not choice.vendor and view.sourceRequirements and view.sourceRequirements.guarantee
+        or atlas.questChainGuaranteedReward(choice) or atlas.sourceGuaranteedReward(mount, choice)
+    if not reward then return end
+    local condition = atlas.sourcePointCondition(reward)
+    return { perAttempt = 1, attempts = attempts,
+        condition = condition and atlas.covenantLabels(condition) or L("UI_SOURCE_REQUIREMENTS_HINT") }
+end
+
 function atlas.planTargetSummary(mount, stageKey)
     if mount.planRoute then
         local route = mount.planRouteData
@@ -289,7 +294,11 @@ function atlas.planTargetSummary(mount, stageKey)
         end
         return progress
     end
-    if mount.unavailable or mount.availability or mount.trackingCompatible == false then return end
+    if mount.unavailable or mount.trackingCompatible == false then return end
+    if mount.availability then
+        if mount.availability.state == "available" then return conditionalSummary(mount) end
+        return
+    end
     if atlas.islandSalvageMounts and atlas.islandSalvageMounts[mount.id] then
         local attempts, cumulative, perAttempt = atlas.islandExpeditionProgress(mount)
         return { attempts = attempts, cumulative = cumulative, perAttempt = perAttempt }
@@ -298,8 +307,8 @@ function atlas.planTargetSummary(mount, stageKey)
     local stages = atlas.attemptStages and atlas.attemptStages[mount.id]
     if stages and stages.alternateReward then return alternateRewardSummary(mount, stages, stageKey) end
     local vendor = mount.kind == "Торговец" and not atlas.verifiedRewardDropRoute(mount)
-    if vendor then return end
-    local perAttempt, cumulative, attempts = atlas.dropProbability(mount)
+    local perAttempt, cumulative, attempts
+    if not vendor then perAttempt, cumulative, attempts = atlas.dropProbability(mount) end
     local reward = atlas.guaranteedRewards and atlas.guaranteedRewards[mount.id]
     local condition = reward and atlas.sourcePointCondition(reward)
     if condition then condition = atlas.covenantLabels(condition) end
@@ -313,6 +322,7 @@ function atlas.planTargetSummary(mount, stageKey)
             rewardCondition = condition,
         }
     end
+    if vendor then return conditionalSummary(mount) end
     if reward then return { perAttempt = 1, condition = condition } end
     if attempts == nil and perAttempt == nil and atlas.rewardChanceEligible(mount) then
         local progress = atlas.rewardAttemptProgress(mount)
@@ -320,6 +330,10 @@ function atlas.planTargetSummary(mount, stageKey)
         elseif atlas.usesKillAPI(mount) or (not mount.journalOnly and (mount.npcs or mount.encounter)) then
             attempts = atlas.kills(mount)
         end
+    end
+    if perAttempt == nil then
+        local guaranteed = conditionalSummary(mount, attempts)
+        if guaranteed then return guaranteed end
     end
     if attempts ~= nil or perAttempt ~= nil then
         return { attempts = attempts, perAttempt = perAttempt, cumulative = cumulative }
@@ -535,9 +549,11 @@ function atlas.createExpeditionWindow(name, onTargetClick)
         row:SetScript("OnClick", function(self)
             if not self.item then return end
             if onTargetClick then onTargetClick(frame, self.item); return end
-            local feedback = openTarget(self.item)
-            self.feedback = type(feedback) == "string" and feedback or nil
-            if self.feedback then showRowTooltip(self) end
+            self.feedback = nil
+            if not atlas.openMountCard(self.item.id, self.item.planRoute) then
+                self.feedback = L("UI_NO_DATA")
+                showRowTooltip(self)
+            end
         end)
         local icon, _, iconSlot = ui.itemIcon(row, 5, 5, 34)
         row.icon = icon

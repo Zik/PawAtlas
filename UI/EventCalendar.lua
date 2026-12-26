@@ -50,6 +50,16 @@ function ui.calendarArtwork(button, size)
     return art
 end
 
+local amber = { 1, .72, .24 }
+local function timeLeft(seconds)
+    local hours = math.floor(seconds / 3600)
+    if hours >= 24 then return L("UI_EVENT_DAYS_HOURS", math.floor(hours / 24), hours % 24) end
+    local minutes = math.floor(seconds / 60) % 60
+    if hours > 0 then return L("UI_EVENT_HOURS_MINUTES", hours, minutes) end
+    if minutes > 0 then return L("SOURCE_MINUTES_SHORT", minutes) end
+    return L("UI_SECONDS_SHORT", math.ceil(seconds))
+end
+
 function ui.eventCalendar(parent, onClick)
     local calendar = ui.place(CreateFrame("Button", nil, parent), parent, 24, 15, 43, 43)
     local glow = calendar:CreateTexture(nil, "BACKGROUND")
@@ -68,10 +78,18 @@ function ui.eventCalendar(parent, onClick)
     art:SetAlpha(.9)
     calendar:RegisterForClicks("LeftButtonUp")
     local function tooltip(self)
-        local names, ready = atlas.activeAtlasEvents()
+        local names, ready, _, remaining = atlas.activeAtlasEvents()
         GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
         ui.tooltipTitle(L("UI_ACTIVE_EVENTS"), 1, .80, .42)
-        for _, name in ipairs(names) do ui.tooltipLine(name, .94, .94, .89) end
+        for _, name in ipairs(names) do
+            local seconds = remaining[name]
+            if seconds then
+                GameTooltip:AddDoubleLine(ui.safeText(name), timeLeft(seconds), .94, .94, .89,
+                    unpack(seconds < 86400 and amber or ui.mint))
+            else
+                ui.tooltipLine(name, .94, .94, .89)
+            end
+        end
         if #names == 0 then
             ui.tooltipLine(L(ready and "UI_NO_ACTIVE_EVENTS" or "UI_WAITING_FOR_EVENT_DATA"), .74, .77, .77)
         end

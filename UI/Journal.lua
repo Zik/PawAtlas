@@ -3272,7 +3272,7 @@ local function refreshSources(collected, choices)
     summary:setIcon("kind", glyph)
     summary.kind.hitbox:updateBounds(true)
     local status = summary.status
-    local unavailable = historical or route.state == "unavailable" or route.stock == "outOfRotation"
+    local unavailable = atlas.unavailableRoute(route)
     summary:setIcon("status", collected and "ObjectiveComplete" or unavailable and "Settings\\locked" or "Bookmark")
     status.icon:SetDesaturated(not collected and not unavailable)
     if collected then
@@ -3732,6 +3732,7 @@ local lastKey, lastFilter, lastSourceFilter, lastSourceSubtype, lastFrequency, l
 local lastCollection
 function catalog:matchesCollection(id)
     if shared and shared.byID[id] ~= true then return false end
+    if self.unavailable and self.unavailable[id] then return false end
     if activeFilter == 1 then return true end
     local owned = atlas.collection and atlas.collection.byID[id]
     return owned == (activeFilter == 2 or activeFilter == 4)
@@ -3831,7 +3832,7 @@ refresh = function(preferredMount)
     local matches, wanted, keep = ordered, preferredMount or selected, false
     if wanted == catalog.loadingPreview and not preferredMount and not catalog.revealAfterLoading then wanted = nil end
     catalog.loadingPreview = nil
-    if not shared and not favoritesOnly and activeFilter == 1 and allSources and searchQuery.key == "" and not catalog.activeEventMounts then
+    if not shared and not catalog.unavailable and not favoritesOnly and activeFilter == 1 and allSources and searchQuery.key == "" and not catalog.activeEventMounts then
         keep = wanted and atlas.mountByID(wanted.id) == wanted
     else
         matches = {}
@@ -3864,6 +3865,10 @@ refresh = function(preferredMount)
     catalog.loadingLabel:SetShown(preparing == true)
     showEmpty(n == 0 and not preparing and not collectionStatus:IsShown())
     found:SetText((preparing or collectionStatus:IsShown()) and "" or tostring(n))
+    -- A direct link from the tree or a plan can still open a hidden card.
+    if wanted and catalog.unavailable and catalog.unavailable[wanted.id]
+        and (wanted == preferredMount or wanted == catalog.revealAfterLoading
+            or (wanted == selected and not filtersChanged and not catalog.selectedIndex)) then keep = true end
     selectMount(keep and wanted or matches[1], queryChanged)
     if catalog.revealAfterLoading then
         if selected == catalog.revealAfterLoading then catalog:reveal(selected) end
@@ -3911,9 +3916,11 @@ local function openCatalogMount(mount, route, itemFilter)
     expansionFilter = nil
     search:setFilter(itemFilter and itemFilter.name or "", itemFilter and itemFilter.mounts)
     if frame:IsShown() then frame:Raise() end
+    if mount and not frame:IsShown() then catalog.revealAfterLoading = mount end
     showPage(false, mount)
     if mount then
-        if catalog.loading then catalog.revealAfterLoading = mount else catalog:reveal(mount) end
+        catalog.revealAfterLoading = catalog.loading and mount or nil
+        if not catalog.loading then catalog:reveal(mount) end
     else search:SetFocus() end
 end
 
@@ -4036,7 +4043,15 @@ local function windowSettings(write)
     return type(saved) == "table" and saved or {}
 end
 function atlas.refreshCollectionCounter()
-    collectionBadge:updateCollection(atlas.collection, windowSettings().characterMountCount == true, shared)
+    local prefs, collection = windowSettings(), atlas.collection
+    local snapshot = not shared and prefs.hideUnavailableMounts and collection or nil
+    if catalog.unavailableSnapshot ~= snapshot or catalog.unavailableRevision ~= atlas.journalSourceRevision then
+        catalog.unavailableSnapshot, catalog.unavailableRevision = snapshot, atlas.journalSourceRevision
+        catalog.unavailable = snapshot and atlas.hiddenUnavailableMounts(snapshot) or nil
+        catalog.needsRefresh = true
+    end
+    collectionBadge:updateCollection(collection, prefs.characterMountCount == true, shared,
+        catalog.unavailable and catalog.unavailable.count)
 end
 do
     local apply = ui.journalHeader(frame, guide, collectionBadge, catalog.calendar,
@@ -4098,8 +4113,10 @@ function atlas.onCatalogAttemptsChanged()
 end
 function atlas.refreshSourceRoutes()
     sourceMenu.categories = nil
+    catalog.unavailableRevision = nil
     catalog.needsRefresh = true
-    if page:IsVisible() then refresh() end
+    if page:IsVisible() then refresh()
+    elseif frame:IsShown() then atlas.refreshCollectionCounter() end
 end
 frame:RegisterEvent("DISPLAY_SIZE_CHANGED")
 frame:RegisterEvent("UI_SCALE_CHANGED")

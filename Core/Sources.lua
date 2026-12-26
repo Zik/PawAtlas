@@ -11,6 +11,19 @@ local function perksMount(item)
     return perksNumber(item) and item > 0 and C_MountJournal and C_MountJournal.GetMountFromItem
         and C_MountJournal.GetMountFromItem(item) or nil
 end
+-- A missing mount ID is normal for cosmetics. An unclassified item, however,
+-- cannot prove that a mount is absent from the current rotation.
+local function unresolvedPerksItem(cache, item)
+    if not perksNumber(item) or item == 0 then return true end
+    local misc = Enum and Enum.ItemMiscellaneousSubclass
+    if misc and Enum.ItemClass and C_Item and C_Item.GetItemInfoInstant then
+        local _, _, _, _, _, class, subclass = C_Item.GetItemInfoInstant(item)
+        if perksNumber(class) and (class ~= Enum.ItemClass.Miscellaneous
+            or (perksNumber(subclass) and subclass ~= misc.Mount)) then return false end
+    end
+    cache.pendingItems[item] = true
+    return true
+end
 local function refreshPerksTooltip()
     local owner = GameTooltip and GameTooltip.GetOwner and GameTooltip:GetOwner()
     if owner and owner.atlasTradingPostSource and owner:IsVisible() then
@@ -26,20 +39,25 @@ local function invalidatePerks()
     clearPerks()
     refreshPerksTooltip()
     if atlas.refreshSourceRoutes then atlas.refreshSourceRoutes() end
+    if atlas.queueExpeditionStatsRefresh then atlas.queueExpeditionStatsRefresh() end
+    if atlas.queuePlanBrokerStatsRefresh then atlas.queuePlanBrokerStatsRefresh() end
 end
 local function perksSnapshot()
     local now = GetTime()
     if perksCache and (not perksCache.expires or now < perksCache.expires) then return perksCache end
     if perksCache then clearPerks() end
-    local cache = { offers = {}, bonuses = {}, loaded = false }
+    local cache = { offers = {}, bonuses = {}, pendingItems = {}, loaded = false }
     local api = C_PerksProgram
     local function offer(info, frozen)
         if type(info) ~= "table" or info.purchased then return end
         local id = perksNumber(info.mountID) and info.mountID > 0 and info.mountID or perksMount(info.itemID)
-        if not perksNumber(id) or id <= 0 then return end
+        if not perksNumber(id) or id <= 0 then
+            if unresolvedPerksItem(cache, info.itemID) then cache.loaded = false end
+            return
+        end
         local expires
         if not frozen and not info.doesNotExpire then
-            if not perksNumber(info.timeRemaining) then return end
+            if not perksNumber(info.timeRemaining) then cache.loaded = false; return end
             -- Blizzard treats zero as non-expiring for a current vendor row.
             if info.timeRemaining > 0 then
                 expires = now + info.timeRemaining
@@ -68,7 +86,11 @@ local function perksSnapshot()
         cache.expires = math.min(cache.expires or expires, expires)
         for _, threshold in ipairs(activities.thresholds or {}) do
             local id = perksMount(threshold.itemReward)
-            if perksNumber(id) and id > 0 then cache.bonuses[id] = { bonus = true, expires = expires } end
+            if perksNumber(id) and id > 0 then
+                cache.bonuses[id] = { bonus = true, expires = expires }
+            elseif perksNumber(threshold.itemReward) and threshold.itemReward > 0 and unresolvedPerksItem(cache, threshold.itemReward) then
+                cache.activitiesLoaded = false
+            end
         end
     end
     perksCache = cache
@@ -342,6 +364,7 @@ local function observedQuest(getter, id, cache)
 end
 
 local function personalQuestCompleted(id, observation)
+    if atlas.hasMountRewardTurnIn and atlas.hasMountRewardTurnIn(id) then return true end
     local log = C_QuestLog
     local done = observedQuest(log and log.IsQuestFlaggedCompleted, id, observation and observation.character)
     if done == true and log.IsAccountQuest then
@@ -2157,6 +2180,41 @@ function atlas.mountSourceChoices(mount)
     return classifySourceChoices(mount, choices)
 end
 
+function atlas.unavailableRoute(route)
+    return route.state == "historical" or route.state == "unavailable" or route.stock == "outOfRotation"
+end
+
+local function allRoutesUnavailable(mount)
+    -- Only these sources can carry a closed status. Avoid building every card
+    -- just to filter the catalog, and keep independently tradable mounts.
+    if not (mount.unavailable or mount.sourceReview and mount.sourceReview.promotionEnded
+        or mount.kind == "Торговая лавка" or mount.sourceKind == "Торговая лавка") then return false end
+    if atlas.auctionHouseItem(mount) then return false end
+    -- A bag check cannot rule out retired currency in a bank or on another character.
+    local archive = atlas.legacyPurchaseArchives and atlas.legacyPurchaseArchives[mount.id]
+    if archive and archive.spell == mount.spell then return false end
+    local closed = false
+    for _, choice in ipairs(atlas.mountSourceChoices(mount)) do
+        local route = choice.classification
+        if not route.requirement then
+            if not atlas.unavailableRoute(route) then return false end
+            closed = true
+        end
+    end
+    return closed
+end
+
+function atlas.hiddenUnavailableMounts(collection)
+    local hidden = { count = 0 }
+    for _, mount in ipairs(atlas.mounts) do
+        if collection.byID[mount.id] == false and allRoutesUnavailable(mount) then
+            hidden[mount.id] = true
+            hidden.count = hidden.count + 1
+        end
+    end
+    return hidden
+end
+
 -- Only source keys are needed by the filter. Leave card tabs, waypoints and prices to the selected card.
 function atlas.catalogSourceCategories(mount)
     local available = {}
@@ -2186,7 +2244,12 @@ do
         "PERKS_PROGRAM_PURCHASE_SUCCESS", "PERKS_PROGRAM_REFUND_SUCCESS", "PERKS_ACTIVITIES_UPDATED" }) do
         events:RegisterEvent(event)
     end
-    events:SetScript("OnEvent", invalidatePerks)
+    events:RegisterEvent("ITEM_DATA_LOAD_RESULT")
+    events:SetScript("OnEvent", function(_, event, id, success)
+        if event == "ITEM_DATA_LOAD_RESULT" and (not perksCache or not perksNumber(id)
+            or not perksCache.pendingItems[id] or (issecretvalue and issecretvalue(success)) or not success) then return end
+        invalidatePerks()
+    end)
 end
 
 -- Navigation enriches known sources without changing drop/quest classification

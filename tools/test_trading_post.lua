@@ -5,7 +5,7 @@ local activeTimer, routeRefreshes = nil, 0
 local ids, offers, frozen, activities = {}, {}, nil, nil
 function GetTime() return now end
 function CreateFrame()
-    return { RegisterEvent = function() end,
+    return { RegisterEvent = function(_, event) events[event] = true end,
         SetScript = function(_, _, callback) events.callback = callback end }
 end
 C_Timer = { NewTimer = function(delay, callback)
@@ -25,6 +25,11 @@ C_PerksProgram = {
 }
 C_PerksActivities = { GetPerksActivitiesInfo = function() return activities end }
 C_MountJournal = { GetMountFromItem = function(id) if id == 777 then return 3142 end end }
+Enum = { ItemClass = { Miscellaneous = 15 }, ItemMiscellaneousSubclass = { Mount = 5 } }
+C_Item = { GetItemInfoInstant = function(id)
+    if id == 888 then return id, nil, nil, nil, nil, 4, 1 end -- known non-mount
+    if id == 999 then return id, nil, nil, nil, nil, 15, 5 end -- unresolved mount
+end }
 local atlas = { legacySourceDetails = function(mount) if mount.id == 371 then return { tradingPost = true } end end }
 function atlas.refreshSourceRoutes() routeRefreshes = routeRefreshes + 1 end
 dofile("tools/test_locale_fixture.lua")(atlas)
@@ -94,6 +99,38 @@ equal(atlas.tradingPostOffer({ id = 2696 }), nil, "Purchase invalidation")
 offers[1].purchased = false
 events.callback(nil, "PERKS_PROGRAM_REFUND_SUCCESS")
 equal(atlas.tradingPostOffer({ id = 2696 }).price, 500, "Refund restores offer")
+
+local tracked = { id = 2696, kind = "Торговая лавка" }
+offers[1].timeRemaining = nil
+refresh()
+equal(atlas.tradingPostOffer(tracked).unknown, true, "Missing timer cannot establish absence")
+offers[1] = { itemID = 999, timeRemaining = 60 }
+refresh()
+equal(atlas.tradingPostOffer(tracked).unknown, true, "Unresolved vendor mount remains possible")
+local brokerUpdates, trackerUpdates = 0, 0
+function atlas.queuePlanBrokerStatsRefresh() brokerUpdates = brokerUpdates + 1 end
+function atlas.queueExpeditionStatsRefresh() trackerUpdates = trackerUpdates + 1 end
+local resolve = C_MountJournal.GetMountFromItem
+C_MountJournal.GetMountFromItem = function(item) return item == 999 and tracked.id or resolve(item) end
+local previousCalls = calls
+assert(events.ITEM_DATA_LOAD_RESULT, "subscribe to pending item resolutions")
+events.callback(nil, "ITEM_DATA_LOAD_RESULT", 888, true)
+events.callback(nil, "ITEM_DATA_LOAD_RESULT", 999, false)
+assert(atlas.tradingPostOffer(tracked).unknown and calls == previousCalls, "ignore unrelated or failed loads")
+events.callback(nil, "ITEM_DATA_LOAD_RESULT", 999, true)
+equal(atlas.tradingPostOffer(tracked).frozen, false, "item data resolves an offer without reopening the Trading Post")
+equal(trackerUpdates, 1, "the tracker receives the new availability")
+equal(brokerUpdates, 1, "the broker receives the new availability")
+C_MountJournal.GetMountFromItem = resolve
+offers[1].itemID = 888
+activities.thresholds[2].itemReward = 999
+refresh()
+equal(atlas.tradingPostOffer(tracked).unknown, true, "Unresolved bonus mount remains possible")
+activities.thresholds[2].itemReward = 888
+refresh()
+equal(atlas.tradingPostOffer(tracked), nil, "Known non-mount does not block a complete rotation")
+equal(trackerUpdates, 3, "rotation changes clear outdated percentages in the tracker")
+equal(brokerUpdates, 3, "rotation changes clear outdated percentages in the broker")
 
 activities.secondsRemaining = 0
 offers[1] = nil

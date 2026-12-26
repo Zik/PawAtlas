@@ -7937,4 +7937,58 @@ do
     probe.refreshWarbandQuestProgress()
     for _, callback in ipairs(deferred) do callback() end
     assert(not account.characters.Cold.completedMountQuests[71196], "queued snapshots respect opt-out")
+
+    -- Ku'ma offers the mount again immediately, so the live flag can remain false.
+    local catalog = withLocale({ questMountRewards = {} })
+    assert(loadfile("Data/JournalData.lua"))("PawAtlas", catalog)
+    assert(loadfile("Data/QuestSources.lua"))("PawAtlas", catalog)
+    local reward = catalog.questMountRewards[537]
+    local id = reward.quests[1].id
+    equal(id, 32617, "Bone-White Primal Raptor turn-in")
+    equal(reward.quests[1].item, 94290, "Ku'ma awards the reins")
+    probe.questMountRewards[537] = reward
+    probe.repeatableMountRewards = catalog.repeatableMountRewards
+    env.C_QuestLog.IsRepeatableQuest = function(q) return q == id or q == repeatable end
+    env.C_MountJournal = { GetMountInfoByID = function() return "Raptor", reward.spell, 0, nil, nil, nil, nil, nil, nil, nil, true end }
+    setfenv(assert(loadfile("Core/Sources.lua")), env)("PawAtlas", probe)
+    local view = probe.questProgressGuide({ id = 537, spell = reward.spell }, reward)
+    local section = view.sections[1]
+    local function raptorProgress(expected)
+        local done, total = probe.questRewardChainProgress(reward, probe.questRewardProgressSteps(reward))
+        equal(total, 1, "one turn-in on the card")
+        equal(done, expected, "character-specific turn-in count")
+        equal(probe.progressGuideSectionCompleted(section, {}, true), expected == 1, "quest node agrees with card")
+    end
+    current, personal, warband = "B", {}, { [id] = true }
+    account.characters.B.hidden = nil
+    loadObserver()
+    event("PLAYER_ENTERING_WORLD", true, false)
+    raptorProgress(0)
+    event("QUEST_TURNED_IN", repeatable)
+    event("QUEST_TURNED_IN", 85460)
+    event("QUEST_TURNED_IN", id)
+    event("QUEST_TURNED_IN", id)
+    raptorProgress(1)
+    equal(markText(section, true), named(warrior), "personal turn-in works with warband hints off")
+    assert(not account.characters.B.completedMountQuests[repeatable] and not account.characters.B.completedMountQuests[85460])
+    account.settings.showWarbandQuestProgress = true
+    probe.refreshWarbandQuestProgress()
+    event("PLAYER_LOGOUT")
+    loadObserver()
+    event("PLAYER_ENTERING_WORLD", false, true)
+    raptorProgress(1)
+    nodeState(section, true, true, false)
+    current = "A"
+    event("PLAYER_ENTERING_WORLD", true, false)
+    raptorProgress(0)
+    nodeState(section, false, false, true)
+    equal(markText(section, false), named(warrior), "only the character who turned it in is listed")
+    equal(probe.warbandQuestChainText(view), "Ближе всего: B — 1/1", "the offline quest finisher leads the chain")
+    personal[id] = true
+    event("PLAYER_LOGOUT")
+    personal[id] = false
+    raptorProgress(0)
+    event("QUEST_TURNED_IN", id)
+    raptorProgress(1)
+    nodeState(section, true, true, false)
 end

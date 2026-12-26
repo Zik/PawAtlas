@@ -35,6 +35,7 @@ local env = setmetatable({
     InCombatLockdown = function() return inCombat end,
 }, { __index = _G })
 setfenv(assert(loadfile("UI/ExpeditionTracker.lua")), env)("PawAtlas", atlas)
+local createWindow = atlas.createExpeditionWindow
 function atlas.createExpeditionWindow() return tracker end
 function atlas.updateExpeditionAutoHeight() end
 
@@ -90,3 +91,70 @@ fire("PLAYER_ENTERING_WORLD")
 assert(not tracker:IsShown(), "automatic visibility never enables the tracker")
 
 print("PawAtlas expedition visibility passed: combat, scoped instances, queued refresh and disabled tracker")
+
+do
+    local function noop() end
+    local function widget()
+        return {
+            GetWidth = function() return 400 end, GetFrameLevel = function() return 1 end,
+            SetScript = function(self, key, fn) self[key] = fn end,
+            GetHighlightTexture = widget, CreateTexture = widget,
+            Hide = noop, SetAlpha = noop, SetSize = noop, SetWidth = noop, SetPoint = noop,
+            SetAllPoints = noop, ClearAllPoints = noop, SetFrameStrata = noop, SetFrameLevel = noop,
+            SetClampedToScreen = noop, SetMovable = noop, SetResizable = noop, SetShown = noop,
+            SetDrawLayer = noop, SetColorTexture = noop, SetRotation = noop, SetMaxLines = noop,
+            SetWordWrap = noop, SetJustifyH = noop, GetTexture = noop, SetHighlightTexture = noop,
+            EnableMouse = noop, RegisterForClicks = noop, RegisterForDrag = noop, HookScript = noop,
+        }
+    end
+    env.CreateFrame = widget
+    local ui = atlas.ui
+    ui.captureWindowMouse, ui.journalPanel, ui.setIcon = noop, noop, noop
+    ui.muted, ui.fill, ui.brandIcon, ui.icon, ui.text = {}, widget, widget, widget, widget
+    ui.itemIcon = function() return widget(), nil, widget() end
+    ui.place = function(frame) return frame end
+    ui.scrollingList = function() return { rows = { widget() }, resizeViewport = noop } end
+    local id, route, pinned
+    function atlas.openMountCard(target, selected) id, route = target, selected; return true end
+    function atlas.mountLocations() return { { map = 2395, x = .349, y = .654 } } end
+    function atlas.openSource() error("a tracker click must never place a waypoint") end
+    local row = createWindow("Tracker").list.rows[1]
+    row.item = { id = 2964 }
+    row:OnClick()
+    assert(id == 2964 and route == nil and not row.feedback)
+    row.item = { id = 1943, planRoute = "anniversary" }
+    row:OnClick()
+    assert(id == 1943 and route == "anniversary")
+    local picker = createWindow("Broker", function(_, mount) pinned = mount.id end).list.rows[1]
+    picker.item = { id = 2964 }
+    picker:OnClick()
+    assert(pinned == 2964 and id == 1943, "the broker still selects a target without opening the card")
+end
+
+do
+    local mount = { id = 2964, kind = "Добыча" }
+    local source = { classification = { state = "current" } }
+    local choices, item, chance = { source }
+    function atlas.mountSourceChoices() return choices end
+    function atlas.sourceGuaranteedReward() return { method = "completion" } end
+    function atlas.questChainGuaranteedReward() end
+    function atlas.sourcePointCondition() end
+    function atlas.verifiedRewardDropRoute() end
+    function atlas.rewardChanceEligible() return false end
+    function atlas.itemAttemptProgress() return item end
+    function atlas.dropProbability() return chance end
+    local stats = atlas.planTargetSummary(mount)
+    assert(stats.perAttempt == 1 and stats.condition and not stats.attempts)
+    source.classification.state = "unknown"
+    assert(not atlas.planTargetSummary(mount))
+    source.classification.state = "current"
+    choices[2] = {}
+    assert(not atlas.planTargetSummary(mount), "no guarantee copied across alternative sources")
+    choices[2], chance = nil, .03
+    assert(atlas.planTargetSummary(mount).perAttempt == .03, "keep the actual drop rate")
+    mount.kind, chance = "Торговец", nil
+    assert(atlas.planTargetSummary(mount).perAttempt == 1)
+    item = { collected = 8, required = 100 }
+    stats = atlas.planTargetSummary(mount)
+    assert(stats.collected == 8 and stats.required == 100 and not stats.perAttempt, "collection progress comes first")
+end

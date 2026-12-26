@@ -167,7 +167,7 @@ local function showDetails(item)
     end
     if entry.manual then
         GameTooltip:AddLine(" ")
-        ui.tooltipLine(L("HUNT_REMOVE_HINT"), unpack(ui.muted))
+        ui.tooltipLine(L("HUNT_EDIT_HINT"), unpack(ui.muted))
     end
 end
 
@@ -539,19 +539,21 @@ local function makeJournal(frame)
         self:setActive(currentOnly)
         list:resetScroll()
     end)
-    ui.action(panel, 706, 69, 206, 34, "HUNT_ADD", "Plus", function()
+    local function openEntryForm(entry)
         search:ClearFocus()
         if not form then
-            form = atlas.makeHuntEntry(panel, function(saved)
-                -- Insertion already refreshed the journal. Clearing an active
-                -- filter triggers its own refresh before we reveal the row.
-                if search:GetText() ~= "" then search:SetText("") end
+            form = atlas.makeHuntEntry(panel, function(saved, edited)
+                -- The journal already refreshed. Keep any search when editing.
+                if not edited and search:GetText() ~= "" then search:SetText("") end
                 for _, item in ipairs(list.items) do
                     if item.entry == saved then list:reveal(item); break end
                 end
             end)
         end
-        form:open()
+        form:open(entry)
+    end
+    ui.action(panel, 706, 69, 206, 34, "HUNT_ADD", "Plus", function()
+        openEntryForm()
     end, true, true)
     local header = ui.place(CreateFrame("Frame", nil, panel), panel, 24, 116, 880, 32)
     ui.fill(header, 0, 0, 880, 32, ui.panel)
@@ -593,8 +595,9 @@ local function makeJournal(frame)
             if not item or not item.entry then return end
             local entry, target = item.entry, item.target
             if button == "RightButton" then
-                if entry.manual then
+                if entry.manual == true then
                     MenuUtil.CreateContextMenu(self, function(_, menu)
+                        menu:CreateButton(L("HUNT_EDIT"), function() openEntryForm(entry) end)
                         menu:CreateButton(L("HUNT_REMOVE"), function() atlas.removeManualHuntEntry(entry) end)
                     end)
                 end

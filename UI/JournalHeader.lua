@@ -9,7 +9,7 @@ function ui.bindCollectionCounter(badge, count, label)
         return target
     end
     local progress, share = centeredTarget(count), centeredTarget(label)
-    local collection
+    local collection, showCharacterHidden, hiddenUnavailable
     local function onClick()
         if collection and IsShiftKeyDown() then atlas.shareCollectionLink() end
     end
@@ -26,7 +26,8 @@ function ui.bindCollectionCounter(badge, count, label)
             end
             line("UI_COLLECTION_WARBAND", collection.collected, ui.mint)
             line("UI_COLLECTION_CHARACTER", collection.characterCollected, ui.gold)
-            line("UI_COLLECTION_HIDDEN", collection.hiddenCollected, ui.muted)
+            if showCharacterHidden then line("UI_COLLECTION_HIDDEN", collection.hiddenCollected, ui.muted) end
+            if hiddenUnavailable then line("UI_COLLECTION_UNAVAILABLE", hiddenUnavailable, ui.muted) end
         end
         ui.showTooltip(self)
         ui.journalShareHint:showFor(self)
@@ -41,15 +42,16 @@ function ui.bindCollectionCounter(badge, count, label)
         target:SetScript("OnLeave", hide)
         target:SetScript("OnHide", hide)
     end
-    function badge:updateCollection(snapshot, characterOnly, shared)
+    function badge:updateCollection(snapshot, characterOnly, shared, unavailableCount)
         collection = not shared and snapshot or nil
+        showCharacterHidden, hiddenUnavailable = characterOnly, unavailableCount
         if shared then
             self:setProgress(not shared.status and shared.collected or nil, #atlas.mounts)
         elseif not collection then
             self:setProgress()
         else
-            -- The catalog is the same in both modes. Only the collected count changes.
-            self:setProgress(characterOnly and collection.characterCollected or collection.collected, collection.total)
+            self:setProgress(characterOnly and collection.characterCollected or collection.collected,
+                collection.total - (hiddenUnavailable or 0))
         end
         progress:updateBounds(collection ~= nil)
         share:updateBounds(collection ~= nil)

@@ -3,6 +3,12 @@ local _, atlas = ...
 -- Reference names are bilingual. A partial third translation uses English game fallbacks.
 local useEnglishNames = atlas.getLocale() ~= "ruRU" and atlas.getLocale() ~= "enUS"
 
+-- Blizzard Game Data: is_repeatable with a direct mount reward. Only a
+-- personal turn-in proves this milestone, never a recurring loot/reset flag.
+atlas.repeatableMountRewards = {
+    [32617] = true, -- Bone-White Primal Raptor (mount 537, item 94290)
+}
+
 -- Blizzard UiMap child/parent pairs, and the journal's named Ardenweald subzone.
 atlas.sourceAddressParts = {
     { parent = "Остров Дорн", englishParent = "Isle of Dorn", child = "Дорногал", englishChild = "Dornogal",

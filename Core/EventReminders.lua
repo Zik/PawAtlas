@@ -218,6 +218,16 @@ local function calendarTime(value)
     local day = calendarDay(value)
     if day and number(value.hour) and number(value.minute) then return (day * 24 + value.hour) * 60 + value.minute end
 end
+local function currentMinute()
+    return C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime and calendarTime(C_DateAndTime.GetCurrentCalendarTime())
+end
+local function activeAt(event, now)
+    return event and now and event.start <= now and now < event.finish
+end
+local function currentSecond()
+    local serverTime = GetServerTime and GetServerTime()
+    return number(serverTime) and serverTime % 60 or 0
+end
 local seasonStartDay = season and calendarDay(season.firstWeekStart)
 local function seasonMatches(group, start)
     if not seasonStartDay then return false end
@@ -232,27 +242,28 @@ end
 
 function atlas.activeMountHoliday(mount)
     if not calendarEvents or not mount or not readable(mount.spell) then return end
+    local now = currentMinute()
     local rule = sources[mount.id]
     if rule and mount.spell == rule.spell then
         if seasonGroup and seasonGroup.mounts[mount.id] then
             local event = calendarEvents[seasonGroup]
-            return event and event.name
+            return activeAt(event, now) and event.name or nil
         end
         if rule.holiday ~= nil then
             for _, group in ipairs(weeklyGroups) do
                 local event = group.mounts[mount.id] and calendarEvents[group]
-                if event then return event.name end
+                if activeAt(event, now) then return event.name end
             end
             return
         end
         for _, holidayID in ipairs(rule.holidays or {}) do
             local event = calendarEvents[holidaysByID[holidayID]]
-            if event then return event.name end
+            if activeAt(event, now) then return event.name end
         end
     end
     rule = calendarSources[mount.id]
     local event = rule and mount.spell == rule.spell and calendarEvents[holidaysByID[rule.holiday]]
-    return event and event.name or nil
+    return activeAt(event, now) and event.name or nil
 end
 
 local function filterShown(name)
@@ -262,7 +273,7 @@ local function filterShown(name)
 end
 
 local function calendarStatus()
-    local now = C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime and calendarTime(C_DateAndTime.GetCurrentCalendarTime())
+    local now = currentMinute()
     local complete = now ~= nil and calendarValidUntil ~= nil and now < calendarValidUntil and not calendarQueued
         and filterShown("calendarShowHolidays") and filterShown("calendarShowWeeklyHolidays")
     return now, complete
@@ -272,32 +283,42 @@ function atlas.activeVendorHolidays()
     local now, complete = calendarStatus()
     local active = {}
     for group, event in pairs(calendarEvents or {}) do
-        if now and type(group.id) == "number" and event.start <= now and now < event.finish then active[group.id] = true end
+        if type(group.id) == "number" and activeAt(event, now) then active[group.id] = true end
     end
     return active, complete
 end
 
 function atlas.activeAtlasEvents()
-    local names, seen, mounts = {}, {}, {}
-    local function add(group, name)
+    local names, seen, mounts, remaining = {}, {}, {}, {}
+    local function add(group, name, seconds)
         if name and not seen[name] then names[#names + 1], seen[name] = name, true end
+        if name and number(seconds) and seconds > 0 then
+            remaining[name] = math.max(remaining[name] or 0, seconds)
+        end
         for id in pairs(group.mounts) do mounts[id] = sources[id].spell end
     end
     local now, complete = calendarStatus()
+    local second = currentSecond()
     for group, event in pairs(calendarEvents or {}) do
-        if now and event.start <= now and now < event.finish then add(group, event.name) end
+        if activeAt(event, now) then
+            local seconds = not event.inferred and (event.finish - now) * 60 - second
+            add(group, event.name, seconds)
+        end
     end
     for id, rule in pairs(calendarSources) do
         local event = calendarEvents and calendarEvents[holidaysByID[rule.holiday]]
-        if now and event and event.start <= now and now < event.finish then mounts[id] = rule.spell end
+        if activeAt(event, now) then mounts[id] = rule.spell end
     end
     for quest, group in pairs(bossesByQuest) do
         local active = C_TaskQuest and C_TaskQuest.IsActive and C_TaskQuest.IsActive(quest)
         if not readable(active) or type(active) ~= "boolean" then complete = false
-        elseif active then add(group, atlas.eventSourceBoss(group.source, atlas.displayName)) end
+        elseif active then
+            local seconds = C_TaskQuest.GetQuestTimeLeftSeconds and C_TaskQuest.GetQuestTimeLeftSeconds(quest)
+            add(group, atlas.eventSourceBoss(group.source, atlas.displayName), seconds)
+        end
     end
     table.sort(names)
-    return names, complete, mounts
+    return names, complete, mounts, remaining
 end
 
 local function readCalendar()
@@ -309,8 +330,7 @@ local function readCalendar()
     local month = api.GetMonthInfo()
     if not now then return end
     local midnight = (math.floor(now / 1440) + 1) * 1440
-    local serverTime = GetServerTime and GetServerTime()
-    local second = number(serverTime) and serverTime % 60 or 0
+    local second = currentSecond()
     local function secondsUntil(minutes) return math.max(1, (minutes - now) * 60 - second) end
     local retryAtMidnight = secondsUntil(midnight)
     if not month or not number(month.year) or not number(month.month) then return nil, nil, nil, retryAtMidnight end
@@ -368,8 +388,9 @@ local function readCalendar()
         end
     end
     if seasonalWeek and not nativeSeason then
+        -- The week confirms the season is active, not when the whole season ends.
         result[seasonGroup] = { name = atlas.getLocale() ~= "ruRU" and seasonGroup.englishName or seasonGroup.name,
-            start = seasonalWeek.start, finish = seasonalWeek.finish }
+            start = seasonalWeek.start, finish = seasonalWeek.finish, inferred = true }
     end
     local state
     if activeYear then
@@ -489,10 +510,9 @@ local function evaluate(worldQuestsOnly)
             needed[rule.item] = true
         end
     end
-    local today = events and C_DateAndTime and C_DateAndTime.GetCurrentCalendarTime
-        and calendarTime(C_DateAndTime.GetCurrentCalendarTime())
+    local today = events and currentMinute()
     for group, event in pairs(events or {}) do
-        if today and event.start <= today and today < event.finish then
+        if activeAt(event, today) then
             for id in pairs(group.mounts) do
                 local rule = sources[id]
                 if notifyReward(id, rule, group, event.name, event) then needed[rule.item] = true end

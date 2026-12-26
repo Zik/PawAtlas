@@ -28,13 +28,22 @@ local function dayTime(day, hour, minute, reference)
         hour = hour, min = minute, sec = 0 })
 end
 
-function ui.huntEventTime(day, text, now, selectedDate)
+function ui.huntEventTime(day, text, now, selectedDate, originalAt)
     if day == "now" then return now end
     local hour, minute = text:match("^(%d%d?):?(%d%d)$")
     hour, minute = tonumber(hour), tonumber(minute)
     if not hour or hour > 23 or minute > 59 then return nil, "HUNT_ENTRY_INVALID_TIME" end
-    local at = dayTime(selectedDate and "today" or day, hour, minute, selectedDate or now)
-    if not at or ui.huntDate("%H:%M", at) ~= ("%02d:%02d"):format(hour, minute) then
+    local clock = ("%02d:%02d"):format(hour, minute)
+    local at
+    -- Retain the exact instant when the displayed date and time are unchanged,
+    -- including seconds and the original occurrence of a repeated local minute.
+    if originalAt and selectedDate and ui.huntDate("%Y%m%d", originalAt) == ui.huntDate("%Y%m%d", selectedDate)
+        and ui.huntDate("%H:%M", originalAt) == clock then
+        at = originalAt
+    else
+        at = dayTime(selectedDate and "today" or day, hour, minute, selectedDate or now)
+    end
+    if not at or ui.huntDate("%H:%M", at) ~= clock then
         return nil, "HUNT_ENTRY_INVALID_TIME"
     end
     if at > now then return nil, "HUNT_ENTRY_FUTURE" end
@@ -105,6 +114,12 @@ local function targetList(panel, choose)
     end
     function list:filter(query)
         self.items = atlas.findHuntTargets(query)
+        if self.legacyTarget and query == "" then
+            -- The unfiltered target list is shared with the new-entry form.
+            local items = { self.legacyTarget }
+            for _, target in ipairs(self.items) do items[#items + 1] = target end
+            self.items = items
+        end
         self:resetScroll()
         empty:SetShown(#self.items == 0)
         self:onClick(nil)
@@ -115,7 +130,7 @@ end
 function atlas.makeHuntEntry(parent, onSaved)
     local overlay, panel = ui.huntDialog(parent, "PawAtlasHuntEntry", 788, 400, 52, "PawAtlasHuntJournal")
     local function close() overlay:Hide() end
-    ui.text(panel, 24, 12, 680, 36, 22, "HUNT_ADD", ui.gold)
+    local title = ui.text(panel, 24, 12, 680, 36, 22, "HUNT_ADD", ui.gold)
     ui.crossButton(panel, 738, 12, 34, 34, close, "UI_CLOSE", true)
     ui.fill(panel, 24, 52, 740, 1, ui.rule)
     ui.fill(panel, 390, 66, 1, 242, ui.rule)
@@ -144,7 +159,7 @@ function atlas.makeHuntEntry(parent, onSaved)
     clock:SetTextColor(unpack(ui.paper))
     ui.setFont(clock, 17)
 
-    local list, search, day, save, selectedDate
+    local list, search, day, save, selectedDate, editing, originalAt
     local function refresh(message)
         local now = GetServerTime()
         -- Keep the chosen calendar date even if the form stays open past midnight.
@@ -153,10 +168,10 @@ function atlas.makeHuntEntry(parent, onSaved)
             if selectedDate == dayTime("today", 12, 0, now) then relative = "today"
             elseif selectedDate == dayTime("yesterday", 12, 0, now) then relative = "yesterday" end
             if day.value ~= relative then day:set(relative) end
-            timeLabel:SetText(relative and ui.huntTimeLabel()
+            timeLabel:SetText(relative and not editing and ui.huntTimeLabel()
                 or L(ui.huntTimeLabel()) .. "  ·  " .. ui.huntDate("%d.%m.%Y", selectedDate))
         end
-        local at, problem = ui.huntEventTime(day.value, clock:GetText(), now, selectedDate)
+        local at, problem = ui.huntEventTime(day.value, clock:GetText(), now, selectedDate, originalAt)
         save:SetEnabled(list.selected ~= nil and at ~= nil)
         issue:SetText(problem or "")
         local target = list.selected
@@ -199,13 +214,19 @@ function atlas.makeHuntEntry(parent, onSaved)
     local function submit()
         local at = refresh()
         if not list.selected or not at then return end
-        local entry, reason = atlas.addHuntEntry(list.selected.id, at, warMode.value, chromie.value)
+        local entry, reason
+        local edited = editing ~= nil
+        if edited then
+            entry, reason = atlas.updateManualHuntEntry(editing, list.selected.id, at, warMode.value, chromie.value)
+        else
+            entry, reason = atlas.addHuntEntry(list.selected.id, at, warMode.value, chromie.value)
+        end
         if not entry then
             refresh(reason == "limit" and L("HUNT_ENTRY_LIMIT", atlas.huntLimit()) or errors[reason] or "HUNT_ENTRY_FAILED")
             return
         end
         close()
-        onSaved(entry)
+        onSaved(entry, edited)
     end
     save = ui.action(panel, 408, 344, 172, 34, "SETTINGS_SAVE", "Settings\\save", submit, true, true)
     ui.action(panel, 592, 344, 172, 34, "SETTINGS_CANCEL", "Close", close)
@@ -217,7 +238,7 @@ function atlas.makeHuntEntry(parent, onSaved)
     clock:HookScript("OnEditFocusGained", function() focusBorder(ui.gold) end)
     clock:HookScript("OnEditFocusLost", function()
         focusBorder(ui.rule)
-        local at = ui.huntEventTime(day.value, clock:GetText(), GetServerTime(), selectedDate)
+        local at = ui.huntEventTime(day.value, clock:GetText(), GetServerTime(), selectedDate, originalAt)
         if at then clock:SetText(ui.huntDate("%H:%M", at)) end
     end)
     clock:SetScript("OnTextChanged", function(_, userInput)
@@ -236,6 +257,7 @@ function atlas.makeHuntEntry(parent, onSaved)
     overlay:HookScript("OnHide", function()
         clearFocus()
         ui.hideTooltipIn(panel)
+        editing, originalAt = nil, nil
     end)
     local nextMinute
     overlay:SetScript("OnUpdate", function(_, elapsed)
@@ -246,16 +268,26 @@ function atlas.makeHuntEntry(parent, onSaved)
         if day.value == "now" and not clock:HasFocus() then clock:SetText(ui.huntDate("%H:%M", now)) end
         refresh()
     end)
-    function overlay:open()
+    function overlay:open(entry)
+        if entry and (type(entry) ~= "table" or entry.manual ~= true or entry.spawn) then return end
         local now = GetServerTime()
         nextMinute = 60 - now % 60
-        selectedDate = nil
-        day:set("now")
-        warMode:set(nil)
-        chromie:set(nil)
+        editing = entry
+        originalAt = entry and entry.at
+        selectedDate = originalAt and dayTime("today", 12, 0, originalAt)
+        if selectedDate then day:set(nil) else day:set("now") end
+        warMode:set(entry and entry.warMode)
+        chromie:set(entry and entry.chromie)
+        title:SetText(entry and "HUNT_EDIT" or "HUNT_ADD")
         timeLabel:SetText(ui.huntTimeLabel())
-        clock:SetText(ui.huntDate("%H:%M", now))
+        clock:SetText(ui.huntDate("%H:%M", originalAt or now))
+        local target = entry and atlas.huntTarget(entry.id)
+        list.legacyTarget = target and target.group and target
         if search:GetText() == "" then list:filter("") else search:SetText("") end
+        if target then
+            list:onClick(target)
+            list:reveal(target)
+        end
         self:Show()
     end
     return overlay

@@ -3264,6 +3264,8 @@ do
             journalEvent("BAG_UPDATE_DELAYED")
             equal(atlas.journalSourceRevision, revision + (changed and 1 or 0), "reindex only when eligibility changes")
             equal(cat.unavailable, not available, "Jigglesworth availability")
+            equal(atlas.hiddenUnavailableMounts({ byID = { [cat.id] = false } }).count, 0,
+                "bag contents cannot rule out Bullion stored elsewhere")
             local choices = atlas.mountSourceChoices(cat)
             equal(plan.canAddMountToPlan(cat, choices), available, "Jigglesworth plan button")
             local route = choices[1].classification
@@ -6013,6 +6015,14 @@ do
         end
         local hawk = atlas.mountByID(2914)
         local review = hawk.sourceReview
+        local snapshot = { byID = { [2914] = false, [1946] = false } }
+        local hidden = atlas.hiddenUnavailableMounts(snapshot)
+        assert(hidden[2914] and not hidden[1946] and hidden.count == 1, "hide only the confirmed closed promotion")
+        snapshot.byID[2914] = true
+        equal(atlas.hiddenUnavailableMounts(snapshot).count, 0, "collected mounts stay visible")
+        snapshot.byID[2914] = nil
+        equal(atlas.hiddenUnavailableMounts(snapshot).count, 0, "wait for ownership before hiding")
+        snapshot.byID[2914] = false
         equal(classify({ kind = "Акция", spell = review.spell + 1, sourceReview = review,
             journalSource = title }).state, "unknown", "a different spell cannot inherit a closed promotion")
         equal(classify({ kind = "Акция", spell = review.spell, sourceReview = review,
@@ -6039,6 +6049,7 @@ do
         local replacement = atlas.mountSourceChoices(hawk)
         equal(#replacement, 1, "a live offer replaces the closed promotion")
         equal(replacement[1].classification.state, "current", "a new offer unlocks the hawk")
+        equal(atlas.hiddenUnavailableMounts(snapshot).count, 0, "active alternatives restore hidden mounts")
         local active = atlas.mountSourceChoices(unspecified)
         equal(#active, 1, "the current bonus takes the place of an empty promotion heading")
         equal(active[1].classification.key, "progress", "show the traveler's log reward as the primary route")

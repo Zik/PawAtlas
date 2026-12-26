@@ -151,9 +151,14 @@ function atlas.clearHuntJournal()
     return true
 end
 
+local function insertionIndex(at)
+    local index = 1
+    while entries[index] and entries[index].at > at do index = index + 1 end
+    return index
+end
+
 local function insert(entry)
-    local index, limit = 1, atlas.huntLimit()
-    while entries[index] and entries[index].at > entry.at do index = index + 1 end
+    local index, limit = insertionIndex(entry.at), atlas.huntLimit()
     if index > limit then return nil, "limit" end
     table.insert(entries, index, entry)
     if entry.spawn then seen[entry.spawn] = entry end
@@ -162,10 +167,11 @@ local function insert(entry)
     return entry
 end
 
-function atlas.addHuntEntry(id, at, warMode, chromie)
+local function validateManualEntry(id, at, warMode, chromie, previous)
     local target = positiveInteger(id) and atlas.huntTarget(id)
     if not target then return nil, "target" end
-    id = (target.group or target).id
+    -- Older reports can describe one Council member, not the group victory.
+    if not previous or previous.id ~= id then id = (target.group or target).id end
     local now = GetServerTime()
     if not positiveInteger(now) then return nil, "unavailable" end
     if not positiveInteger(at) or at > now then return nil, "time" end
@@ -173,16 +179,52 @@ function atlas.addHuntEntry(id, at, warMode, chromie)
     if not journal(now) then return nil, "unavailable" end
     -- The manual form has minute precision. Distinct automatic spawns are
     -- always accepted even if their timestamps round to the same minute.
-    for _, entry in ipairs(entries) do
-        if not entry.sighted and entry.id == id and math.floor(entry.at / 60) == math.floor(at / 60)
-            and entry.warMode == warMode and entry.chromie == chromie then return nil, "duplicate" end
+    local index, duplicate
+    local minute = math.floor(at / 60)
+    for i, entry in ipairs(entries) do
+        if entry == previous then
+            -- A later automatic kill can share this minute without invalidating the original report.
+            if entry.id == id and entry.at == at and entry.warMode == warMode and entry.chromie == chromie then
+                return id, nil, i
+            end
+            index = i
+        elseif not entry.sighted and entry.id == id and math.floor(entry.at / 60) == minute
+            and entry.warMode == warMode and entry.chromie == chromie then
+            duplicate = true
+        end
     end
-    return insert({ id = id, at = at, guid = characterGUID(UnitGUID("player")),
+    if previous and not index then return nil, "missing" end
+    if duplicate then return nil, "duplicate" end
+    return id, nil, index
+end
+
+function atlas.addHuntEntry(id, at, warMode, chromie)
+    local targetID, reason = validateManualEntry(id, at, warMode, chromie)
+    if not targetID then return nil, reason end
+    return insert({ id = targetID, at = at, guid = characterGUID(UnitGUID("player")),
         warMode = warMode, chromie = chromie, manual = true })
 end
 
+local function isManualEntry(entry)
+    return type(entry) == "table" and entry.manual == true and not entry.spawn
+end
+
+function atlas.updateManualHuntEntry(entry, id, at, warMode, chromie)
+    if not isManualEntry(entry) then return nil, "missing" end
+    local targetID, reason, index = validateManualEntry(id, at, warMode, chromie, entry)
+    if not targetID then return nil, reason end
+    local oldTime = entry.at
+    entry.id, entry.at, entry.warMode, entry.chromie = targetID, at, warMode, chromie
+    if oldTime ~= at then
+        table.remove(entries, index)
+        table.insert(entries, insertionIndex(at), entry)
+    end
+    changed()
+    return entry
+end
+
 function atlas.removeManualHuntEntry(entry)
-    if type(entry) ~= "table" or entry.manual ~= true or entry.spawn or not journal() then return false end
+    if not isManualEntry(entry) or not journal() then return false end
     for index, row in ipairs(entries) do
         if row == entry then
             table.remove(entries, index)

@@ -330,12 +330,11 @@ local function settingsIcon(parent, x, y, size, tile)
     return icon
 end
 
-local function settingTooltip(control, label, description, detail)
+local function settingTooltip(control, label, description)
     control:HookScript("OnEnter", function(self)
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         ui.tooltipTitle(L(label))
-        ui.tooltipLine(L(description), 1, 1, 1, true)
-        if detail then ui.tooltipLine(L(detail), 1, 1, 1, true) end
+        if description then ui.tooltipLine(L(description), 1, 1, 1, true) end
         GameTooltip:Show()
     end)
     local function hide(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end
@@ -712,12 +711,18 @@ local function makeRow(panel, page, parent, spec, width, apply, first, last)
             limit = room
         end
     end
-    if spec.tooltip then settingTooltip(row, unpack(spec.tooltip)) end
     local extra, lock, lockButton
     local right = spec.kind=="switch" and 76 or 338
     if spec.extra then
         local item = spec.extra
-        extra = iconAction(row, right, 0, 30, item.icon, item[1], item[2])
+        if item.compact then
+            extra = ui.action(row, 0, 0, 32, 32, nil, nil, item[2])
+            ui.icon(extra, 7, 7, 18, item.icon)
+            if extra.SetMotionScriptsWhileDisabled then extra:SetMotionScriptsWhileDisabled(true) end
+            settingTooltip(extra, item[1])
+        else
+            extra = iconAction(row, right, 0, 30, item.icon, item[1], item[2])
+        end
         center(extra, row, -right, "RIGHT")
     end
     if spec.lock then lock, lockButton = makeLock(row, extra, spec.lock, apply) end
@@ -727,7 +732,7 @@ local function makeRow(panel, page, parent, spec, width, apply, first, last)
         self:SetEnabled(self.available)
         self:SetAlpha(self.available and 1 or .45)
         if extra then
-            extra:fit()
+            if not spec.extra.compact then extra:fit() end
             local enabled = self.available and (not spec.extra.when or spec.extra.when())
             extra:SetEnabled(enabled)
             if spec.extra.when then extra:SetAlpha(enabled and 1 or .5) end
@@ -1368,7 +1373,7 @@ local function huntStorage(ask)
     end
     local spec = choice("SETTINGS_HUNT_LIMIT", function() return byLimit[atlas.huntLimit()] end,
         change, function() return items end)
-    spec.extra = { "SETTINGS_HUNT_CLEAR", function() change(nil) end, icon="Settings\\trash",
+    spec.extra = { "SETTINGS_HUNT_CLEAR", function() change(nil) end, icon="Settings\\trash", compact=true,
         when=function() return #atlas.huntEntries() > 0 end }
     return spec
 end
@@ -1477,8 +1482,8 @@ local function sections(panel, ask, refresh)
     end, atlas.setHeaderLayout, function() return headerLayouts end)
     headerLayout.visibleChoices = #headerLayouts
     headerLayout.keywords = L("SETTINGS_SEARCH_HEADER")
-    local mountCount = switch("SETTINGS_CHARACTER_MOUNT_COUNT", "characterMountCount", false, atlas.refreshCollectionCounter)
-    mountCount.tooltip = { "SETTINGS_COLLECTION_COUNTER", "SETTINGS_CHARACTER_MOUNT_COUNT_ON", "SETTINGS_CHARACTER_MOUNT_COUNT_OFF" }
+    local mountCount = switch("SETTINGS_CHARACTER_MOUNT_COUNT", "characterMountCount", false, atlas.refreshCollectionCounter, nil,
+        L("SETTINGS_CHARACTER_MOUNT_COUNT_HINT"))
     mountCount.keywords = L("SETTINGS_COLLECTION_COUNTER")
     local popup = switch("SETTINGS_MOUNT_COLLECTION_POPUP","rewardToast",true,function()
         if not toast() and not options.locked() then atlas.setNotificationPositionUnlocked(false) end
@@ -1495,6 +1500,7 @@ local function sections(panel, ask, refresh)
         atlas.setWindowScale(100)
         atlas.setHeaderLayout(0)
         prefs().characterMountCount = nil
+        prefs().hideUnavailableMounts = nil
         atlas.refreshCollectionCounter()
         atlas.setTreeWindowScale(100)
         ui.applyTreeFont(ui.fonts[1].id)
@@ -1517,6 +1523,8 @@ local function sections(panel, ask, refresh)
               range("SETTINGS_WINDOW_SCALE",75,125,atlas.windowScale,atlas.setWindowScale,100,nil,windowHint),
               headerLayout,
               mountCount,
+              switch("SETTINGS_HIDE_UNAVAILABLE_MOUNTS", "hideUnavailableMounts", false, atlas.refreshCollectionCounter, nil,
+                  L("SETTINGS_HIDE_UNAVAILABLE_MOUNTS_HINT")),
               switch("SETTINGS_TRANSPARENCY_WHILE_MOVING","windowMovementFade",false,atlas.refreshWindowMovementAlpha,nil,
                   L("SETTINGS_FADE_WHILE_MOVING_HINT")),
               range("SETTINGS_TRANSPARENCY_LEVEL",0,atlas.windowMovementTransparencyMax,transparency,atlas.setWindowMovementTransparency,50,fade) },

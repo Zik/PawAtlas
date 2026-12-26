@@ -1,19 +1,19 @@
-# PawAtlas 0.4.4
+# PawAtlas 0.4.5
 
-## Русский
+## Что нового
 
-- ⚔️ Добавили обнаружение редких существ и мировых боссов в журнал охоты.
-- 🕒 Добавили интервалы между событиями и фильтр по персонажу.
-- 🐾 Улучшили учёт убийств и попыток получения маунтов.
-- 📅 Уточнили условия получения маунтов путешествий во времени.
-- ✨ Обновили интерфейс и исправили ошибки.
+- 🔎 Добавили возможность скрывать недоступных маунтов.
+- ⚔️ Добавили редактирование ручных записей в журнале охоты.
+- 📅 Добавили время до окончания активных событий.
+- 🧭 Улучшили отображение шансов в режиме похода. Теперь клик по маунту открывает его карточку.
+- ✨ Исправили ошибки в учёте заданий и работе каталога.
 
 ---
 
-## English
+## What's new
 
-- ⚔️ Added rare sightings and world boss kills to the Hunt Log.
-- 🕒 Added time intervals between events and a character filter.
-- 🐾 Improved tracking of kills and mount attempts.
-- 📅 Clarified when Timewalking mounts are available.
-- ✨ Updated the interface and fixed bugs.
+- 🔎 Added an option to hide unobtainable mounts.
+- ⚔️ Added editing for manual Hunt Log entries.
+- 📅 Added remaining time for active events.
+- 🧭 Improved drop chance display in Expedition Mode. Clicking a mount now opens its card.
+- ✨ Fixed issues with quest tracking and the catalog.

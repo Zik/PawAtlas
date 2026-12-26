@@ -532,7 +532,10 @@ do
         gold = {}, mint = {}, paper = {}, muted = {},
         textTarget = function(text) return assert(({ [count]=progress, [label]=share })[text]) end,
         journalShareHint = { showFor = noop, hideFor = noop },
-        setTooltipOwner = function(owner) tip.owner = owner end, showTooltip = noop,
+        setTooltipOwner = function(owner)
+            tip.owner = owner
+            tip.UI_COLLECTION_HIDDEN, tip.UI_COLLECTION_UNAVAILABLE = nil, nil
+        end, showTooltip = noop,
         tooltipTitle = function(title) tip.title = title end,
     }
     setfenv(assert(loadfile("UI/JournalHeader.lua")), env)("PawAtlas", addon)
@@ -544,8 +547,16 @@ do
     assert(progress.measured == 2 and not badge.OnClick and not badge.OnEnter,
         "only the two text targets accept input, leaving the bar and margins passive")
     progress:OnEnter()
-    assert(tip.UI_COLLECTION_WARBAND == "2" and tip.UI_COLLECTION_CHARACTER == "1" and tip.UI_COLLECTION_HIDDEN == "1")
+    assert(tip.UI_COLLECTION_WARBAND == "2" and tip.UI_COLLECTION_CHARACTER == "1")
+    assert(not tip.UI_COLLECTION_HIDDEN and not tip.UI_COLLECTION_UNAVAILABLE, "disabled filters add no tooltip rows")
+    badge:updateCollection(c, false, nil, 1)
+    assert(badge.count == 2 and badge.total == 2 and not tip.UI_COLLECTION_HIDDEN and tip.UI_COLLECTION_UNAVAILABLE == "1")
+    badge:updateCollection(c, true, nil, 1)
+    assert(badge.count == 1 and badge.total == 2 and tip.UI_COLLECTION_HIDDEN == "1" and tip.UI_COLLECTION_UNAVAILABLE == "1")
+    badge:updateCollection(c, false, nil, 0)
+    assert(badge.total == 3 and tip.UI_COLLECTION_UNAVAILABLE == "0", "enabled filters can hide zero mounts")
     badge:updateCollection(c, true)
+    assert(tip.UI_COLLECTION_HIDDEN == "1" and not tip.UI_COLLECTION_UNAVAILABLE)
     assert(badge.count == 1 and badge.total == 3 and progress.measured == 1,
         "remeasure the new count after switching to character progress without changing the total")
     badge:updateCollection({ collected = 2, total = 3, characterCollected = 0, hiddenCollected = 2 }, true)

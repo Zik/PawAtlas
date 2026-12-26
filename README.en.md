@@ -6,18 +6,18 @@
 
 ## 🐾 What PawAtlas can do
 
-- 🔎 **Catalog** — find a mount by name, boss, item, ID, or in-game link.
+- 🔎 **Catalog** — find a mount by name, boss, item, ID, or in-game link. You can hide unavailable mounts in settings.
 - 📖 **Collection Tree** — compare progress across expansions and see which mounts you can get now.
 - ⭐ **Filters** — narrow the list by expansion, source, or Mount Journal favorites.
 - 🗺️ **Mount cards** — compare routes, vendor prices, and requirements.
 - 💬 **In-game tooltips** — hover over a creature, chest or material to see related mounts and your attempt count.
 - 📜 **Guides** — check off steps and see who in your Warband has completed each quest.
 - 🎲 **Attempts and drop rates** — track attempts automatically, check drop chances, and import compatible Rarity history.
-- ⚔️ **Hunt Log** — see how long it’s been since each rare kill, world boss kill or find across your Warband.
+- ⚔️ **Hunt Log** — see how long it’s been since each rare kill, world boss kill or find across your Warband. You can edit manual entries.
 - 📌 **Data broker** — pin a target or follow your latest attempt via LibDataBroker.
-- 📅 **Calendar** — see which events are active and which mounts they offer.
+- 📅 **Calendar** — see which events are active, how much time is left and which mounts you can get.
 - 📋 **Warband planner** — build plans, check each character’s lockouts, and share goals with friends.
-- 🧭 **Expedition mode** — keep targets on screen and set waypoints with WoW or TomTom.
+- 🧭 **Expedition mode** — keep your plan targets on screen and open mount cards with one click.
 - 🤝 **Collection comparison** — open a friend’s link in chat to see which mounts you’re missing.
 - 🔔 **Notifications** — choose a reward sound, take automatic screenshots, and get event reminders.
 - 🎨 **Profile** — choose from eight header layouts, save your PawAtlas settings and share them with a code.

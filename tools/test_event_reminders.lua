@@ -577,6 +577,7 @@ do
     read(calendarRows)
     assert(active():find(atlas.timewalkingEvents[1722].name, 1, true), "the clock has an exact localized expansion")
     today = finish
+    assert(active() == nil, "a card opened at the deadline must not wait for the pending calendar callback")
     timer.run(); flush()
     assert(active() == nil, "the clock disappears at the exact calendar end")
     weeks = atlas.activeVendorHolidays()
@@ -665,10 +666,21 @@ do
         "the catalog includes seasonal, shared and weekly mounts even when reminders are muted")
     assert(ready and text:find(season.englishName, 1, true) and text:find(atlas.timewalkingEvents[1669].englishName, 1, true),
         "the header includes each active group even when a group is muted")
+    local remaining = select(4, atlas.activeAtlasEvents())
+    local weekName, weekSeconds = next(remaining)
+    assert(not remaining[season.englishName] and weekSeconds == 7 * 86400 and not next(remaining, weekName),
+        "regional week aliases have one deadline which cannot stand in for the season end")
+    local oldClock = GetServerTime
+    GetServerTime = function() return 61 end
+    assert(select(4, atlas.activeAtlasEvents())[weekName] == weekSeconds - 1,
+        "a new hover recalculates the remaining seconds without a calendar update")
+    GetServerTime = oldClock
     atlas.setEventReminderGroupMuted("timewalking:1669", false); flush()
     assert(#messages == 2, "one shared reward for the newly enabled expansion")
     read({ { id = 1669 }, { id = 1458, name = "Native season", finish = when(1, 27) } })
     assert(#messages == 2 and atlas.activeMountHoliday(seasonMount) == "Native season", "the exact native season takes precedence")
+    assert(select(4, atlas.activeAtlasEvents())["Native season"] == 56 * 86400,
+        "the confirmed season deadline crosses the year boundary independently of the week")
     start, finish, today = when(12, 9), when(12, 16), when(12, 9)
     read({ { id = 1703 } })
     assert(atlas.activeMountHoliday(seasonMount) and #messages == 3, "the next week announces its reward but not the same season")
@@ -683,6 +695,9 @@ do
     collected[2806] = true
     today = finish
     assert(not select(2, header()), "an overdue calendar refresh cannot confirm an empty list")
+    local expired, _, filtered, deadlines = atlas.activeAtlasEvents()
+    assert(#expired == 0 and not next(filtered) and not next(deadlines),
+        "at the exact end the header and filter drop the event even before a calendar refresh")
     read({ { id = 643 } })
     assert(not atlas.activeMountHoliday(seasonMount), "the fallback ends at the regional calendar finish")
     start, finish = when(1, 28), when(1, 30)
@@ -695,6 +710,10 @@ do
     assert(bossMounts[1250] == atlas.eventReminderSources[1250].spell and not bossMounts[3175],
         "world boss mounts enter the catalog independently of chat and expired seasonal mounts leave")
     assert(complete and bosses == atlas.eventSourceBoss(atlas.eventReminderSources[1250]), "world boss visible with chat turned off")
+    assert(not next(select(4, atlas.activeAtlasEvents())), "an active boss without a deadline keeps only its name")
+    C_TaskQuest.GetQuestTimeLeftSeconds = function(id) assert(id == 52196); return 515 end
+    assert(select(4, atlas.activeAtlasEvents())[bosses] == 515, "the world quest supplies its own time left")
+    C_TaskQuest.GetQuestTimeLeftSeconds = nil
     worldQuestActive = nil
     assert(not select(2, header()), "unknown quest availability is distinguished from an empty list")
     worldQuestActive = false
@@ -704,6 +723,44 @@ do
     C_CVar, C_Spell = nil, nil
 end
 print("PawAtlas Timeways VI passed: regional season, exact weeks, reward deduplication and active events header")
+
+do
+    local function noop() end
+    local button = { SetScript = function(self, key, fn) self[key] = fn end, RegisterForClicks = noop }
+    local texture = { SetTexture = noop, SetVertexColor = noop, Hide = noop, SetAlpha = noop }
+    button.CreateTexture = function() return texture end
+    local rows, seconds = {}, 86400
+    local tooltip = { SetOwner = noop, Show = noop, AddDoubleLine = function(_, name, value, _, _, _, r, g, b)
+        rows[name] = { value, r, g, b }
+    end }
+    local ui = { place = function(frame) return frame end, fill = button.CreateTexture, mint = { .63, .82, .73 },
+        tooltipTitle = noop, safeText = function(name) return name end, tooltipLine = function(name) rows[name] = true end }
+    local addon = { ui = ui, L = atlas.L, activeAtlasEvents = function()
+        return { "Unknown", "Week", "Holiday" }, true, {}, { Week = seconds, Holiday = 132 * 3600 }
+    end }
+    local env = setmetatable({ CreateFrame = function() return button end, GameTooltip = tooltip }, { __index = _G })
+    setfenv(assert(loadfile("UI/EventCalendar.lua")), env)("PawAtlas", addon)
+    ui.calendarArtwork = button.CreateTexture
+    local calendar = ui.eventCalendar({}, noop)
+    local previousLocale = atlas.getLocale
+    for _, locale in ipairs({ "ruRU", "enUS" }) do
+        atlas.getLocale = function() return locale end
+        seconds = 86400
+        calendar:OnEnter()
+        assert(rows.Unknown == true and rows.Holiday[1] == (locale == "ruRU" and "5 д. 12 ч." or "5d 12h"))
+        assert(rows.Week[2] == ui.mint[1], "exactly 24 hours is not urgent")
+        seconds = 86399
+        calendar:OnEnter()
+        assert(rows.Week[2] == 1 and rows.Week[3] == .72 and rows.Week[4] == .24, "under 24 hours is amber")
+        seconds = 515 * 60
+        calendar:OnEnter()
+        assert(rows.Week[1] == (locale == "ruRU" and "8 ч. 35 мин." or "8h 35m"))
+        seconds = 1
+        calendar:OnEnter()
+        assert(rows.Week[1] == atlas.L("UI_SECONDS_SHORT", 1), "the last second must not show zero minutes")
+    end
+    atlas.getLocale = previousLocale
+end
 
 do
     local legacyMuted = { ["holiday:1808"] = true, ["worldQuest:52196"] = true, ["mount:202"] = true }
