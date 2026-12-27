@@ -72,4 +72,6 @@
 
 <p align="center">
   <a href="https://boosty.to/bloodzik/donate" title="Поддержать PawAtlas на Boosty"><img src="docs/assets/boosty.png" width="42" height="42" alt="Поддержать PawAtlas на Boosty"></a>
+  &nbsp;&nbsp;
+  <a href="https://app.lava.top/products/0616f24b-2c12-49e4-b7fd-818a7bd06ec1/d1f4926f-e917-493b-ae14-69df1507d0af" title="Поддержать PawAtlas на lava.top"><img src="docs/assets/lava.png" width="42" height="42" alt="Поддержать PawAtlas на lava.top"></a>
 </p>
