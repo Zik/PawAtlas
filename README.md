@@ -71,5 +71,5 @@
 <p align="center">🐾 Удачной охоты за маунтами!</p>
 
 <p align="center">
-  <a href="https://boosty.to/bloodzik/donate" title="Поддержать PawAtlas на Boosty"><img src="docs/assets/boosty.png" width="144" height="42" alt="Поддержать PawAtlas на Boosty"></a>
+  <a href="https://boosty.to/bloodzik/donate" title="Поддержать PawAtlas на Boosty"><img src="docs/assets/boosty.png" width="42" height="42" alt="Поддержать PawAtlas на Boosty"></a>
 </p>

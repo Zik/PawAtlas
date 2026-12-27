@@ -71,5 +71,5 @@ Thanks to the project authors who provided data, libraries, and tools for PawAtl
 <p align="center">🐾 Happy mount hunting!</p>
 
 <p align="center">
-  <a href="https://boosty.to/bloodzik/donate" title="Support PawAtlas on Boosty"><img src="docs/assets/boosty.png" width="144" height="42" alt="Support PawAtlas on Boosty"></a>
+  <a href="https://boosty.to/bloodzik/donate" title="Support PawAtlas on Boosty"><img src="docs/assets/boosty.png" width="42" height="42" alt="Support PawAtlas on Boosty"></a>
 </p>
