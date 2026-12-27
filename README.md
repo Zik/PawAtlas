@@ -1,77 +1,77 @@
-<p align="center"><img src="docs/assets/logo.png" width="100" alt="Лапка PawAtlas"></p>
+<p align="center"><img src="docs/assets/logo.png" width="100" alt="PawAtlas paw logo"></p>
 <h1 align="center">PawAtlas</h1>
-<p align="center"><b>Русский</b> · <a href="README.en.md">English</a></p>
-<p align="center">Справочник по маунтам и планнер отряда для WoW Retail (12.1.7).</p>
-<p align="center"><a href="https://github.com/Zik/PawAtlas/releases/latest">📦 Скачать с GitHub</a> · <a href="https://www.curseforge.com/wow/addons/pawatlas">CurseForge</a> · <a href="https://github.com/Zik/PawAtlas/issues">🐛 Сообщить об ошибке</a></p>
+<p align="center"><b>English</b> · <a href="README.ru.md">Русский</a></p>
+<p align="center">A mount guide and Warband planner for WoW Retail (12.1.7).</p>
+<p align="center"><a href="https://github.com/Zik/PawAtlas/releases/latest">📦 Download from GitHub</a> · <a href="https://www.curseforge.com/wow/addons/pawatlas">CurseForge</a> · <a href="https://github.com/Zik/PawAtlas/issues">🐛 Report an issue</a></p>
 
-## 🐾 Что умеет PawAtlas
+## 🐾 What PawAtlas can do
 
-- 🔎 **Каталог** — найди маунта по имени, боссу, предмету, ID или игровой ссылке. В настройках можно скрыть недоступных маунтов.
-- 📖 **Древо коллекции** — сравни прогресс по дополнениям и узнай, каких маунтов можно получить сейчас.
-- ⭐ **Фильтры** — выбери дополнение, способ получения или избранных из журнала транспорта.
-- 🗺️ **Карточки маунтов** — сравни маршруты, цены у торговцев и условия получения.
-- 💬 **Игровые подсказки** — наведи курсор на существо, сундук или материал, чтобы увидеть связанных маунтов и число попыток.
-- 📜 **Свитки** — отмечай шаги гайда и смотри, кто из отряда уже выполнил задания.
-- 🎲 **Попытки и шансы** — автоматический подсчёт, шанс выпадения и импорт совместимой истории из Rarity.
-- ⚔️ **Журнал охоты** — узнай, сколько времени прошло с убийства редкого существа, мирового босса или находки отряда. Ручные записи можно редактировать.
-- 📌 **Инфопанель** — закрепи цель или следи за последней попыткой через LibDataBroker.
-- 📅 **Календарь** — узнай, какие события идут сейчас, сколько времени осталось и каких маунтов можно получить.
-- 📋 **Планнер отряда** — составляй планы, проверяй сохранения персонажей и делись целями с друзьями.
-- 🧭 **Режим похода** — держи цели плана на экране и открывай карточки маунтов одним кликом.
-- 🤝 **Сравнение коллекций** — открой ссылку друга в чате и узнай, каких маунтов тебе не хватает.
-- 🔔 **Уведомления** — настрой звук награды, автоматические скриншоты и напоминания о событиях.
-- 🎨 **Профиль** — выбери один из восьми вариантов шапки, сохрани настройки PawAtlas и поделись ими с помощью кода.
-- 🌐 **Языки** — в настройках интерфейса выбери русский, английский или автоматический выбор по языку WoW.
+- 🔎 **Catalog** — find a mount by name, boss, item, ID, or in-game link. You can hide unavailable mounts in settings.
+- 📖 **Collection Tree** — compare progress across expansions and see which mounts you can get now.
+- ⭐ **Filters** — narrow the list by expansion, source, or Mount Journal favorites.
+- 🗺️ **Mount cards** — compare routes, vendor prices, and requirements.
+- 💬 **In-game tooltips** — hover over a creature, chest or material to see related mounts and your attempt count.
+- 📜 **Guides** — check off steps and see who in your Warband has completed each quest.
+- 🎲 **Attempts and drop rates** — track attempts automatically, check drop chances, and import compatible Rarity history.
+- ⚔️ **Hunt Log** — see how long it’s been since each rare kill, world boss kill or find across your Warband. You can edit manual entries.
+- 📌 **Data broker** — pin a target or follow your latest attempt via LibDataBroker.
+- 📅 **Calendar** — see which events are active, how much time is left and which mounts you can get.
+- 📋 **Warband planner** — build plans, check each character’s lockouts, and share goals with friends.
+- 🧭 **Expedition mode** — keep your plan targets on screen and open mount cards with one click.
+- 🤝 **Collection comparison** — open a friend’s link in chat to see which mounts you’re missing.
+- 🔔 **Notifications** — choose a reward sound, take automatic screenshots, and get event reminders.
+- 🎨 **Profile** — choose from eight header layouts, save your PawAtlas settings and share them with a code.
+- 🌐 **Languages** — choose Russian, English or automatic language detection in Interface settings.
 
-## 📸 Как выглядит
+## 📸 Take a look
 
-![Карточка Верного пожирателя с предметом для начала цепочки и прогрессом заданий](docs/assets/catalog-ru.png)
+![Loyal Gorger mount card showing the questline starter item and quest progress](docs/assets/catalog-en.png)
 
 <details>
-<summary>📸 Древо коллекции, планнер отряда и настройки</summary>
+<summary>📸 Collection Tree, Warband planner, and settings</summary>
 
-![Древо коллекции с прогрессом по дополнениям и маунтами Battle for Azeroth по источникам](docs/assets/tree-ru.png)
+![Collection Tree showing expansion progress and Battle for Azeroth mounts grouped by source](docs/assets/tree-en.png)
 
-![Планнер отряда с прогрессом по целям](docs/assets/planner-ru.png)
+![Warband planner showing progress for each goal](docs/assets/planner-en.png)
 
-![Настройки шрифта, масштаба и прозрачности окна](docs/assets/settings-ru.png)
+![Font, window scale, and transparency settings](docs/assets/settings-en.png)
 
 </details>
 
-*На скриншотах показаны демонстрационные данные.*
+*Screenshots use demo data.*
 
-## 📦 Установка
+## 📦 Installation
 
-1. Установи PawAtlas через [CurseForge](https://www.curseforge.com/wow/addons/pawatlas) или скачай [ZIP с GitHub](https://github.com/Zik/PawAtlas/releases/latest).
-2. При ручной установке распакуй папку `PawAtlas` в `World of Warcraft/_retail_/Interface/AddOns/`.
-3. В игре введи `/paw` или нажми на лапку у миникарты.
+1. Install PawAtlas via [CurseForge](https://www.curseforge.com/wow/addons/pawatlas) or download the [ZIP from GitHub](https://github.com/Zik/PawAtlas/releases/latest).
+2. For a manual install, extract the `PawAtlas` folder into `World of Warcraft/_retail_/Interface/AddOns/`.
+3. In game, type `/paw` or click the paw on your minimap.
 
-> 💡 **Первая цель.** Найди маунта, нажми **«+ В план»** и включи **«Режим похода»** в настройках. Трекер может скрываться автоматически в бою, рейдах, подземельях и на арене.
+> 💡 **Your first target.** Find a mount, click **+ Add to plan**, and enable **Expedition mode** in Settings. The tracker can hide automatically in combat, raids, dungeons, and arenas.
 
-- `/paw center` — вернуть главное окно, древо коллекции и окна журнала охоты в центр экрана. Закрытые окна останутся закрытыми.
-- `/paw minimap hide` и `/paw minimap show` — скрыть или вернуть лапку у миникарты.
+- `/paw center` centers the main window, Collection Tree and Hunt Log windows. Closed windows stay closed.
+- `/paw minimap hide` and `/paw minimap show` hide or restore the paw on your minimap.
 
 <details>
-<summary>🤝 Благодарности и ресурсы</summary>
+<summary>🤝 Credits & resources</summary>
 
-Спасибо авторам проектов за данные, библиотеки и инструменты для PawAtlas.
+Thanks to the project authors who provided data, libraries, and tools for PawAtlas.
 
-- [Rarity: Collector’s Edition](https://github.com/aSnejbjerg/Rarity-Collectors-edition) — данные источников, шансов и условий учёта.
-- [WoWthing](https://github.com/ThingEngineering/wowthing-data) и [Simple Armory](https://github.com/kevinclement/SimpleArmory) — данные каталога и дополнений.
-- [LiteMount](https://github.com/xod-wow/LiteMount) — данные дополнения первого выпуска маунтов.
-- [TrinityCore](https://github.com/TrinityCore/TrinityCore) и [Wowhead](https://www.wowhead.com/npcs) — данные об обликах NPC для портретов.
-- [All The Things](https://github.com/ATTWoWAddon/AllTheThings), [HandyNotes](https://github.com/kemayo) и [HandyNotes: The War Within](https://github.com/zarillion/handynotes-plugins) — источники и координаты.
-- [TomTom](https://www.curseforge.com/wow/addons/tomtom/source) — интеграция с навигационной стрелкой.
-- [Ace3](https://github.com/WoWUIDev/Ace3), [LibDataBroker](https://github.com/tekkub/libdatabroker-1-1), [LibStub](https://repos.wowace.com/wow/libstub/trunk/), [CallbackHandler](https://repos.wowace.com/wow/callbackhandler/trunk/), [LibSharedMedia](https://repos.wowace.com/wow/libsharedmedia-3-0/trunk/) — встроенные библиотеки.
+- [Rarity: Collector’s Edition](https://github.com/aSnejbjerg/Rarity-Collectors-edition) — source data, drop chances, and tracking conditions.
+- [WoWthing](https://github.com/ThingEngineering/wowthing-data) and [Simple Armory](https://github.com/kevinclement/SimpleArmory) — catalog and expansion data.
+- [LiteMount](https://github.com/xod-wow/LiteMount) — mount expansion metadata.
+- [TrinityCore](https://github.com/TrinityCore/TrinityCore) and [Wowhead](https://www.wowhead.com/npcs) — creature display data for NPC portraits.
+- [All The Things](https://github.com/ATTWoWAddon/AllTheThings), [HandyNotes](https://github.com/kemayo) and [HandyNotes: The War Within](https://github.com/zarillion/handynotes-plugins) — sources and coordinates.
+- [TomTom](https://www.curseforge.com/wow/addons/tomtom/source) — navigation arrow integration.
+- [Ace3](https://github.com/WoWUIDev/Ace3), [LibDataBroker](https://github.com/tekkub/libdatabroker-1-1), [LibStub](https://repos.wowace.com/wow/libstub/trunk/), [CallbackHandler](https://repos.wowace.com/wow/callbackhandler/trunk/), [LibSharedMedia](https://repos.wowace.com/wow/libsharedmedia-3-0/trunk/) — bundled libraries.
 
 </details>
 
 ---
 
-<p align="center">🐾 Удачной охоты за маунтами!</p>
+<p align="center">🐾 Happy mount hunting!</p>
 
 <p align="center">
-  <a href="https://boosty.to/bloodzik/donate" title="Поддержать PawAtlas на Boosty"><img src="docs/assets/boosty.png" width="42" height="42" alt="Поддержать PawAtlas на Boosty"></a>
+  <a href="https://boosty.to/bloodzik/donate" title="Support PawAtlas on Boosty"><img src="docs/assets/boosty.png" width="42" height="42" alt="Support PawAtlas on Boosty"></a>
   &nbsp;&nbsp;
-  <a href="https://app.lava.top/products/0616f24b-2c12-49e4-b7fd-818a7bd06ec1/d1f4926f-e917-493b-ae14-69df1507d0af" title="Поддержать PawAtlas на lava.top"><img src="docs/assets/lava.png" width="42" height="42" alt="Поддержать PawAtlas на lava.top"></a>
+  <a href="https://app.lava.top/products/0616f24b-2c12-49e4-b7fd-818a7bd06ec1/d1f4926f-e917-493b-ae14-69df1507d0af" title="Support PawAtlas on lava.top"><img src="docs/assets/lava.png" width="42" height="42" alt="Support PawAtlas on lava.top"></a>
 </p>

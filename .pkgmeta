@@ -9,7 +9,7 @@ ignore:
   - docs
   - tools
   - README.md
-  - README.en.md
+  - README.ru.md
   - .release
   - Media/Brand/RewardPaw.tga
   - Media/Check.tga
